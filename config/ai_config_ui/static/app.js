@@ -28,6 +28,24 @@
     });
   });
 
+  // "Select all" header checkbox: <input type=checkbox data-select-all="name">
+  // toggles every checkbox with that name in the same form.
+  document.querySelectorAll("input[type=checkbox][data-select-all]").forEach(function (all) {
+    var form = all.form;
+    if (!form) return;
+    var boxes = form.querySelectorAll('input[type=checkbox][name="' + all.dataset.selectAll + '"]');
+    var sync = function () {
+      var n = Array.prototype.filter.call(boxes, function (cb) { return cb.checked; }).length;
+      all.checked = n > 0 && n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+    };
+    all.addEventListener("change", function () {
+      boxes.forEach(function (cb) { cb.checked = all.checked; });
+    });
+    boxes.forEach(function (cb) { cb.addEventListener("change", sync); });
+    sync();
+  });
+
   // Line / character counter for prompt textareas.
   document.querySelectorAll("textarea[data-counter]").forEach(function (ta) {
     var out = ta.parentElement.parentElement.querySelector(".counter");
