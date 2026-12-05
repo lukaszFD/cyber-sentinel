@@ -51,11 +51,12 @@
     </div>
   </div>
   {% if status == 'candidate' %}<p class="muted small">Proposed by the AI. Check the vendor and the breakage risk: blocking telemetry can stop updates, sync or licence checks. Rejected domains are never proposed again.</p>{% endif %}
-  {% if status == 'rejected' %}<p class="muted small">Rejected domains stay here so they are not proposed or synced again. Approve one to publish it after all. A rejected malicious domain may still be on Pi-hole's own denylist — remove it there (Domains → Denylist) if it was a false positive.</p>{% endif %}
-  <form method="post" action="{{ url_for('blocklists_page', list=list_name or None, status=status) }}">
+  {% if status == 'rejected' %}<p class="muted small">Rejected domains stay here so they are not proposed or synced again. Approve one to publish it after all; if its old expiry has passed, it gets a new one of <code>blocklist_malicious_ttl_days</code> ({{ settings.blocklist_malicious_ttl_days|num }}) days. A rejected malicious domain may still be on Pi-hole's own denylist — remove it there (Domains → Denylist) if it was a false positive.</p>{% endif %}
+  {% if status == 'expired' %}<p class="muted small">Approved entries whose expiry has passed; they are no longer published. Renew puts them back for <code>blocklist_malicious_ttl_days</code> ({{ settings.blocklist_malicious_ttl_days|num }}) days from now.</p>{% endif %}
+  <form method="post" action="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page if page > 1 else None) }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <table class="list">
-      <thead><tr><th></th><th>Domain</th><th>List</th><th>AI says</th><th>Queries</th><th>Source</th><th>Expires</th><th>Reviewed</th></tr></thead>
+      <thead><tr><th>{% if rows %}<input type="checkbox" data-select-all="id" aria-label="select all on this page" title="Select all on this page">{% endif %}</th><th>Domain</th><th>List</th><th>AI says</th><th>Queries</th><th>Source</th><th>Expires</th><th>Reviewed</th></tr></thead>
       <tbody>
       {% for r in rows %}
         <tr class="{{ 'row-off' if r.protected }}">
@@ -80,10 +81,16 @@
       {% endfor %}
       </tbody>
     </table>
-    {% if rows|length >= page_size %}<p class="muted small">Showing the first {{ page_size }}.</p>{% endif %}
+    {% if pages > 1 %}
+    <div class="row-actions pager">
+      <span class="muted small">{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows|length }} of {{ matching }} · page {{ page }} / {{ pages }}</span>
+      {% if page > 1 %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page - 1 if page > 2 else None) }}">← Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page + 1) }}">Next →</a>{% endif %}
+    </div>
+    {% endif %}
     {% if rows %}
     <div class="actions">
-      {% if status != 'approved' %}<button class="btn primary" type="submit" name="action" value="approve">Approve selected</button>{% endif %}
+      {% if status != 'approved' %}<button class="btn primary" type="submit" name="action" value="approve">{{ 'Renew selected' if status == 'expired' else 'Approve selected' }}</button>{% endif %}
       {% if status != 'rejected' %}<button class="btn {{ 'danger' if status == 'approved' else 'ghost' }}" type="submit" name="action" value="reject" data-confirm="Reject the selected domains? They are removed from the lists in the next pull request and not proposed again.">{{ 'Remove selected' if status in ['approved', 'expired'] else 'Reject selected' }}</button>{% endif %}
     </div>
     {% endif %}

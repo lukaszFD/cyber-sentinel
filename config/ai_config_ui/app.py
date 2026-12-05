@@ -1763,6 +1763,14 @@ def _blocklist_ids(form):
     return ids
 
 
+def _blocklist_flash(rows, verb):
+    if rows:
+        names = ", ".join(r["fqdn"] for r in rows[:5]) + (f" and {len(rows) - 5} more" if len(rows) > 5 else "")
+        flash(f"{verb}: {names}. The next daily run puts the change into the pull request.", "ok")
+    else:
+        flash("No changes.", "info")
+
+
 @app.route("/blocklists", methods=["GET", "POST"])
 @login_required
 def blocklists_page():
@@ -1772,25 +1780,34 @@ def blocklists_page():
     status = request.args.get("status", "candidate")
     if status not in BLOCKLIST_STATUSES:
         status = "candidate"
+    page = request.args.get("page", "1")
+    page = int(page) if page.isdigit() and 0 < int(page) < 100000 else 1
 
     if request.method == "POST":
         action = request.form.get("action")
         user = session.get("user")
         try:
             with db() as conn:
-                if action in ("approve", "reject"):
+                if action == "approve":
+                    # An expired entry is renewed, and a rejected one whose old
+                    # expiry has passed gets a fresh one: otherwise it would be
+                    # approved but never published. NULL expiry stays NULL.
                     ids = _blocklist_ids(request.form)
-                    new = "approved" if action == "approve" else "rejected"
                     rows = conn.execute(
-                        "UPDATE blocklist_entries SET status = %s, reviewed_by = %s, reviewed_at = LOCALTIMESTAMP "
-                        "WHERE id = ANY (%s) AND status <> %s RETURNING fqdn",
-                        (new, user, ids, new)).fetchall()
-                    if rows:
-                        names = ", ".join(r["fqdn"] for r in rows[:5]) + (f" and {len(rows) - 5} more" if len(rows) > 5 else "")
-                        flash(f"{'Approved' if new == 'approved' else 'Rejected'}: {names}. "
-                              f"The next daily run puts the change into the pull request.", "ok")
-                    else:
-                        flash("No changes.", "info")
+                        "UPDATE blocklist_entries SET status = 'approved', reviewed_by = %s, "
+                        "reviewed_at = LOCALTIMESTAMP, expires_at = CASE WHEN expires_at <= LOCALTIMESTAMP "
+                        "  THEN LOCALTIMESTAMP + make_interval(days => (SELECT value::int FROM ai_settings "
+                        "       WHERE key = 'blocklist_malicious_ttl_days')) ELSE expires_at END "
+                        "WHERE id = ANY (%s) AND (status <> 'approved' OR expires_at <= LOCALTIMESTAMP) "
+                        "RETURNING fqdn", (user, ids)).fetchall()
+                    _blocklist_flash(rows, "Renewed" if status == "expired" else "Approved")
+                elif action == "reject":
+                    ids = _blocklist_ids(request.form)
+                    rows = conn.execute(
+                        "UPDATE blocklist_entries SET status = 'rejected', reviewed_by = %s, "
+                        "reviewed_at = LOCALTIMESTAMP WHERE id = ANY (%s) AND status <> 'rejected' RETURNING fqdn",
+                        (user, ids)).fetchall()
+                    _blocklist_flash(rows, "Removed" if status in ("approved", "expired") else "Rejected")
                 elif action == "add":
                     fqdn = _normalize_domain(request.form.get("domain"))
                     target = request.form.get("list_name", "")
@@ -1815,8 +1832,15 @@ def blocklists_page():
             flash(str(exc) if isinstance(exc, ValueError) else "A required field is missing.", "error")
         except psycopg.Error as exc:
             flash(f"Database error: {db_error(exc)}", "error")
-        return redirect(url_for("blocklists_page", list=list_name or None, status=status))
+        return redirect(url_for("blocklists_page", list=list_name or None, status=status,
+                                page=page if page > 1 else None))
 
+    where = ("WHERE (%(list)s = '' OR e.list_name = %(list)s) AND CASE %(st)s "
+             "  WHEN 'approved' THEN e.status = 'approved' AND (e.expires_at IS NULL OR e.expires_at > LOCALTIMESTAMP) "
+             "  WHEN 'expired'  THEN e.status = 'approved' AND e.expires_at <= LOCALTIMESTAMP "
+             "  ELSE e.status = %(st)s END ")
+    params = {"list": list_name, "st": status, "lim": BLOCKLIST_PAGE_SIZE,
+              "off": (page - 1) * BLOCKLIST_PAGE_SIZE}
     with db(readonly=True) as conn:
         s = {r["key"]: r["value"] for r in conn.execute(
             "SELECT key, value FROM ai_settings WHERE starts_with(key, 'blocklist_')").fetchall()}
@@ -1832,24 +1856,21 @@ def blocklists_page():
                              "WHERE classified_at >= CURRENT_DATE").fetchone()["n"]
         prompt = conn.execute("SELECT version FROM blocklist_prompt_templates WHERE is_active").fetchone()
         runs = conn.execute("SELECT * FROM blocklist_publish_log ORDER BY run_at DESC, id DESC LIMIT 10").fetchall()
+        matching = conn.execute("SELECT count(*) AS n FROM blocklist_entries e " + where, params).fetchone()["n"]
         rows = conn.execute(
             "SELECT e.*, c.category, c.vendor, c.confidence, c.breakage_risk, c.reason, c.matched_pattern, "
             "c.query_count, c.classified_at, blocklist_is_protected(e.fqdn) AS protected "
-            "FROM blocklist_entries e LEFT JOIN blocklist_classifications c ON c.fqdn = e.fqdn "
-            "WHERE (%(list)s = '' OR e.list_name = %(list)s) AND CASE %(st)s "
-            "  WHEN 'approved' THEN e.status = 'approved' AND (e.expires_at IS NULL OR e.expires_at > LOCALTIMESTAMP) "
-            "  WHEN 'expired'  THEN e.status = 'approved' AND e.expires_at <= LOCALTIMESTAMP "
-            "  ELSE e.status = %(st)s END "
+            "FROM blocklist_entries e LEFT JOIN blocklist_classifications c ON c.fqdn = e.fqdn " + where +
             "ORDER BY CASE c.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, "
-            "         c.query_count DESC NULLS LAST, e.updated_at DESC, e.fqdn "
-            "LIMIT %(lim)s",
-            {"list": list_name, "st": status, "lim": BLOCKLIST_PAGE_SIZE}).fetchall()
+            "         c.query_count DESC NULLS LAST, e.updated_at DESC, e.fqdn, e.id "
+            "LIMIT %(lim)s OFFSET %(off)s", params).fetchall()
         files = conn.execute("SELECT blocklist_render() AS f").fetchone()["f"] if request.args.get("files") else None
     total = sum(counts.get(l, {}).get("candidate", 0) for l in BLOCKLISTS)
     return render_template("blocklists.html", settings=s, counts=counts, published=published, queue=queue,
                            today=today, prompt=prompt, runs=runs, rows=rows, files=files, lists=BLOCKLISTS,
                            statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status,
-                           pending_total=total, page_size=BLOCKLIST_PAGE_SIZE)
+                           pending_total=total, page_size=BLOCKLIST_PAGE_SIZE, page=page, matching=matching,
+                           pages=max(1, -(-matching // BLOCKLIST_PAGE_SIZE)))
 
 
 @app.route("/blocklists/patterns", methods=["GET", "POST"])
