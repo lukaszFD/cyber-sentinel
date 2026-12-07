@@ -37,7 +37,8 @@ Put the change in the file that owns the object. In `db_ai_pipeline.sql` add a n
 ## Test on dev
 
 Database access (or `ssh hunter@<host> 'docker exec -i postgres_db sh -c "psql -U \$POSTGRES_USER -d cyber_intelligence -X"' < file.sql`):
-- **Dev:** full. Tunnel with `.db/mac/pg_tunnel.sh dev` (on Linux `.db/linux/pg_tunnel.sh dev`) (run in background; needs the user's YubiKey — if it prompts, ask the user to start it) and use `psql -h localhost -p 5432 -d cyber_intelligence`. Or deploy with `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev`.
+- **Dev:** full. Tunnel with `.db/mac/pg_tunnel.sh dev` (on Linux `.db/linux/pg_tunnel.sh dev`) (run in background; dev uses the Mac key — if `ssh-add -l` lacks `cs-dev-mac`, ask the user to run `csk`) and use `psql -h localhost -p 5432 -d cyber_intelligence`. Or deploy with `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev`.
+- **UAT** (`vm-prox-uat`, 192.168.0.7): deploys and tests like dev, but it is never restored — ask before deleting data. No tunnel script; use `ssh uat 'docker exec -i postgres_db …'`.
 - **Prod:** read-only. Only `SELECT` (e.g. `.db/db_inventory_check.sql`) through `.db/mac/pg_tunnel.sh prod` (Mac: localhost:5433; Linux: 5432). No DDL, no DML, no deploy. Timing a changed view on prod data is allowed: run the new query text as a plain `SELECT` (`\timing`, `EXPLAIN ANALYZE`) before shipping it.
 
 Checks:

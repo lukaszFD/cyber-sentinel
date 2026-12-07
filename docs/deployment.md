@@ -23,20 +23,25 @@ The whole stack is deployed with Ansible from a control machine. One master play
 
 ## Inventory
 
-`ansible/hosts.ini` defines three environments:
+`ansible/hosts.ini` defines four environments:
 
-| Group | Host | Purpose | Domain suffix |
-|---|---|---|---|
-| `rpi5-prod` | `rpi5` | production, Raspberry Pi 5 | `.prod` |
-| `vm-prox-dev` | `dev_vm` | test VM on Proxmox | `.local` |
-| `local-vm` | `local_vm` | local VM (port 2222) | `.prod` |
+| Group | Host | Purpose | Domain suffix | SSH login |
+|---|---|---|---|---|
+| `rpi5-prod` | `rpi5` | production, Raspberry Pi 5 | `.prod` | YubiKey (touch + PIN) |
+| `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox (`192.168.0.7`): the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
+| `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
+| `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
+
+The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's TLS certificates must be issued for those names.
+
+Release path: **dev → UAT → prod**. A change is tested on dev, then deployed to UAT exactly as it will go to prod (same playbooks, same upgrade steps), and only then to prod.
 
 !!! warning "Always use `--limit`"
-Every playbook targets `all_servers`. Without `--limit` the run hits all three environments.
+Every playbook targets `all_servers`. Without `--limit` the run hits every environment (and restores dev).
 
 ## Secrets
 
-Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`dev_vm`, `rpi5`). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
+Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`dev_vm`, `uat_vm`, `rpi5`). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
 
 | Part of the file | Holds |
 |---|---|
@@ -45,7 +50,7 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`dev_vm`) and prod (`rpi5`) run separate Vault instances, so their root tokens and unseal keys are different. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys). All `vault.yml` files are git-ignored.
+Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets with its own TLS certificates for `*.uat`; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys). All `vault.yml` files are git-ignored.
 
 ```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — shared keys"
 ansible_become_password: ""        # omit if the user has passwordless sudo
@@ -105,7 +110,7 @@ vault_n8n_token_accessor: ""
 Encrypt each host's file and keep the password in `ansible/.vault_pass` (ignored by git, referenced from `ansible.cfg`):
 
 ```bash
-ansible-vault create ansible/host_vars/rpi5/vault.yml      # and host_vars/dev_vm/vault.yml
+ansible-vault create ansible/host_vars/rpi5/vault.yml      # and host_vars/uat_vm/, host_vars/dev_vm/
 echo "your_passphrase" > ansible/.vault_pass && chmod 600 ansible/.vault_pass
 ```
 
@@ -117,6 +122,7 @@ The first run of playbook 06.1 on a host initialises its HashiCorp Vault and pri
 ```bash
 cd ansible
 ansible-playbook 00_main.yml --limit rpi5-prod     # production
+ansible-playbook 00_main.yml --limit vm-prox-uat   # UAT VM (no restore)
 ansible-playbook 00_main.yml --limit vm-prox-dev   # dev VM
 ```
 
@@ -128,7 +134,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 
 | # | Playbook | What it does |
 |---|---|---|
-| 00.1 | `00_1_restore_proxmox.yml` | Restores the dev VM from its latest Proxmox backup. Runs only for `vm-prox-dev`. |
+| 00.1 | `00_1_restore_proxmox.yml` | Restores the dev VM from its latest Proxmox backup. Runs only for `vm-prox-dev` — never for UAT or prod. |
 | 01 | `01_setup_secrets.yml` | Renders `.env` on the host from `vault.yml` |
 | 02 | `02_setup_security.yml` | UFW firewall |
 | 03 | `03_setup_system.yml` | Docker Engine, system packages, Pi 5 fan control |

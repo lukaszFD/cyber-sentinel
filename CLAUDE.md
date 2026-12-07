@@ -11,9 +11,9 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 ## Layout
 
 - `ansible/` — numbered playbooks, run in order by `00_main.yml`; each one can be re-run on its own.
-  - `hosts.ini` — inventory: `rpi5` (prod, `.prod`), `dev_vm` (Proxmox test VM, `.local`), `local_vm` (port 2222).
+  - `hosts.ini` — inventory: `rpi5` (prod, `.prod`), `uat_vm` (Proxmox UAT VM 192.168.0.7, `.uat`), `dev_vm` (Proxmox test VM, `.local`), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`).
   - `group_vars/all/images.yml` — pinned container images (`cs_images.*`).
-  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
+  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev, UAT and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
   - `templates/` — Jinja2 templates (`env.j2`, Nginx config, Tranco allowlist sync).
 - `docker/docker-compose-cyber-sentinel.yml` — the whole stack; templated by Ansible (`{{ cs_images.* }}`), not run directly.
 - `config/` — per-service config copied to the host:
@@ -36,10 +36,11 @@ Run from `ansible/` on the control machine (needs `ansible`, `hvac`, `docker` Py
 ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
 ```
 
-- Always pass `--limit` (`vm-prox-dev`, `rpi5-prod`, `local-vm`) — every playbook targets `all_servers`, so a run without it hits prod too.
-- Claude may deploy to `vm-prox-dev` only. Never run playbooks against `rpi5-prod`; give the user the commands.
-- SSH (Ansible and `.db/*/pg_tunnel.sh`) uses the user's YubiKey; if a run needs a touch/PIN or fails on auth, hand the command to the user.
-- Database: full access on dev, read-only `SELECT` on prod.
+- Always pass `--limit` (`vm-prox-dev`, `vm-prox-uat`, `rpi5-prod`, `local-vm`) — every playbook targets `all_servers`, so a run without it hits prod too (and restores dev).
+- Environments: **dev** gets everything and is restored from a clean Proxmox backup by 00.1; **UAT** gets the same changes as prod, before prod, and is never restored.
+- Claude may deploy and test on `vm-prox-dev` and `vm-prox-uat` on its own (helpers `deploy-dev`, `deploy-uat` on the Mac). On UAT ask before wiping its data. Never run playbooks against `rpi5-prod`; give the user the commands.
+- SSH: only **prod** uses the user's YubiKey (physical touch + PIN) — if a prod step needs it, hand the command to the user. Dev and UAT use the Mac key `~/.ssh/cs_dev_ed25519` (`csk` loads it; the passphrase is the user's).
+- Database: full access on dev; on UAT deploys and tests (no wiping without asking); read-only `SELECT` on prod.
 - Secrets flow: `host_vars/<host>/vault.yml` (ansible-vault) → HashiCorp Vault (playbook `06_1`) → read by n8n at runtime.
 - HashiCorp Vault has no auto-unsealer: after a host reboot it is sealed until unsealed with three keys (06.1 or `vault operator unseal`). n8n cannot read secrets meanwhile.
 - 04.6 re-imports the n8n workflows **inactive**; they must be published again afterwards (n8n UI or `n8n publish:workflow --id=…` + restart).

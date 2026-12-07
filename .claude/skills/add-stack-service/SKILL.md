@@ -45,13 +45,13 @@ Config files copied in `04_1_prepare_stack.yml`, own builds/DB init in a dedicat
 
 ## 6. Test on dev
 
-Claude may deploy to dev only:
+Claude may deploy to dev and UAT (UAT after dev passes):
 
 ```bash
 cd ansible && ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
 ```
 
-(or just the touched playbooks). SSH needs the user's YubiKey — if auth prompts or fails, hand the command over. Run deploys visibly in a terminal tab. Check the container is `healthy`, its memory limit shows in `docker stats`, and the UI answers through `https://<hostname>.local`. Prod (`rpi5-prod`): never run — give the user the commands, including any host step (cgroup, reboot → unseal Vault) and the image size if it is large (check free disk first).
+(or just the touched playbooks; `--limit vm-prox-uat` for UAT). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch. Run deploys visibly in a terminal tab. Check the container is `healthy`, its memory limit shows in `docker stats`, and the UI answers through `https://<hostname>.local` (UAT: `.uat`). Prod (`rpi5-prod`): never run — give the user the commands, including any host step (cgroup, reboot → unseal Vault) and the image size if it is large (check free disk first).
 
 ## 7. Docs
 

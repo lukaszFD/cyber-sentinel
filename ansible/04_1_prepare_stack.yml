@@ -32,13 +32,12 @@
   vars:
     docker_compose_file_name: "docker-compose-cyber-sentinel.yml"
 
-    # Required by docker-compose-cyber-sentinel.yml's Jinja2
-    # ({{ domain_suffix }} in the n8n service block). Must stay
-    # identical to the definition in 05_deploy_proxy.yml — both
-    # need the same value for the same host, since 05 sets Nginx's
-    # server_name using this and 04.1 sets n8n's own idea of its
-    # hostname from it.
-    domain_suffix: "{{ 'local' if inventory_hostname in groups['vm-prox-dev'] else 'prod' }}"
+    # docker-compose-cyber-sentinel.yml's Jinja2 uses {{ domain_suffix }}
+    # in the n8n service block (N8N_HOST, WEBHOOK_URL). It is a host var:
+    # default `prod` in group_vars/all/all_servers.yml, overridden per host
+    # in hosts.ini (dev `local`, UAT `uat`). 05 uses the same var for
+    # Nginx's server_name, so both stay in step. Do not redefine it here —
+    # play vars would override the host value.
 
     source_docker_compose_file: "{{ main_repo_source_dir }}/docker/{{ docker_compose_file_name }}"
     remote_docker_compose_file: "{{ remote_deploy_base }}/{{ docker_compose_file_name }}"
