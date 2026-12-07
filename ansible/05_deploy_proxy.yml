@@ -4,30 +4,26 @@
 # ============================================================
 # Purpose:    Deploys an Nginx reverse proxy in front of all web-facing
 #             services (Pi-hole, n8n, Portainer, HashiCorp
-#             Vault, AI config editor, browser sandbox + its Pi-hole). Provisions per-service
-#             TLS certs from Ansible Vault and renders Nginx server
-#             blocks from a Jinja2 template.
+#             Vault, AI config editor, browser sandbox + its Pi-hole) and
+#             renders Nginx server blocks from a Jinja2 template.
+#             TLS certificates come from the host's HashiCorp Vault PKI
+#             (playbook 06.4 issues them, a daily cron job renews them).
+#             This playbook only writes a TEMPORARY self-signed pair for a
+#             service that has no certificate on disk yet (first deploy,
+#             new service) and never overwrites an existing one.
 #
 # Depends on: - Playbook 04.2 (cyber-sentinel_internal_network exists)
 #             - All upstream services running with their expected
 #               container names (see services list below)
-#             - vault_<service>_cert and vault_<service>_key defined
-#               in group_vars for every entry in the services list
-#               (e.g. vault_ai_config_cert / vault_ai_config_key)
+#             - nginx_services in group_vars/all/all_servers.yml
 #             - templates/nginx_service.conf.j2 exists locally
 #             - cs_images.nginx defined in group_vars/all/images.yml
 #
-# NOTE: service `name` values must use underscores, not hyphens —
-# lookup('vars', 'vault_' + item.name + '_cert') resolves item.name
-# as a Jinja2/Python variable name segment, and a hyphen breaks that
-# resolution. `name` is also used for cert/key filenames on disk,
-# where an underscore is harmless. It must NOT be used for the Nginx
-# server_name, though — DNS hostnames/TLS SNI don't permit
-# underscores (RFC 1123). Any service whose `name` differs from its
-# desired public hostname sets an explicit `hostname` field (see
-# ai_config below); templates/nginx_service.conf.j2 falls back to
-# `name` when `hostname` is omitted, so existing services keep their
-# current server_name.
+# NOTE: `name` names the cert/key files and the conf.d file and may
+# hold underscores. It must NOT be used as the public name when it has
+# one — DNS hostnames/TLS SNI don't permit underscores (RFC 1123) — so
+# such services set `hostname` (ai-config, sandbox-dns, vault);
+# templates/nginx_service.conf.j2 falls back to `name` otherwise.
 #
 # Outputs:    - Per-service TLS certs at:
 #                 {{ remote_deploy_base }}/config/nginx/certs/<svc>.crt
@@ -45,31 +41,15 @@
   become: yes
 
   vars:
-    # Domain suffix (server_name <name>.<domain_suffix>) is a host var:
-    # default `prod` in group_vars/all/all_servers.yml, overridden per
+    # Domain suffix (server_name <hostname>.<domain_suffix>) is a host
+    # var: default `prod` in group_vars/all/all_servers.yml, overridden per
     # host in hosts.ini (dev `local`, UAT `uat`). Not redefined here —
     # play vars would override the host value.
-
-    # Service catalog. Each entry produces:
-    #   - <name>.crt  +  <name>.key   in /config/nginx/certs/
-    #   - <name>.conf                 in /config/nginx/conf.d/
-    #   - server_name <hostname|name>.<domain_suffix>
-    # The internal_host is the Docker DNS name Nginx uses to reach
-    # the upstream container; port is the container-internal port.
-    # Certificates come from vault_<name>_cert/key. Optional
-    # `cert_fallback` names another service's pair, used while the own
-    # pair is empty or missing (the files on disk are still named after
-    # `name`): the sandbox entries fall back to the retired firefox pair
-    # and to pihole until vault_sandbox_* / vault_sandbox_dns_* are set.
-    # Present on every host in the inventory.
-    services:
-      - { name: "pihole",          port: 80,   internal_host: "pihole" }
-      - { name: "n8n",             port: 5678, internal_host: "n8n-server" }
-      - { name: "portainer",       port: 9000, internal_host: "portainer" }
-      - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault" }
-      - { name: "ai_config",       port: 8000, internal_host: "ai-config-ui", hostname: "ai-config" }
-      - { name: "sandbox",         port: 3000, internal_host: "sandbox-browser", cert_fallback: "firefox" }
-      - { name: "sandbox_dns",     port: 80,   internal_host: "sandbox-pihole", hostname: "sandbox-dns", cert_fallback: "pihole" }
+    #
+    # The service catalog is nginx_services in group_vars/all/
+    # all_servers.yml (shared with 06.4, which issues the certificates).
+    services: "{{ nginx_services }}"
+    cert_dir: "{{ remote_deploy_base }}/config/nginx/certs"
 
   tasks:
     # ============================================================
@@ -91,40 +71,58 @@
         - "{{ remote_deploy_base }}/config/nginx/certs"
 
     # ============================================================
-    # SECTION 2 — TLS material provisioning
+    # SECTION 2 — Bootstrap TLS material
     # ------------------------------------------------------------
-    # Writes one cert + one key per service from Ansible Vault to
-    # the certs directory. Uses lookup('vars', ...) for dynamic
-    # variable name resolution: vault_pihole_cert, vault_n8n_cert,
-    # etc. — without this pattern we'd need one copy task per service.
-    # Mode 0600 because keys must not be world-readable.
+    # Real certificates come from HashiCorp Vault PKI (06.4 + the
+    # cs-pki-renew cron job). Nginx still needs a pair for every server
+    # block before that exists (first deploy) or while Vault is sealed,
+    # so a service with no .crt on disk gets a temporary self-signed
+    # pair (30 days). `creates:` makes this a no-op once any certificate
+    # is there — a PKI certificate is never overwritten here.
     # ============================================================
 
-    - name: "[05.2.1] Save TLS certificates (.crt) for each service"
-      ansible.builtin.copy:
-        content: "{{ lookup('vars', 'vault_' + item.name + '_cert', default='') or lookup('vars', 'vault_' + (item.cert_fallback | default(item.name)) + '_cert') }}"
-        dest: "{{ remote_deploy_base }}/config/nginx/certs/{{ item.name }}.crt"
-        owner: "{{ deployment_user }}"
-        mode: '0600'
+    - name: "[05.2.1] Temporary self-signed pair for services without a certificate"
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - ec
+          - -pkeyopt
+          - ec_paramgen_curve:prime256v1
+          - -nodes
+          - -days
+          - "30"
+          - -subj
+          - "/O=CyberSentinel/OU=bootstrap/CN={{ item.hostname | default(item.name) }}.{{ domain_suffix }}"
+          - -addext
+          - "subjectAltName=DNS:{{ item.hostname | default(item.name) }}.{{ domain_suffix }}"
+          - -keyout
+          - "{{ cert_dir }}/{{ item.name }}.key"
+          - -out
+          - "{{ cert_dir }}/{{ item.name }}.crt"
+        creates: "{{ cert_dir }}/{{ item.name }}.crt"
       loop: "{{ services }}"
-      no_log: true
+      loop_control:
+        label: "{{ item.name }}"
 
-    - name: "[05.2.2] Save TLS private keys (.key) for each service"
-      ansible.builtin.copy:
-        content: "{{ lookup('vars', 'vault_' + item.name + '_key', default='') or lookup('vars', 'vault_' + (item.cert_fallback | default(item.name)) + '_key') }}"
-        dest: "{{ remote_deploy_base }}/config/nginx/certs/{{ item.name }}.key"
+    - name: "[05.2.2] Keep the TLS files private (owner {{ deployment_user }}, 0600)"
+      ansible.builtin.file:
+        path: "{{ cert_dir }}/{{ item.0.name }}.{{ item.1 }}"
         owner: "{{ deployment_user }}"
         mode: '0600'
-      loop: "{{ services }}"
-      no_log: true
+      loop: "{{ services | product(['crt', 'key']) | list }}"
+      loop_control:
+        label: "{{ item.0.name }}.{{ item.1 }}"
 
     # ============================================================
     # SECTION 3 — Render Nginx server blocks
     # ------------------------------------------------------------
     # Renders one server block per service from the shared template.
-    # The template receives `item` (name, port, internal_host and the
-    # optional hostname) and the play-level `domain_suffix` to
-    # assemble server_name.
+    # The template receives `item` (name, port, internal_host, the
+    # optional hostname and legacy_hostnames) and the host's
+    # `domain_suffix` to assemble server_name.
     # ============================================================
 
     # firefox was replaced by the browser sandbox (sandbox.<suffix>);

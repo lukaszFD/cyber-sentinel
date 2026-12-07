@@ -1,15 +1,19 @@
 {# server_name uses `hostname` when set (RFC 1123: no underscores),   #}
 {# otherwise `name`. Cert/key files are always named after `name`.     #}
+{# legacy_hostnames: old names kept for one release after a rename;   #}
+{# the PKI certificate covers only the public name.                     #}
 {% set public_host = item.hostname | default(item.name) %}
+{% set names = [public_host] + (item.legacy_hostnames | default([])) %}
+{% set server_names = names | map('regex_replace', '$', '.' ~ domain_suffix) | join(' ') %}
 server {
     listen 80;
-    server_name {{ public_host }}.{{ domain_suffix }};
+    server_name {{ server_names }};
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl;
-    server_name {{ public_host }}.{{ domain_suffix }};
+    server_name {{ server_names }};
 
     ssl_certificate /etc/nginx/certs/{{ item.name }}.crt;
     ssl_certificate_key /etc/nginx/certs/{{ item.name }}.key;

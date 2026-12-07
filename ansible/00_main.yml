@@ -12,7 +12,7 @@
 #             Docker containers, Postgres (schema, partitioning, AI
 #             pipeline), Tranco allow-list, AI config editor, post-config
 #             (Fail2Ban/Pi-hole/Portainer/n8n), reverse proxy, HashiCorp
-#             Vault, n8n credentials, post-deploy image/health check.
+#             Vault, n8n credentials, Nginx TLS certificates from Vault PKI.
 #
 # Errors:     If any sub-playbook fails, deployment stops at that point.
 #             Re-running 00_main.yml is safe — all sub-playbooks are
@@ -83,3 +83,4 @@
 - import_playbook: 06_1_initialize_provision_vault.yml  # [00.3.2] Init/unseal Vault, provision secrets, n8n token
 - import_playbook: 06_2_n8n_bootstrap.yml            # [00.3.3] n8n community nodes + credentials (fixed IDs)
 - import_playbook: 06_3_n8n_api_key.yml             # [00.3.4] Failure Guard: n8n API key + activation (after 04.6)
+- import_playbook: 06_4_vault_pki_tls.yml           # [00.3.5] Nginx TLS from Vault PKI, renewal cron, Pi-hole Local DNS (prod)

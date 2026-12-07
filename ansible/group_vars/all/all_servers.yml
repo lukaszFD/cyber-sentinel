@@ -38,9 +38,51 @@ remote_deploy_base: "/home/{{ ansible_user }}"
 # Suffix of the service names behind Nginx (n8n.<suffix>,
 # pihole.<suffix>, ...) and of n8n's N8N_HOST / WEBHOOK_URL.
 # Default for prod (rpi5) and local_vm; hosts.ini overrides it per
-# host: dev_vm `local`, uat_vm `uat`. The TLS certificates in each
-# host's vault.yml must be issued for these names.
+# host: dev_vm `local`, uat_vm `uat`. The TLS certificates are issued
+# for these names by the host's HashiCorp Vault PKI (playbook 06.4).
 domain_suffix: "prod"
+
+# ------------------------------------------------------------
+# [VARS.NGINX] Services behind the Nginx TLS proxy (05, 06.4)
+# ------------------------------------------------------------
+# One entry per server block. `name` names the cert/key files
+# (config/nginx/certs/<name>.crt|.key) and the conf.d file; it may hold
+# underscores. `hostname` is the public name (<hostname>.<suffix>,
+# RFC 1123 — no underscores), default `name`. `legacy_hostnames` are
+# extra server_names kept for one release after a rename; the PKI cert
+# does not cover them. Consumed by 05 (server blocks), 06.4 (PKI certs)
+# and the Pi-hole Local DNS sync (06.4, prod only).
+nginx_services:
+  - { name: "pihole",          port: 80,   internal_host: "pihole" }
+  - { name: "n8n",             port: 5678, internal_host: "n8n-server" }
+  - { name: "portainer",       port: 9000, internal_host: "portainer" }
+  - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault", hostname: "vault", legacy_hostnames: ["hashicorp_vault"] }
+  - { name: "ai_config",       port: 8000, internal_host: "ai-config-ui", hostname: "ai-config" }
+  - { name: "sandbox",         port: 3000, internal_host: "sandbox-browser" }
+  - { name: "sandbox_dns",     port: 80,   internal_host: "sandbox-pihole", hostname: "sandbox-dns" }
+
+# ------------------------------------------------------------
+# [VARS.PKI] TLS certificates from HashiCorp Vault PKI (06.4)
+# ------------------------------------------------------------
+# Per-host CA: root at pki/ (Name Constraints = this host's suffix),
+# intermediate at pki_int/ issuing the Nginx leaf certs. A daily cron
+# job renews a leaf cert once less than pki_renew_before_days remain.
+pki_root_ttl: "87600h"          # 10 years
+pki_int_ttl: "43800h"           # 5 years
+pki_leaf_ttl: "2160h"           # 90 days
+pki_renew_before_days: 30
+pki_root_key: { type: "ec", bits: 384 }
+pki_leaf_key: { type: "ec", bits: 256 }
+pki_cert_dir: "{{ remote_deploy_base }}/config/nginx/certs"
+pki_renew_conf: "/etc/cyber-sentinel/pki-renew.json"   # AppRole creds, root 0600
+pki_renew_script: "/usr/local/sbin/cs-pki-renew"
+pki_textfile_dir: "/opt/cyber-sentinel/monitoring/textfile_collector"
+# Root CA of this host is added to the login keychain of the control
+# machine (macOS only) — false for dev, whose Vault is re-created on
+# every restore (hosts.ini sets pki_trust_root=false for dev_vm).
+pki_trust_root: true
+# Root CA files fetched to the control machine (outside the repo).
+pki_local_ca_dir: "{{ lookup('env', 'HOME') }}/.cyber-sentinel/ca"
 
 # ------------------------------------------------------------
 # [VARS.IDENTITY] Deployment user

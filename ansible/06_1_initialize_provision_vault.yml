@@ -20,11 +20,11 @@
 #               prod have separate Vaults; checked in [06.1.2.4])
 #
 # Outputs:    - KV v2 engine at secret/, populated under cyber-sentinel/
-#               (api-keys/*, certs/*, credentials/*)
+#               (api-keys/*, credentials/*)
 #             - ACL policy n8n-readonly + periodic n8n token
 #
 # Sections:   0 pre-flight · 1 init · 2 unseal · 3 KV engine · 4 API keys
-#             5 certificates · 6 credentials · 7 n8n token
+#             5 (certificates: see 06.4) · 6 credentials · 7 n8n token
 #             7b Pi-hole API password · 8 summary
 # ============================================================
 
@@ -61,11 +61,6 @@
       - ai_config_db_user
       - vault_ai_config_db_password
 
-    # Cert/key pairs — checked dynamically via lookup
-    required_cert_services:
-      - pihole
-      - n8n
-
   tasks:
 
     # ============================================================
@@ -100,15 +95,6 @@
         quiet: true
       loop: "{{ required_vars_rerun }}"
       when: vault_already_initialized
-
-    - name: "[06.1.0.5] Verify cert/key pairs exist for each service"
-      ansible.builtin.assert:
-        that:
-          - lookup('vars', 'vault_' + item + '_cert', default='') | length > 0
-          - lookup('vars', 'vault_' + item + '_key',  default='') | length > 0
-        fail_msg: "Missing cert/key for service '{{ item }}'. Expected vars: vault_{{ item }}_cert and vault_{{ item }}_key."
-        quiet: true
-      loop: "{{ required_cert_services }}"
 
     - name: "[06.1.0.6] Pre-flight summary"
       ansible.builtin.debug:
@@ -238,22 +224,11 @@
         - { path: "github/blocklists",              value: "{{ vault_github_blocklists_token }}" }
 
     # ============================================================
-    # SECTION 5 — CERTIFICATES
+    # SECTION 5 — CERTIFICATES (moved to 06.4)
     # ============================================================
-
-    - name: "[06.1.5.1] Provision TLS certs/keys for services"
-      ansible.builtin.uri:
-        url: "{{ vault_url }}/v1/secret/data/cyber-sentinel/certs/{{ item }}"
-        method: POST
-        headers: { X-Vault-Token: "{{ effective_root_token }}" }
-        body:
-          data:
-            cert: "{{ lookup('vars', 'vault_' + item + '_cert') }}"
-            key:  "{{ lookup('vars', 'vault_' + item + '_key') }}"
-        body_format: json
-        status_code: [200, 204]
-      loop: "{{ required_cert_services }}"
-      no_log: true
+    # TLS certificates are no longer copied from ansible-vault into KV
+    # (secret/cyber-sentinel/certs/*): playbook 06.4 issues them from
+    # this Vault's PKI engine and removes the old KV entries.
 
     # ============================================================
     # SECTION 6 — APP & DATABASE CREDENTIALS
