@@ -31,7 +31,12 @@
 # ------------------------------------------------------------
 # 00_1_restore_proxmox.yml has an internal gate that skips the play
 # unless --limit includes vm-prox-dev (or no --limit is given).
-# Safe to keep here unconditionally — it self-skips for prod.
+# Safe to keep here unconditionally — it self-skips for prod and
+# UAT (vm-prox-uat is never restored from a backup).
+#
+# Access: only prod (rpi5-prod) needs the user's YubiKey (physical
+# touch + PIN) and is deployed by the user. Dev and UAT use the Mac
+# key ~/.ssh/cs_dev_ed25519; Claude may deploy and test there.
 #
 # Placed BEFORE foundation tasks so the dev VM is freshly restored
 # before anything touches it. The playbook itself waits for SSH.

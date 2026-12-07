@@ -54,7 +54,7 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 ## 6. Test on dev
 
-- Claude may run on dev only: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed). SSH uses the user's YubiKey — if the run needs a touch/PIN or fails on auth, hand the command to the user.
+- Claude may run on dev and UAT: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed; `--limit vm-prox-uat` for UAT once dev passes). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch.
 - Run the SQL twice to prove idempotency (see `db-schema-change`), and time any new view over `dns_queries` on prod data (read-only).
 - On dev the new prompt version may be activated for testing; on prod it stays an inactive draft.
 - Prod (`rpi5-prod`): never run. Give the user the exact commands.

@@ -45,10 +45,10 @@
   become: yes
 
   vars:
-    # Domain suffix differs between dev (Proxmox VM) and production
-    # (RPi 5) hosts. Used inside the Nginx template (server_name).
-    # The vm-prox-dev group must exist in your inventory.
-    domain_suffix: "{{ 'local' if inventory_hostname in groups['vm-prox-dev'] else 'prod' }}"
+    # Domain suffix (server_name <name>.<domain_suffix>) is a host var:
+    # default `prod` in group_vars/all/all_servers.yml, overridden per
+    # host in hosts.ini (dev `local`, UAT `uat`). Not redefined here —
+    # play vars would override the host value.
 
     # Service catalog. Each entry produces:
     #   - <name>.crt  +  <name>.key   in /config/nginx/certs/

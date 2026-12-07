@@ -16,6 +16,12 @@
 #               ansible-playbook 00_main.yml --limit vm-prox-dev → RUNS
 #               ansible-playbook 00_main.yml --limit dev_vm      → RUNS
 #               ansible-playbook 00_main.yml --limit rpi5-prod   → SKIPS
+#               ansible-playbook 00_main.yml --limit vm-prox-uat → SKIPS
+#               ansible-playbook 00_main.yml --limit uat_vm      → SKIPS
+#
+#             UAT (vm-prox-uat) must NEVER be restored: it is not a
+#             disposable VM and the Proxmox backup is dev's. Do not add
+#             the UAT group or host to the gate below.
 #               ansible-playbook 00_main.yml                     → RUNS
 #
 # Depends on: - host_vars/dev_vm/vault.yml (auto-loaded) defining:

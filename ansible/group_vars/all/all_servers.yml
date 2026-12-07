@@ -32,6 +32,17 @@ main_repo_source_dir: "{{ playbook_dir | dirname }}"
 remote_deploy_base: "/home/{{ ansible_user }}"
 
 # ------------------------------------------------------------
+# [VARS.DOMAIN] Service name suffix
+# ------------------------------------------------------------
+
+# Suffix of the service names behind Nginx (n8n.<suffix>,
+# pihole.<suffix>, ...) and of n8n's N8N_HOST / WEBHOOK_URL.
+# Default for prod (rpi5) and local_vm; hosts.ini overrides it per
+# host: dev_vm `local`, uat_vm `uat`. The TLS certificates in each
+# host's vault.yml must be issued for these names.
+domain_suffix: "prod"
+
+# ------------------------------------------------------------
 # [VARS.IDENTITY] Deployment user
 # ------------------------------------------------------------
 
