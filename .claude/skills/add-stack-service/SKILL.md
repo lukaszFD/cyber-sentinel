@@ -35,15 +35,16 @@ Add `repo:tag@sha256:<index digest>`. If `linux/arm64` is missing, stop and tell
 
 ## 4. Nginx TLS (mandatory for any UI)
 
-- `ansible/05_deploy_proxy.yml`: add `{ name: "<svc>", port: <p>, internal_host: "<container_name>", hostname: "<optional>" }` to `services`.
-- `vault_<svc>_cert` / `vault_<svc>_key` in every `host_vars/<host>/vault.yml` (document in `docs/deployment.md`), and `<svc>` in the cert list of `06_1` `[06.1.5.1]`. Until a cert exists, a `cert_fallback` entry in 05 can reuse another service's pair (the browser then warns about the name).
-- Name resolution: a Local DNS record `<hostname>.<suffix>` in the main Pi-hole of each host. macOS resolves `.local` through mDNS and never asks Pi-hole — on the Mac the dev names go into `/etc/hosts` (`192.168.0.5 …`).
+- `ansible/group_vars/all/all_servers.yml` → `nginx_services`: add `{ name: "<svc>", port: <p>, internal_host: "<container_name>", hostname: "<optional>" }` (`hostname` when `name` has an underscore). 05 renders the server block and writes a temporary self-signed pair; 06.4 issues the real certificate from the host's Vault PKI (`<hostname>.<suffix>`) and `cs-pki-renew` keeps it renewed — no certificate keys in `vault.yml`.
+- Name resolution: 06.4's second play adds `<hostname>.<suffix>` for every environment to prod's Pi-hole Local DNS (runs in prod deploys). macOS resolves `.local` through mDNS and never asks Pi-hole — on the Mac the dev names go into `/etc/hosts` (`192.168.0.5 …`).
 
 ## 5. Ansible wiring
 
 Config files copied in `04_1_prepare_stack.yml`, own builds/DB init in a dedicated `04_x` playbook (pattern: `04_5_ai_config_editor.yml`), included from `00_main.yml` in the right order. Every task gets the `[NN.x.y]` name prefix like the existing ones.
 
-## 6. Test on dev
+## 6. Test on dev and UAT
+
+Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. For a service: container `healthy`, the UI's HTTP code through Nginx and its certificate issuer (`ansible/tools/test_tls_pki.sh` covers every `nginx_services` entry) — baseline before (no server block), after on dev and UAT.
 
 Claude may deploy to dev and UAT (UAT after dev passes):
 

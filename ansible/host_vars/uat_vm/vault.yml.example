@@ -5,7 +5,7 @@
 # Copy to vault.yml in this folder, fill in, and encrypt it:
 #   ansible-vault create ansible/host_vars/uat_vm/vault.yml
 # UAT starts as a copy of dev's secrets (API keys, passwords) with its
-# own TLS certificates for *.uat and its own HashiCorp Vault: the four
+# own HashiCorp Vault (which also issues its *.uat certificates): the four
 # Vault keys below stay empty until the first 06.1 run on UAT prints
 # them. No Proxmox keys — UAT is never restored from a backup.
 # (vault.yml is git-ignored; this .example is not — never put values here.)
@@ -27,7 +27,7 @@ vault_n8n_vault_token: ''
 vault_n8n_token_accessor: ''
 
 # ------------------------------------------------------------
-# Secrets shared by every host (same keys; TLS certificates for *.uat)
+# Secrets shared by every host (same keys)
 # ------------------------------------------------------------
 vault_github_blocklists_token: ''
 vault_proton_lukasz: ''
@@ -53,22 +53,5 @@ vault_sandbox_pihole_admin_password: ''
 vault_ai_ui_secret_key: ''
 vault_ai_ui_users:
   lukasz: ''
-vault_ai_config_cert: ''
-vault_ai_config_key: ''
-vault_n8n_cert: ''
-vault_n8n_key: ''
-vault_pihole_cert: ''
-vault_pihole_key: ''
-vault_hashicorp_vault_cert: ''
-vault_hashicorp_vault_key: ''
-vault_portainer_cert: ''
-vault_portainer_key: ''
-# Browser sandbox: sandbox.<suffix> (viewer) and sandbox-dns.<suffix> (its
-# Pi-hole). While empty, playbook 05 falls back to the firefox / pihole pairs.
-vault_sandbox_cert: ''
-vault_sandbox_key: ''
-vault_sandbox_dns_cert: ''
-vault_sandbox_dns_key: ''
-# Retired firefox pair: only the fallback for vault_sandbox_cert/key.
-vault_firefox_cert: ''
-vault_firefox_key: ''
+# TLS certificates are issued by this host's HashiCorp Vault PKI
+# (playbook 06.4); no vault_<svc>_cert / _key keys any more.

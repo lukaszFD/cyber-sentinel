@@ -41,7 +41,8 @@ Database access (or `ssh hunter@<host> 'docker exec -i postgres_db sh -c "psql -
 - **UAT** (`vm-prox-uat`, 192.168.0.7): deploys and tests like dev, but it is never restored — ask before deleting data. No tunnel script; use `ssh uat 'docker exec -i postgres_db …'`.
 - **Prod:** read-only. Only `SELECT` (e.g. `.db/db_inventory_check.sql`) through `.db/mac/pg_tunnel.sh prod` (Mac: localhost:5433; Linux: 5432). No DDL, no DML, no deploy. Timing a changed view on prod data is allowed: run the new query text as a plain `SELECT` (`\timing`, `EXPLAIN ANALYZE`) before shipping it.
 
-Checks:
+Checks (CLAUDE.md → *Testing*: define them before the change, run them on the old schema as a baseline, then on dev and UAT; results in the PR's `## Tested`):
+0. Baseline: the query/check that shows the gap on the current schema (missing object, wrong result, slow plan) — saved, so the same text is re-run after.
 1. Run the playbook (or the rendered scripts) **twice** on dev; the second run must succeed with no changes or errors.
 2. Run `.db/db_inventory_check.sql` and compare object counts with before.
 3. Exercise the change: query the new view/function, call `setting('<key>')`, confirm grants by connecting as the app role (and as `ai_config_editor` with its 15 s timeout for anything the UI reads).
@@ -50,4 +51,4 @@ Checks:
 
 ## Done when
 
-SQL is idempotent (proved by two runs), header version bumped, UI/n8n consumers updated, `docs/database.md` updated, and the upgrade commands for prod are ready for `release-docs`.
+SQL is idempotent (proved by two runs), baseline and after results on dev and UAT in the PR, header version bumped, UI/n8n consumers updated, `docs/database.md` updated, and the upgrade commands for prod are ready for `release-docs`.

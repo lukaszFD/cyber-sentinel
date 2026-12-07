@@ -32,7 +32,7 @@ The whole stack is deployed with Ansible from a control machine. One master play
 | `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
 
-The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's TLS certificates must be issued for those names.
+The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's Vault PKI issues its TLS certificates for those names only (playbook 06.4, see [TLS certificates](#tls-certificates)).
 
 Release path: **dev → UAT → prod**. A change is tested on dev, then deployed to UAT exactly as it will go to prod (same playbooks, same upgrade steps), and only then to prod.
 
@@ -45,12 +45,12 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 | Part of the file | Holds |
 |---|---|
-| Shared keys | API keys, Gmail, service and database passwords, TLS certificates — the same keys on every host; values may differ (e.g. database passwords) |
+| Shared keys | API keys, Gmail, service and database passwords — the same keys on every host; values may differ (e.g. database passwords) |
 | The host's Vault | `vault_root_token`, `vault_unseal_keys`, `vault_n8n_vault_token`, `vault_n8n_token_accessor` |
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets with its own TLS certificates for `*.uat`; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys). All `vault.yml` files are git-ignored.
+Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys). All `vault.yml` files are git-ignored.
 
 ```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — shared keys"
 ansible_become_password: ""        # omit if the user has passwordless sudo
@@ -84,16 +84,8 @@ vault_n8n_user: ""                 # sender address
 vault_n8n_gmail: ""                # Gmail app password
 vault_n8n_alert_to: ""             # alert recipient (defaults to the sender)
 
-# TLS: one cert/key pair per service behind Nginx
-# pihole, n8n, portainer, hashicorp_vault, ai_config,
-# sandbox (sandbox.<suffix>), sandbox_dns (sandbox-dns.<suffix>)
-# While vault_sandbox_* / vault_sandbox_dns_* are empty, playbook 05 falls
-# back to the old firefox pair and to pihole's.
-vault_pihole_cert: |
-  -----BEGIN CERTIFICATE-----
-vault_pihole_key: |
-  -----BEGIN PRIVATE KEY-----
-# ...
+# TLS certificates are not kept here: each host's Vault PKI issues them
+# (playbook 06.4). The vault_<svc>_cert / _key keys of v2.5.x are no longer read.
 
 ```
 
@@ -149,6 +141,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |
 | 06.3 | `06_3_n8n_api_key.yml` | Failure Guard: n8n API key (rotated on every run, stored as an n8n credential) and activation. Run after every 04.6. |
+| 06.4 | `06_4_vault_pki_tls.yml` | Nginx TLS certificates from the host's Vault PKI, daily renewal (`cs-pki-renew`), root CA on the control machine; in prod deploys also Pi-hole Local DNS records for every environment ([details](#tls-certificates)) |
 | 07 | `07_setup_monitoring.yml` | SSD health metrics for Prometheus. Production only, run manually — not part of `00_main.yml`. |
 
 Re-run a single step the same way:
@@ -185,7 +178,7 @@ Open ports (everything else is denied):
 !!! warning "Port 53"
     Pi-hole answers every client that reaches it (`dns.listeningMode = ALL`, needed to log LAN devices with their own IP). The host must not be reachable from the internet on port 53 — no port forward on the router — otherwise Pi-hole becomes an open resolver.
 
-Web UIs (`<suffix>` is `prod` or `local`):
+Web UIs (`<suffix>` is `prod`, `uat` or `local`):
 
 | Service | URL |
 |---|---|
@@ -193,8 +186,27 @@ Web UIs (`<suffix>` is `prod` or `local`):
 | n8n | `https://n8n.<suffix>` |
 | Pi-hole | `https://pihole.<suffix>` |
 | Portainer | `https://portainer.<suffix>` |
-| Vault | `https://hashicorp_vault.<suffix>` |
+| Vault | `https://vault.<suffix>` (the old `hashicorp_vault.<suffix>` still answers in v2.6.x, without a matching certificate) |
 | Browser sandbox | `https://sandbox.<suffix>` |
 | Sandbox Pi-hole | `https://sandbox-dns.<suffix>` |
 
-Add these names to your local DNS (Pi-hole → Local DNS records) pointing at the host.
+Playbook 06.4 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod deploys only; other records in Pi-hole are left alone. On macOS `.local` goes to mDNS, not to Pi-hole: put the dev names into `/etc/hosts`.
+
+## TLS certificates
+
+Every host's HashiCorp Vault is the CA for its own Nginx (playbook 06.4):
+
+| Part | Details |
+|---|---|
+| Root CA | `pki/`, EC P-384, 10 years, CN `Cyber Sentinel <ENV> Root CA`. Name Constraints: only names under the host's suffix (`.local`, `.uat`, `.prod`), so a root trusted on a laptop cannot vouch for anything else. |
+| Intermediate CA | `pki_int/`, EC P-256, 5 years, signed by the root |
+| Leaf certificates | role `pki_int/roles/nginx`: `<hostname>.<suffix>` only, EC P-256, 90 days, not stored in Vault |
+| Renewal | `/usr/local/sbin/cs-pki-renew` (`config/hcv/cs_pki_renew.py`), daily from `/etc/cron.d/cs-pki-renew`. Renews a certificate with less than 30 days left, one not issued by this Vault (e.g. the temporary self-signed pair written by 05 on a first deploy), or one whose name does not match. Writes the files atomically, runs `nginx -t` (puts the old files back if it fails) and reloads Nginx. Log: `journalctl -t cs-pki-renew`. |
+| Credentials | AppRole `nginx-pki`, policy `nginx-pki` (only `pki_int/issue/nginx`), 15-minute token. `role_id` + `secret_id` in `/etc/cyber-sentinel/pki-renew.json` (root, 0600). Both are bound to the Docker gateway address, i.e. they work only from the host through `127.0.0.1:8200` — not through `vault.<suffix>`. |
+| Metrics | `cs_tls.prom` in the node_exporter textfile collector: `cs_tls_cert_expiry_timestamp{service,common_name}`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` |
+
+Renew now: `sudo cs-pki-renew --force` (all) or `sudo cs-pki-renew --force --service n8n`. While Vault is sealed renewal fails (logged, `cs_tls_renew_last_run_success 0`) and Nginx keeps the current certificates; there are 30 days of margin.
+
+**Trusting the root CA.** 06.4 saves each host's root to `~/.cyber-sentinel/ca/<host>-root-ca.pem` on the control machine. On macOS it also adds it to the login keychain as trusted for SSL (`pki_trust_root`, true for UAT and prod; dev is skipped because its Vault is re-created on every restore) and removes an older root of the same name; macOS asks for your password once. On other systems import the PEM into the browser or system store by hand.
+
+A new CA (e.g. after deleting the `pki`/`pki_int` mounts) is created by re-running 06.4; all certificates are re-issued in the same run and the keychain entry is replaced.

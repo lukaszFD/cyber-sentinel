@@ -9,7 +9,7 @@
 | Results | AI Config UI → **Sandbox**: sessions, requests, DNS, observables and CTI checks |
 | Database | schema `cyber_sentinel_sandbox` (pgAdmin: `.db/mac/pgadmin-servers.json`) |
 
-Certificates: `vault_sandbox_cert/key` and `vault_sandbox_dns_cert/key`. While they are empty, playbook 05 uses the old firefox pair and pihole's, and the browser warns that the name does not match. Add both names to Local DNS records (or `/etc/hosts`) pointing at the host.
+Certificates for `sandbox.<suffix>` and `sandbox-dns.<suffix>` come from the host's Vault PKI (playbook 06.4, see [TLS certificates](../deployment.md#tls-certificates)); 06.4 also adds both names to prod's Pi-hole Local DNS records.
 
 After a session, wipe the browser (profile, tabs, cookies, cache) on the host:
 

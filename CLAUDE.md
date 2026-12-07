@@ -45,6 +45,19 @@ ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
 - HashiCorp Vault has no auto-unsealer: after a host reboot it is sealed until unsealed with three keys (06.1 or `vault operator unseal`). n8n cannot read secrets meanwhile.
 - 04.6 re-imports the n8n workflows **inactive**; they must be published again afterwards (n8n UI or `n8n publish:workflow --id=…` + restart).
 
+## Testing — reliable tests before any merge
+
+Every change gets a reliable test, defined **before** the change is deployed:
+
+1. **Define it first:** a reproducible check with a concrete pass/fail criterion (query result, HTTP code, certificate issuer, log line, metric value) — not "deployed and looked fine". Script it when it has more than a few steps (e.g. `ansible/tools/test_tls_pki.sh`).
+2. **Baseline:** run it on the old version (dev and UAT before deploying the change). It must show the bug or the missing feature — a test that already passes on the old version proves nothing.
+3. **After:** deploy and run the same test on dev, then on UAT. Fix and repeat until it passes; also re-run the deploy to prove it is idempotent.
+4. **Clean trees only:** deploy from a committed tree on the change's branch, with no foreign uncommitted changes (other work goes to its own branch first).
+5. **Record:** baseline and final results (summary lines, not "OK") go into the PR's `## Tested` section; the release notes' `### Tested` reuses them.
+6. Test data must not reach the user's inbox or real blocklists (switch e-mail/auto-block off on dev for the test and restore it; clean up on UAT).
+
+Nothing is merged to `main` untested on dev and UAT. A step that could not be tested is named in the PR as open, with the reason.
+
 ## Conventions
 
 - Add or bump container images only in `group_vars/all/images.yml`; keep them pinned.
