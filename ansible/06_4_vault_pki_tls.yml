@@ -555,8 +555,9 @@
             cmd: >-
               sha1=$(openssl x509 -in "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
               -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':');
-              f=$(mktemp); security trust-settings-export -d user "$f" >/dev/null 2>&1;
-              grep -qi "<key>$sha1</key>" "$f"; rc=$?; rm -f "$f"; exit $rc
+              f=$(mktemp); security trust-settings-export "$f" >/dev/null 2>&1;
+              plutil -convert xml1 -o - "$f" 2>/dev/null | grep -qi "<key>$sha1</key>"; rc=$?;
+              rm -f "$f"; exit $rc
           register: pki_root_trusted
           changed_when: false
           failed_when: false
