@@ -34,7 +34,7 @@ In progress (milestone [v2.6.0](https://github.com/lukaszFD/cyber-sentinel/miles
 
 ### Upgrading from v2.5.1
 
-Vault must be unsealed. On the Mac: the keychain step opens a macOS password dialog — approve it.
+Vault must be unsealed. On the Mac: the keychain step opens a macOS password dialog — approve it (*Update Settings*). If it was cancelled, run 06.4 again: everything else is already in place and only the keychain step runs; later runs do not ask again.
 
 ```bash
 cd ansible
@@ -51,7 +51,12 @@ Then:
 
 ### Tested
 
-- See the pull request for #95 (dev and UAT, baseline → after).
+TLS / Vault PKI (#95), acceptance test `ansible/tools/test_tls_pki.sh` (18 checks):
+
+- Dev (2026-12-08): baseline on v2.5.1 + UAT env (`main` 8518959) 8/18 (self-signed and wrong pairs, e.g. `vault.local` served `ai_config.local`; no renewal job, AppRole or metrics). Upgrade 05 → 06.1 → 06.2 → 06.4 all `failed=0`, 7 certificates issued → 18/18. `cs-pki-renew --force`: 7 new serials, exactly those served by Nginx. Re-run 05 + 06.1 + 06.4: served serials unchanged, 06.4 no changes. Deleted `n8n.crt/.key`: 05 wrote a temporary self-signed pair (`OU=bootstrap`), `cs-pki-renew` replaced only that one from the intermediate. Sealed Vault: `cs-pki-renew` rc=1 (`Vault is sealed`), `cs_tls_renew_last_run_success 0`, last-success timestamp kept, Nginx still HTTP 200; after unseal rc=0 and metric 1. Pi-hole Local DNS on dev's Pi-hole (`-e pihole_dns_sync_target=dev_vm`): 24 records (3 hosts × 8 names), unmanaged `printer.lan` kept, stale `grafana.local` removed, second run no change, `dig` answers per environment. Full `00_main` from the branch (restore from the user's backup) `failed=0`, 18/18.
+- UAT (2026-12-08, after the user's clean backup): baseline 8/18; upgrade 05 → 06.1 → 06.2 → 06.4 `failed=0` → 18/18; root trusted in the macOS login keychain, next 06.4 run `changed=0` without a password prompt; forced rotation served the new serials; re-run 05 + 06.1 + 06.4 left them unchanged; cron file accepted, the cron command logs to `journalctl -t cs-pki-renew`.
+- Found and fixed by these tests: the AppRole token could not revoke itself (`token_no_default_policy`), and the keychain check asked for the password on every run.
+- Not tested: 06.4 right after the very first Vault init on an empty host (in-run root token); prod (rpi5) is upgraded by the user.
 
 ---
 
