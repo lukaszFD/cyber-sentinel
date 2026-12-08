@@ -74,9 +74,11 @@ extra:
 
 extra_css:
   - assets/css/roadmap.css
+  - assets/css/architecture.css
 
 extra_javascript:
   - assets/js/roadmap.js
+  - assets/js/architecture.js
 
 markdown_extensions:
   - attr_list
