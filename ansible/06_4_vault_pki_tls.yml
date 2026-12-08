@@ -263,15 +263,22 @@
       loop: [pki, pki_int]
       changed_when: false
 
-    - name: "[06.4.4.3] Policy nginx-pki — issue from pki_int/nginx, nothing else"
+    - name: "[06.4.4.3] Policy nginx-pki — issue from pki_int/nginx and revoke its own token"
       ansible.builtin.uri:
         url: "{{ vault_url }}/v1/sys/policies/acl/nginx-pki"
         method: PUT
         headers: { X-Vault-Token: "{{ pki_token }}" }
         body_format: json
         body:
+          # revoke-self: the role sets token_no_default_policy, so the
+          # token would otherwise be unable to revoke itself at the end
+          # of a run (the default policy is what normally allows it).
           policy: |
             path "pki_int/issue/nginx" {
+              capabilities = ["update"]
+            }
+
+            path "auth/token/revoke-self" {
               capabilities = ["update"]
             }
         status_code: [200, 204]
