@@ -4,7 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
-| [v2.6.0](#v260) | In progress | — | Nginx TLS from HashiCorp Vault PKI with automatic renewal |
+| [v2.6.0](#v260) | Stable | 8 December 2026 | Nginx TLS from each environment's HashiCorp Vault PKI with daily renewal, UAT environment, Blocklists review buttons fixed |
 | [v2.5.1](#v251) | Stable | 26 November 2026 | Healthcheck for `sandbox_log_processor`, malicious list header names the sandbox, Grafana removed, prod housekeeping after v2.5.0 |
 | [v2.5.0](#v250) | Stable | 20 November 2026 | Browser sandbox: isolated ungoogled-chromium behind mitmproxy and its own Pi-hole, data in `cyber_sentinel_sandbox`, abuse.ch / urlscan.io checks, Sandbox page; Firefox removed |
 | [v2.4.0](#v240) | Stable | 18 November 2026 | Pi-hole query log as the DNS source: real client IPs, cached and blocked answers, `passive_dns` removed, 3-month retention |
@@ -21,7 +21,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 ## v2.6.0
 
-In progress (milestone [v2.6.0](https://github.com/lukaszFD/cyber-sentinel/milestone/2)). Sections are added by each pull request; the release finishes them.
+Nginx certificates now come from each environment's own HashiCorp Vault CA and renew themselves; a UAT environment sits between dev and prod. Upgrades v2.5.1 in place, no data is lost. **The TLS keys `vault_<svc>_cert` / `vault_<svc>_key` are no longer read** — delete them after the upgrade.
 
 ### TLS certificates from HashiCorp Vault PKI
 
@@ -32,12 +32,28 @@ In progress (milestone [v2.6.0](https://github.com/lukaszFD/cyber-sentinel/miles
 - **Root CA on the Mac** — 06.4 saves `~/.cyber-sentinel/ca/<host>-root-ca.pem` and, on macOS, trusts it in the login keychain (UAT and prod; dev is skipped).
 - **Pi-hole Local DNS for every environment** — in prod deploys 06.4 keeps `<name>.<suffix>` → host IP for dev, UAT and prod in prod's Pi-hole (Local DNS records of other devices are left alone).
 
+### UAT environment
+
+- **New environment UAT** ([#94](https://github.com/lukaszFD/cyber-sentinel/issues/94), [#98](https://github.com/lukaszFD/cyber-sentinel/pull/98)) — `vm-prox-uat` / `uat_vm` (Proxmox VM `192.168.0.7`, suffix `.uat`) gets every change exactly as prod will, before prod; it is never restored from a backup. Release path: dev → UAT → prod. See [Deployment](deployment.md).
+- `domain_suffix` is a host variable (`prod` by default, `local` for dev, `uat` for UAT in `hosts.ini`).
+- Working rules: reliable tests before any merge — a reproducible check run as a baseline on the old version and again on dev and UAT (`CLAUDE.md` → *Testing*); `ansible/tools/test_tls_pki.sh` and `ansible/tools/proxmox_backup_vm.yml` (backup of a VM before a risky change).
+
+### AI Config UI
+
+- **Blocklists review buttons** ([#87](https://github.com/lukaszFD/cyber-sentinel/issues/87), [#92](https://github.com/lukaszFD/cyber-sentinel/pull/92)) — Approve on the `expired` tab renews the entry (`expires_at` = now + `blocklist_malicious_ttl_days`) instead of "No changes."; Approve on `rejected` gives a fresh expiry when the old one has passed; "Renew selected" on `expired`; select-all checkbox and paging past the first 200 rows.
+
+### Security
+
+Open code scanning alerts at release time: 31 (4 high, 25 medium, 2 low), all from OpenSSF Scorecard and Trivy config checks — none in the stack's own code. The four `high` ones are Scorecard posture checks (token permissions in `trivy.yml` and `codeql.yml`, branch protection, code review), deferred to v2.7.0 ([#61](https://github.com/lukaszFD/cyber-sentinel/issues/61)). No Dependabot or secret scanning alerts. TLS: private keys of the CAs never leave Vault; leaf keys are EC P-256, 0600; the root's Name Constraints limit each CA to its own suffix.
+
 ### Upgrading from v2.5.1
 
 Vault must be unsealed. On the Mac: the keychain step opens a macOS password dialog — approve it (*Update Settings*). If it was cancelled, run 06.4 again: everything else is already in place and only the keychain step runs; later runs do not ask again.
 
 ```bash
 cd ansible
+ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod   # stages the AI Config UI sources (#92)
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod # rebuilds ai-config-ui only (Blocklists buttons)
 ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod      # vault.<suffix> server block, keeps the current certificates
 ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml --limit rpi5-prod   # no longer copies certificates to KV
 ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod   # CA, AppRole, cron, new certificates, keychain, Pi-hole Local DNS
@@ -51,12 +67,16 @@ Then:
 
 ### Tested
 
-TLS / Vault PKI (#95), acceptance test `ansible/tools/test_tls_pki.sh` (18 checks):
+**TLS / Vault PKI (#95)**, acceptance test `ansible/tools/test_tls_pki.sh` (18 checks):
 
 - Dev (2026-12-08): baseline on v2.5.1 + UAT env (`main` 8518959) 8/18 (self-signed and wrong pairs, e.g. `vault.local` served `ai_config.local`; no renewal job, AppRole or metrics). Upgrade 05 → 06.1 → 06.2 → 06.4 all `failed=0`, 7 certificates issued → 18/18. `cs-pki-renew --force`: 7 new serials, exactly those served by Nginx. Re-run 05 + 06.1 + 06.4: served serials unchanged, 06.4 no changes. Deleted `n8n.crt/.key`: 05 wrote a temporary self-signed pair (`OU=bootstrap`), `cs-pki-renew` replaced only that one from the intermediate. Sealed Vault: `cs-pki-renew` rc=1 (`Vault is sealed`), `cs_tls_renew_last_run_success 0`, last-success timestamp kept, Nginx still HTTP 200; after unseal rc=0 and metric 1. Pi-hole Local DNS on dev's Pi-hole (`-e pihole_dns_sync_target=dev_vm`): 24 records (3 hosts × 8 names), unmanaged `printer.lan` kept, stale `grafana.local` removed, second run no change, `dig` answers per environment. Full `00_main` from the branch (restore from the user's backup) `failed=0`, 18/18.
 - UAT (2026-12-08, after the user's clean backup): baseline 8/18; upgrade 05 → 06.1 → 06.2 → 06.4 `failed=0` → 18/18; root trusted in the macOS login keychain, next 06.4 run `changed=0` without a password prompt; forced rotation served the new serials; re-run 05 + 06.1 + 06.4 left them unchanged; cron file accepted, the cron command logs to `journalctl -t cs-pki-renew`.
 - Found and fixed by these tests: the AppRole token could not revoke itself (`token_no_default_policy`), and the keychain check asked for the password on every run.
-- Not tested: 06.4 right after the very first Vault init on an empty host (in-run root token); prod (rpi5) is upgraded by the user.
+- Prod (RPi 5, 2026-12-08), upgrade from v2.5.1 by the user (05 → 06.1 → 06.4 `--limit rpi5-prod`): acceptance test baseline 8/18 → after 18/18. Read-only check from the Mac: all 7 `*.prod` names served by `Cyber Sentinel PROD Intermediate CA` (SAN = name, `openssl verify` OK against the PROD root, Name Constraints `prod` critical, 90 days); HTTPS answers verified with the PROD root (no `-k`); `hashicorp_vault.prod` still answers; prod Pi-hole resolves `*.prod` → .2, `*.uat` → .7, `*.local` → .5; PROD and UAT roots trusted in the Mac's keychain.
+- Still open after the release: deleting the unused `vault_*_cert` / `vault_*_key` keys (and the old `vault_grafana_*` / `vault_firefox_*` keys) from the hosts' `vault.yml` (step 3 above).
+- UAT environment (#98): first full deploy of UAT and a fresh dev deploy, `failed=0`; on 2026-12-07 both re-deployed from a clean export of `main` (dev `ok=184 changed=73 failed=0`, UAT `ok=163 changed=36 failed=0`).
+- Blocklists buttons (#92): dev — every tab × button through the Flask test client on the dev DB with the UI role; dev and UAT run it since the 2026-12-07 deploys.
+- Not tested: 06.4 right after the very first Vault init on an empty host (in-run root token).
 
 ---
 
