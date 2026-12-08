@@ -547,16 +547,23 @@
           register: pki_keychain_roots
           changed_when: false
 
-        - name: "[06.4.8.4c] Is the new root already trusted?"
-          ansible.builtin.command:
-            argv: [security, verify-cert, -c, "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem", -p, ssl]
-          register: pki_root_verify
+        # Trust settings of the user domain, keyed by the certificate's
+        # SHA-1. (verify-cert -p ssl cannot be used: macOS demands CT
+        # timestamps for the ssl policy and always fails on a private root.)
+        - name: "[06.4.8.4c] Is the new root already trusted (user trust settings)?"
+          ansible.builtin.shell:
+            cmd: >-
+              sha1=$(openssl x509 -in "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
+              -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':');
+              f=$(mktemp); security trust-settings-export -d user "$f" >/dev/null 2>&1;
+              grep -qi "<key>$sha1</key>" "$f"; rc=$?; rm -f "$f"; exit $rc
+          register: pki_root_trusted
           changed_when: false
           failed_when: false
 
-        - name: "[06.4.8.4d] Remove older roots of {{ pki_env }}"
+        - name: "[06.4.8.4d] Remove older roots of {{ pki_env }} (with their trust settings)"
           ansible.builtin.command:
-            argv: [security, delete-certificate, -Z, "{{ item.split(' ')[1] }}",
+            argv: [security, delete-certificate, -t, -Z, "{{ item.split(' ')[1] }}",
                    "{{ lookup('env', 'HOME') }}/Library/Keychains/login.keychain-db"]
           loop: "{{ pki_keychain_roots.stdout_lines | reject('match', '^' ~ pki_root_sha256.stdout ~ ' ') | list }}"
           loop_control:
@@ -568,7 +575,7 @@
                    "{{ lookup('env', 'HOME') }}/Library/Keychains/login.keychain-db",
                    "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"]
           when: >-
-            pki_root_verify.rc != 0 or
+            pki_root_trusted.rc != 0 or
             pki_keychain_roots.stdout_lines | select('match', '^' ~ pki_root_sha256.stdout ~ ' ') | list | length == 0
           changed_when: true
 
