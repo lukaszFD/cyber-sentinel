@@ -25,3 +25,19 @@ venv/
 .venv/
 __pycache__/
 *.pyc
+
+# Working notes and temporary files (never committed)
+.roadmap/
+.DS_Store
+.claude/settings.local.json
+
+# Secrets that must never be committed: decrypted vault copies, Vault
+# keys/tokens, TLS private keys and certificates (PKI material lives in
+# HashiCorp Vault and ~/.cyber-sentinel/, outside the repo)
+*vault_keys*
+*.vault.yml.decrypted
+/ansible/host_vars/*/vault.yml.*
+!/ansible/host_vars/*/vault.yml.example
+*.pem
+*.key
+*.crt

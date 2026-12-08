@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [v2.6.0](#v260) | In progress | — | Nginx TLS from HashiCorp Vault PKI with automatic renewal |
 | [v2.5.1](#v251) | Stable | 26 November 2026 | Healthcheck for `sandbox_log_processor`, malicious list header names the sandbox, Grafana removed, prod housekeeping after v2.5.0 |
 | [v2.5.0](#v250) | Stable | 20 November 2026 | Browser sandbox: isolated ungoogled-chromium behind mitmproxy and its own Pi-hole, data in `cyber_sentinel_sandbox`, abuse.ch / urlscan.io checks, Sandbox page; Firefox removed |
 | [v2.4.0](#v240) | Stable | 18 November 2026 | Pi-hole query log as the DNS source: real client IPs, cached and blocked answers, `passive_dns` removed, 3-month retention |
@@ -15,6 +16,47 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 | [v1.0.2-rc1](#v102-rc1) | Release candidate | 5 May 2026 | 1–5 threat scale, partitioning, unified Vault playbook |
 | [v1.0.1](#v101) | Release | — | Ansible deployment |
 | [v1.0.0](#v100) | Release | — | First version |
+
+---
+
+## v2.6.0
+
+In progress (milestone [v2.6.0](https://github.com/lukaszFD/cyber-sentinel/milestone/2)). Sections are added by each pull request; the release finishes them.
+
+### TLS certificates from HashiCorp Vault PKI
+
+- **Per-environment CA in each Vault** ([#95](https://github.com/lukaszFD/cyber-sentinel/issues/95)) — new playbook `06_4_vault_pki_tls.yml`: root CA `pki/` (EC P-384, 10 years, Name Constraints = the host's suffix), intermediate `pki_int/` (EC P-256, 5 years), role `nginx` issuing 90-day EC P-256 certificates for `<hostname>.<suffix>` only. Details: [Deployment → TLS certificates](deployment.md#tls-certificates).
+- **Automatic renewal** — `cs-pki-renew` runs daily from cron and renews a certificate 30 days before it expires (AppRole `nginx-pki`, usable only from the host). Metrics `cs_tls_cert_expiry_timestamp`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` in the node_exporter textfile collector; log `journalctl -t cs-pki-renew`.
+- **No certificates in ansible-vault** — the `vault_<svc>_cert` / `vault_<svc>_key` keys and the KV copies `secret/cyber-sentinel/certs/*` are gone. Playbook 05 writes a temporary self-signed pair only for a service with no certificate on disk and never overwrites one; the service catalog moved to `nginx_services` in `group_vars/all/all_servers.yml`.
+- **`vault.<suffix>`** replaces `hashicorp_vault.<suffix>` (an underscore is not a valid host name). The old name still answers in v2.6.x, without a matching certificate.
+- **Root CA on the Mac** — 06.4 saves `~/.cyber-sentinel/ca/<host>-root-ca.pem` and, on macOS, trusts it in the login keychain (UAT and prod; dev is skipped).
+- **Pi-hole Local DNS for every environment** — in prod deploys 06.4 keeps `<name>.<suffix>` → host IP for dev, UAT and prod in prod's Pi-hole (Local DNS records of other devices are left alone).
+
+### Upgrading from v2.5.1
+
+Vault must be unsealed. On the Mac: the keychain step opens a macOS password dialog — approve it (*Update Settings*). If it was cancelled, run 06.4 again: everything else is already in place and only the keychain step runs; later runs do not ask again.
+
+```bash
+cd ansible
+ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod      # vault.<suffix> server block, keeps the current certificates
+ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml --limit rpi5-prod   # no longer copies certificates to KV
+ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod   # CA, AppRole, cron, new certificates, keychain, Pi-hole Local DNS
+```
+
+Then:
+
+1. Check: `sudo cs-pki-renew` on the RPi says `nothing to renew`; `https://n8n.prod`, `https://vault.prod` and the other UIs open without a certificate warning (after the keychain step; restart the browser if it cached the old certificate).
+2. Pi-hole → Local DNS records: `vault.prod`, `vault.uat`, `vault.local` and the other names are there; the old `hashicorp_vault.*` records stay one release.
+3. Delete the `vault_*_cert` / `vault_*_key` keys from `host_vars/rpi5/vault.yml` (`ansible-vault edit`); `vault.yml.example` shows what stays. Delete the old self-signed certificates from the Mac keychain if you had trusted them by hand.
+
+### Tested
+
+TLS / Vault PKI (#95), acceptance test `ansible/tools/test_tls_pki.sh` (18 checks):
+
+- Dev (2026-12-08): baseline on v2.5.1 + UAT env (`main` 8518959) 8/18 (self-signed and wrong pairs, e.g. `vault.local` served `ai_config.local`; no renewal job, AppRole or metrics). Upgrade 05 → 06.1 → 06.2 → 06.4 all `failed=0`, 7 certificates issued → 18/18. `cs-pki-renew --force`: 7 new serials, exactly those served by Nginx. Re-run 05 + 06.1 + 06.4: served serials unchanged, 06.4 no changes. Deleted `n8n.crt/.key`: 05 wrote a temporary self-signed pair (`OU=bootstrap`), `cs-pki-renew` replaced only that one from the intermediate. Sealed Vault: `cs-pki-renew` rc=1 (`Vault is sealed`), `cs_tls_renew_last_run_success 0`, last-success timestamp kept, Nginx still HTTP 200; after unseal rc=0 and metric 1. Pi-hole Local DNS on dev's Pi-hole (`-e pihole_dns_sync_target=dev_vm`): 24 records (3 hosts × 8 names), unmanaged `printer.lan` kept, stale `grafana.local` removed, second run no change, `dig` answers per environment. Full `00_main` from the branch (restore from the user's backup) `failed=0`, 18/18.
+- UAT (2026-12-08, after the user's clean backup): baseline 8/18; upgrade 05 → 06.1 → 06.2 → 06.4 `failed=0` → 18/18; root trusted in the macOS login keychain, next 06.4 run `changed=0` without a password prompt; forced rotation served the new serials; re-run 05 + 06.1 + 06.4 left them unchanged; cron file accepted, the cron command logs to `journalctl -t cs-pki-renew`.
+- Found and fixed by these tests: the AppRole token could not revoke itself (`token_no_default_policy`), and the keychain check asked for the password on every run.
+- Not tested: 06.4 right after the very first Vault init on an empty host (in-run root token); prod (rpi5) is upgraded by the user.
 
 ---
 

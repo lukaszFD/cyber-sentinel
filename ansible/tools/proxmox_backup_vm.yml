@@ -1,0 +1,87 @@
+---
+# ============================================================
+# Cyber Sentinel — tool — Proxmox backup of a VM (before a risky change)
+# ============================================================
+# Takes a vzdump backup (snapshot mode, zstd) of one Proxmox VM through
+# the API and waits until it is finished. Use it on UAT before a change
+# that touches data (e.g. wiping its HashiCorp Vault): UAT is never
+# restored by 00.1, so this backup is the way back. Restore it in the
+# Proxmox UI (VM → Backup → Restore).
+#
+# Credentials: proxmox_host / proxmox_user_token / proxmox_api_secret
+# from host_vars/dev_vm/vault.yml (same as 00.1). The token needs
+# VM.Backup on the VM and Datastore.AllocateSpace on the storage.
+#
+# Usage (from ansible/):
+#   ansible-playbook -i hosts.ini tools/proxmox_backup_vm.yml -e vm_name=uat-network-guardian
+#   ansible-playbook -i hosts.ini tools/proxmox_backup_vm.yml -e vm_name=uat-network-guardian -e "backup_note='before #95'"
+# ============================================================
+
+- name: Proxmox backup of {{ vm_name }}
+  hosts: localhost
+  gather_facts: false
+
+  vars:
+    proxmox_node: "local"
+    backup_storage: "backups-hdd"
+    backup_note: "manual backup (tools/proxmox_backup_vm.yml)"
+    pve_vars: "{{ hostvars[groups['vm-prox-dev'][0]] }}"
+    proxmox_base: "https://{{ pve_vars.proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}"
+    proxmox_auth: "PVEAPIToken={{ pve_vars.proxmox_user_token }}={{ pve_vars.proxmox_api_secret }}"
+
+  tasks:
+    - name: "[T.1] vm_name is required"
+      ansible.builtin.assert:
+        that: vm_name is defined and vm_name | length > 0
+        fail_msg: "Pass -e vm_name=<Proxmox VM name>, e.g. uat-network-guardian"
+        quiet: true
+
+    - name: "[T.2] Find the VM"
+      ansible.builtin.uri:
+        url: "{{ proxmox_base }}/qemu"
+        headers: { Authorization: "{{ proxmox_auth }}" }
+        validate_certs: false
+      register: pve_vms
+      no_log: true
+
+    - name: "[T.3] The VM must exist"
+      ansible.builtin.assert:
+        that: vm_name in (pve_vms.json.data | map(attribute='name') | list)
+        fail_msg: "No VM named {{ vm_name }} on {{ proxmox_node }}. VMs: {{ pve_vms.json.data | map(attribute='name') | list | join(', ') }}"
+        quiet: true
+
+    - name: "[T.3a] VMID of {{ vm_name }}"
+      ansible.builtin.set_fact:
+        backup_vmid: "{{ (pve_vms.json.data | selectattr('name', 'equalto', vm_name) | first).vmid }}"
+
+    - name: "[T.4] Start vzdump (snapshot, zstd) to {{ backup_storage }}"
+      ansible.builtin.uri:
+        url: "{{ proxmox_base }}/vzdump"
+        method: POST
+        headers: { Authorization: "{{ proxmox_auth }}" }
+        body_format: form-urlencoded
+        body:
+          vmid: "{{ backup_vmid }}"
+          storage: "{{ backup_storage }}"
+          mode: snapshot
+          compress: zstd
+          notes-template: "{{ '{{guestname}}' }} — {{ backup_note }}"
+        validate_certs: false
+      register: pve_job
+      changed_when: true
+
+    - name: "[T.5] Wait for the backup task (up to 60 min)"
+      ansible.builtin.uri:
+        url: "{{ proxmox_base }}/tasks/{{ pve_job.json.data | urlencode }}/status"
+        headers: { Authorization: "{{ proxmox_auth }}" }
+        validate_certs: false
+      register: pve_task
+      until: pve_task.json.data.status == 'stopped'
+      retries: 360
+      delay: 10
+
+    - name: "[T.6] The backup must have succeeded"
+      ansible.builtin.assert:
+        that: pve_task.json.data.exitstatus == 'OK'
+        fail_msg: "vzdump of {{ vm_name }} (VMID {{ backup_vmid }}) ended with: {{ pve_task.json.data.exitstatus }}"
+        success_msg: "Backup of {{ vm_name }} (VMID {{ backup_vmid }}) is in {{ backup_storage }}: {{ backup_note }}"

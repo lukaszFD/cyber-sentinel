@@ -52,8 +52,9 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 `docs/n8n.md` (what the source adds and when it is called), `docs/database.md` (new settings/tables), `docs/architecture.md` and `docs/assets/cyber_sentinel_flow.svg` if the flow changed. Release notes are done by `release-docs`.
 
-## 6. Test on dev
+## 6. Test on dev and UAT
 
+- Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. Typical test: a known-bad and a known-clean indicator through the workflow — the provider's `evidence.<provider>` row/status before (absent) and after (present, `no_data` handled), with e-mail alerts and auto-block off on dev for the run.
 - Claude may run on dev and UAT: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed; `--limit vm-prox-uat` for UAT once dev passes). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch.
 - Run the SQL twice to prove idempotency (see `db-schema-change`), and time any new view over `dns_queries` on prod data (read-only).
 - On dev the new prompt version may be activated for testing; on prod it stays an inactive draft.
@@ -61,4 +62,4 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 ## Done when
 
-Issue linked (`Closes #N`), secret provisioned, settings in DB and UI, workflow handles all failure modes, prompt draft written, docs updated, dev deploy passed, and the list of manual steps (n8n import/publish, prompt activation, vault.yml value) is written down for the release notes.
+Issue linked (`Closes #N`), secret provisioned, settings in DB and UI, workflow handles all failure modes, prompt draft written, docs updated, the baseline and after test results on dev and UAT recorded in the PR, and the list of manual steps (n8n import/publish, prompt activation, vault.yml value) is written down for the release notes.

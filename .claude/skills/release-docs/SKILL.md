@@ -26,7 +26,7 @@ Pick the version (semver): breaking upgrade or data migration → major; new fea
 - Row at the top of the table: version link, type (Stable / Release / Release candidate), date (`23 November 2026` style), one-line focus.
 - `## vX.Y.Z` section above the previous one: one intro sentence (does it upgrade in place? is data lost?), then `###` per area with short bullets naming the real setting keys, tables and workflows.
 - **`### Upgrading from vA.B.C` is mandatory:** exact playbook commands with `--limit rpi5-prod` in the order that works (04.3 before 04.2 when a container needs new DB objects; 04.5 always after 04.3), new keys for `ansible/host_vars/<host>/vault.yml` (every host), host steps (reboot → Vault comes back sealed: unseal before the playbooks), manual steps in n8n (04.6 imports workflows **inactive**: list what to publish) and the AI Config UI.
-- `### Tested`: one line for dev, one for prod — what was actually checked. Never leave a placeholder in a published release; say what is still open instead.
+- `### Tested`: one line each for dev, UAT and prod — what was actually checked, taken from the PRs' `## Tested` sections (baseline → after, CLAUDE.md → *Testing*). A change without a dev and UAT result is not released. Never leave a placeholder in a published release; say what is still open instead.
 
 ## 3. Version everywhere
 
@@ -40,7 +40,7 @@ Update the pages for what changed: `docs/n8n.md`, `docs/database.md`, `docs/arch
 
 ## 5. Pull request
 
-- Branch `YYYYMMDD_<english_name>` (e.g. `20261126_release_v2_6_0`); PR title `<type>(<area>): <summary>` (it becomes the squash commit on `main`); body with `Closes #N` and the PR template checklist.
+- Branch `YYYYMMDD_<english_name>` (e.g. `20261126_release_v2_6_0`); PR title `<type>(<area>): <summary>` (it becomes the squash commit on `main`); body with `Closes #N`, the PR template checklist and `## Tested` (baseline and after results on dev and UAT; untested steps named as open).
 - Rules on `main`: **linear history** — merge with *Squash* or *Rebase* only (`gh pr merge N --squash`), a merge commit is refused; **all review threads resolved**, including code scanning comments from `github-advanced-security[bot]` (Trivy, CodeQL). Fix the finding or resolve the thread with a reason; accepted findings go into `.trivyignore` with a written justification.
 - Claude commits and pushes only when the user allows that step; it may open the PR (`gh pr create --head <branch>`). The user reviews and merges — Claude never runs `gh pr merge`.
 

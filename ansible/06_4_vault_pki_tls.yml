@@ -1,0 +1,685 @@
+---
+# ============================================================
+# Cyber Sentinel — Playbook 06.4 — Nginx TLS from HashiCorp Vault PKI
+# ============================================================
+# Purpose:    Every host's HashiCorp Vault becomes the CA for its own
+#             Nginx certificates, and a daily job renews them:
+#               - pki/      root CA, EC P-384, 10 years, Name Constraints
+#                           = this host's suffix only (dev .local,
+#                           UAT .uat, prod .prod)
+#               - pki_int/  intermediate CA, EC P-256, 5 years, signed by
+#                           the root; role `nginx` issues 90-day EC P-256
+#                           leaf certificates for <hostname>.<suffix> only
+#               - AppRole nginx-pki (policy: pki_int/issue/nginx only),
+#                 usable only from this host (Docker gateway address)
+#               - /usr/local/sbin/cs-pki-renew + /etc/cron.d/cs-pki-renew
+#                 (daily; renews a certificate < 30 days before expiry,
+#                 replaces the temporary self-signed pairs from 05)
+#               - root CA copied to the control machine and, on macOS,
+#                 trusted in the login keychain (UAT and prod; dev is
+#                 skipped — its Vault is re-created on every restore)
+#             Play 2 (prod only by default) keeps Pi-hole's Local DNS
+#             records <hostname>.<suffix> → host IP for every host in
+#             the inventory: the whole LAN resolves through prod's Pi-hole.
+#
+# Depends on: - 06.1 (Vault initialized and unsealed; root token in
+#               host_vars/<host>/vault.yml as vault_root_token, or
+#               effective_root_token from 06.1 in the same run)
+#             - 05 (nginx-proxy running, certs directory present)
+#             - nginx_services + pki_* in group_vars/all/all_servers.yml
+#
+# Re-runs:    Idempotent. Mounts, CAs and the AppRole are created only
+#             when missing; a new secret_id is minted only when the one
+#             on the host can no longer log in (the old one is destroyed).
+#             Rotate the CA: delete the pki/pki_int mounts in Vault and
+#             re-run (all leaf certificates are re-issued on that run).
+#
+# Usage:      ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit vm-prox-uat
+#             Force-renew on the host:  sudo cs-pki-renew --force
+# ============================================================
+
+- name: 06.4 - Nginx TLS certificates from HashiCorp Vault PKI
+  hosts: all_servers
+  gather_facts: false
+  become: true
+
+  vars:
+    vault_url: "http://127.0.0.1:8200"
+    pki_token: "{{ effective_root_token | default(vault_root_token) | trim }}"
+    pki_env: "{{ domain_suffix | upper }}"
+    pki_root_cn: "Cyber Sentinel {{ pki_env }} Root CA"
+    pki_int_cn: "Cyber Sentinel {{ pki_env }} Intermediate CA"
+    nginx_container: "nginx-proxy"
+
+  tasks:
+
+    # ============================================================
+    # SECTION 0 — PRE-FLIGHT
+    # ============================================================
+
+    - name: "[06.4.0.1] Vault must be initialized and unsealed"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/health"
+        status_code: [200, 429, 501, 503]
+      register: pki_health
+
+    - name: "[06.4.0.2] Stop if Vault is sealed or not initialized"
+      ansible.builtin.assert:
+        that: pki_health.status in [200, 429]
+        fail_msg: >-
+          Vault on {{ inventory_hostname }} is {{ 'sealed' if pki_health.status == 503 else 'not initialized' }}
+          (HTTP {{ pki_health.status }}). Run 06_1_initialize_provision_vault.yml first
+          (it unseals with host_vars keys).
+        quiet: true
+
+    - name: "[06.4.0.3] Root token must belong to this Vault"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/token/lookup-self"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        status_code: [200]
+      no_log: true
+
+    # Vault sees calls from the host (127.0.0.1:8200 → docker-proxy) as
+    # coming from the gateway of the Docker network; the AppRole is bound
+    # to that address, so nothing else (not even Nginx, 10.10.10.100,
+    # which proxies vault.<suffix>) can use the credentials.
+    - name: "[06.4.0.4] Read the Docker gateway of the internal network"
+      ansible.builtin.command:
+        argv: [docker, network, inspect, cyber-sentinel_internal_network,
+               -f, "{{ '{{' }}(index .IPAM.Config 0).Gateway{{ '}}' }}"]
+      register: pki_gateway_raw
+      changed_when: false
+
+    - name: "[06.4.0.5] Service list for the certificates"
+      ansible.builtin.set_fact:
+        pki_gateway_cidr: "{{ pki_gateway_raw.stdout | trim }}/32"
+        pki_cert_services: >-
+          {{ pki_cert_services | default([]) + [{'name': item.name,
+             'common_name': (item.hostname | default(item.name)) ~ '.' ~ domain_suffix}] }}
+      loop: "{{ nginx_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # ============================================================
+    # SECTION 1 — PKI MOUNTS
+    # ============================================================
+
+    - name: "[06.4.1.1] List secrets engines"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/mounts"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+      register: pki_mounts
+      no_log: true
+
+    - name: "[06.4.1.2] Enable pki/ (root) and pki_int/ (intermediate)"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/mounts/{{ item.path }}"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          type: pki
+          description: "{{ item.description }}"
+          config: { max_lease_ttl: "{{ item.ttl }}" }
+        status_code: [204]
+      loop:
+        - { path: "pki",     ttl: "{{ pki_root_ttl }}", description: "Cyber Sentinel root CA (06.4)" }
+        - { path: "pki_int", ttl: "{{ pki_int_ttl }}",  description: "Cyber Sentinel intermediate CA, Nginx certificates (06.4)" }
+      when: (item.path ~ '/') not in pki_mounts.json.data
+      changed_when: true
+
+    # ============================================================
+    # SECTION 2 — ROOT CA
+    # ============================================================
+
+    - name: "[06.4.2.1] Is there a root issuer?"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/pki/issuers?list=true"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        status_code: [200, 404]
+      register: pki_root_issuers
+
+    - name: "[06.4.2.2] Generate the root CA (key stays in Vault)"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/pki/root/generate/internal"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          common_name: "{{ pki_root_cn }}"
+          organization: "Cyber Sentinel"
+          issuer_name: "root"
+          key_type: "{{ pki_root_key.type }}"
+          key_bits: "{{ pki_root_key.bits }}"
+          ttl: "{{ pki_root_ttl }}"
+          permitted_dns_domains: ["{{ domain_suffix }}"]
+          exclude_cn_from_sans: true
+        status_code: [200]
+      when: pki_root_issuers.status == 404
+      changed_when: true
+
+    # ============================================================
+    # SECTION 3 — INTERMEDIATE CA
+    # ============================================================
+
+    - name: "[06.4.3.1] Is there an intermediate issuer?"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/pki_int/issuers?list=true"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        status_code: [200, 404]
+      register: pki_int_issuers
+
+    - name: "[06.4.3.2] Create and sign the intermediate CA"
+      when: pki_int_issuers.status == 404
+      block:
+        - name: "[06.4.3.2a] Intermediate key + CSR (key stays in Vault)"
+          ansible.builtin.uri:
+            url: "{{ vault_url }}/v1/pki_int/intermediate/generate/internal"
+            method: POST
+            headers: { X-Vault-Token: "{{ pki_token }}" }
+            body_format: json
+            body:
+              common_name: "{{ pki_int_cn }}"
+              organization: "Cyber Sentinel"
+              key_type: "{{ pki_leaf_key.type }}"
+              key_bits: "{{ pki_leaf_key.bits }}"
+            status_code: [200]
+          register: pki_int_csr
+
+        - name: "[06.4.3.2b] Sign it with the root"
+          ansible.builtin.uri:
+            url: "{{ vault_url }}/v1/pki/root/sign-intermediate"
+            method: POST
+            headers: { X-Vault-Token: "{{ pki_token }}" }
+            body_format: json
+            body:
+              csr: "{{ pki_int_csr.json.data.csr }}"
+              common_name: "{{ pki_int_cn }}"
+              organization: "Cyber Sentinel"
+              ttl: "{{ pki_int_ttl }}"
+              format: "pem"
+              permitted_dns_domains: ["{{ domain_suffix }}"]
+              exclude_cn_from_sans: true
+            status_code: [200]
+          register: pki_int_signed
+
+        - name: "[06.4.3.2c] Import the signed intermediate"
+          ansible.builtin.uri:
+            url: "{{ vault_url }}/v1/pki_int/intermediate/set-signed"
+            method: POST
+            headers: { X-Vault-Token: "{{ pki_token }}" }
+            body_format: json
+            body:
+              certificate: "{{ pki_int_signed.json.data.certificate }}\n{{ pki_int_signed.json.data.issuing_ca }}"
+            status_code: [200, 204]
+          changed_when: true
+
+    # ============================================================
+    # SECTION 4 — ROLE, TIDY, POLICY
+    # ============================================================
+
+    # no_store: issued leaf certs are not kept in Vault (they live on
+    # disk); revocation is not used — a 90-day certificate is replaced.
+    - name: "[06.4.4.1] Role nginx — <hostname>.{{ domain_suffix }} only"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/pki_int/roles/nginx"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          allowed_domains: ["{{ domain_suffix }}"]
+          allow_subdomains: true
+          allow_bare_domains: false
+          allow_glob_domains: false
+          allow_wildcard_certificates: false
+          allow_localhost: false
+          allow_ip_sans: false
+          enforce_hostnames: true
+          server_flag: true
+          client_flag: false
+          key_type: "{{ pki_leaf_key.type }}"
+          key_bits: "{{ pki_leaf_key.bits }}"
+          ttl: "{{ pki_leaf_ttl }}"
+          max_ttl: "{{ pki_leaf_ttl }}"
+          no_store: true
+          organization: ["Cyber Sentinel"]
+        status_code: [200, 204]
+      changed_when: false
+
+    - name: "[06.4.4.2] Auto-tidy expired certificates and issuers"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/{{ item }}/config/auto-tidy"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          enabled: true
+          interval_duration: "24h"
+          tidy_cert_store: true
+          tidy_revoked_certs: true
+          tidy_revoked_cert_issuer_associations: true
+          safety_buffer: "72h"
+        status_code: [200, 204]
+      loop: [pki, pki_int]
+      changed_when: false
+
+    - name: "[06.4.4.3] Policy nginx-pki — issue from pki_int/nginx and revoke its own token"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/policies/acl/nginx-pki"
+        method: PUT
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          # revoke-self: the role sets token_no_default_policy, so the
+          # token would otherwise be unable to revoke itself at the end
+          # of a run (the default policy is what normally allows it).
+          policy: |
+            path "pki_int/issue/nginx" {
+              capabilities = ["update"]
+            }
+
+            path "auth/token/revoke-self" {
+              capabilities = ["update"]
+            }
+        status_code: [200, 204]
+      changed_when: false
+
+    # ============================================================
+    # SECTION 5 — APPROLE nginx-pki
+    # ============================================================
+
+    - name: "[06.4.5.1] List auth methods"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/auth"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+      register: pki_auth_methods
+      no_log: true
+
+    - name: "[06.4.5.2] Enable AppRole auth"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/auth/approle"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body: { type: approle }
+        status_code: [204]
+      when: "'approle/' not in pki_auth_methods.json.data"
+      changed_when: true
+
+    - name: "[06.4.5.3] AppRole nginx-pki (15-minute token, bound to {{ pki_gateway_cidr }})"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/approle/role/nginx-pki"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          token_policies: ["nginx-pki"]
+          token_ttl: "15m"
+          token_max_ttl: "15m"
+          token_no_default_policy: true
+          secret_id_ttl: 0
+          secret_id_num_uses: 0
+          secret_id_bound_cidrs: ["{{ pki_gateway_cidr }}"]
+          token_bound_cidrs: ["{{ pki_gateway_cidr }}"]
+        status_code: [200, 204]
+      changed_when: false
+
+    - name: "[06.4.5.4] Read role_id"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/approle/role/nginx-pki/role-id"
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+      register: pki_role_id
+      no_log: true
+
+    - name: "[06.4.5.5] Is there a config file from an earlier run?"
+      ansible.builtin.stat:
+        path: "{{ pki_renew_conf }}"
+      register: pki_conf_stat
+
+    - name: "[06.4.5.6] Read it"
+      ansible.builtin.slurp:
+        src: "{{ pki_renew_conf }}"
+      register: pki_conf_raw
+      when: pki_conf_stat.stat.exists
+      no_log: true
+
+    - name: "[06.4.5.7] Parse it"
+      ansible.builtin.set_fact:
+        pki_conf_old: "{{ (pki_conf_raw.content | b64decode | from_json) if pki_conf_stat.stat.exists else {} }}"
+      no_log: true
+
+    # Runs on the host, so it goes through docker-proxy exactly like the
+    # cron job — a CIDR mismatch shows up here, not at 3 a.m.
+    - name: "[06.4.5.8] Can the stored secret_id still log in?"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/approle/login"
+        method: POST
+        body_format: json
+        body:
+          role_id: "{{ pki_role_id.json.data.role_id }}"
+          secret_id: "{{ pki_conf_old.secret_id }}"
+        status_code: [200, 400, 403]
+      register: pki_login_old
+      when: pki_conf_old.secret_id is defined
+      no_log: true
+
+    - name: "[06.4.5.9] Revoke the test token"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/token/revoke-self"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_login_old.json.auth.client_token }}" }
+        status_code: [204]
+      when: pki_login_old.status | default(0) == 200
+      no_log: true
+
+    - name: "[06.4.5.10] Decide whether a new secret_id is needed"
+      ansible.builtin.set_fact:
+        pki_new_secret_id: "{{ pki_login_old.status | default(0) != 200 }}"
+
+    - name: "[06.4.5.11] Destroy the old secret_id"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/approle/role/nginx-pki/secret-id-accessor/destroy"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body: { secret_id_accessor: "{{ pki_conf_old.secret_id_accessor }}" }
+        status_code: [204, 400, 404]
+      when: pki_new_secret_id | bool and pki_conf_old.secret_id_accessor is defined
+      no_log: true
+
+    - name: "[06.4.5.12] Mint a new secret_id"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/approle/role/nginx-pki/secret-id"
+        method: POST
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        body_format: json
+        body:
+          metadata: '{"host": "{{ inventory_hostname }}", "by": "06.4"}'
+        status_code: [200]
+      register: pki_secret
+      when: pki_new_secret_id | bool
+      changed_when: true
+      no_log: true
+
+    # ============================================================
+    # SECTION 6 — RENEWAL SCRIPT, CONFIG, CRON
+    # ============================================================
+
+    - name: "[06.4.6.1] Owner of the certificate files"
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ deployment_user }}"
+
+    - name: "[06.4.6.2] Config directory (root only)"
+      ansible.builtin.file:
+        path: "{{ pki_renew_conf | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: "[06.4.6.3] Write {{ pki_renew_conf }} (root 0600)"
+      ansible.builtin.copy:
+        dest: "{{ pki_renew_conf }}"
+        owner: root
+        group: root
+        mode: '0600'
+        content: >-
+          {{ {
+            'vault_addr': vault_url,
+            'role_id': pki_role_id.json.data.role_id,
+            'secret_id': pki_secret.json.data.secret_id if pki_new_secret_id | bool else pki_conf_old.secret_id,
+            'secret_id_accessor': pki_secret.json.data.secret_id_accessor if pki_new_secret_id | bool else pki_conf_old.secret_id_accessor,
+            'pki_mount': 'pki_int',
+            'role': 'nginx',
+            'issuer_cn': pki_int_cn,
+            'leaf_ttl': pki_leaf_ttl,
+            'renew_before_days': pki_renew_before_days | int,
+            'cert_dir': pki_cert_dir,
+            'owner_uid': getent_passwd[deployment_user][1] | int,
+            'owner_gid': getent_passwd[deployment_user][2] | int,
+            'nginx_container': nginx_container,
+            'textfile_dir': pki_textfile_dir,
+            'services': pki_cert_services
+          } | to_nice_json }}
+      no_log: true
+
+    - name: "[06.4.6.4] Install cs-pki-renew"
+      ansible.builtin.copy:
+        src: "{{ main_repo_source_dir }}/config/hcv/cs_pki_renew.py"
+        dest: "{{ pki_renew_script }}"
+        owner: root
+        group: root
+        mode: '0750'
+
+    - name: "[06.4.6.5] Textfile collector directory (metrics cs_tls.prom)"
+      ansible.builtin.file:
+        path: "{{ pki_textfile_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    # Daily at 03:17 (+ random delay up to 30 min); stdout/stderr → journald
+    # (journalctl -t cs-pki-renew).
+    - name: "[06.4.6.6] Daily cron job"
+      ansible.builtin.copy:
+        dest: /etc/cron.d/cs-pki-renew
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          # Cyber Sentinel — renew Nginx TLS certificates from Vault PKI (playbook 06.4)
+          SHELL=/bin/sh
+          PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          17 3 * * * root sleep $(shuf -i 0-1800 -n 1) && {{ pki_renew_script }} 2>&1 | logger -t cs-pki-renew
+
+    - name: "[06.4.6.7] Run it now (replaces self-signed / foreign certificates)"
+      ansible.builtin.command:
+        argv: ["{{ pki_renew_script }}"]
+      register: pki_renew_run
+      changed_when: "'issued ' in pki_renew_run.stdout"
+
+    - name: "[06.4.6.8] Renewal result"
+      ansible.builtin.debug:
+        var: pki_renew_run.stdout_lines
+
+    # ============================================================
+    # SECTION 7 — CLEAN-UP OF THE OLD KV CERTIFICATES
+    # ============================================================
+    # Up to v2.5.x, 06.1 copied vault_<svc>_cert/_key into KV
+    # (secret/cyber-sentinel/certs/<svc>). Nothing reads them any more.
+
+    - name: "[06.4.7.1] Delete secret/cyber-sentinel/certs/* (all versions)"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/secret/metadata/cyber-sentinel/certs/{{ item }}"
+        method: DELETE
+        headers: { X-Vault-Token: "{{ pki_token }}" }
+        status_code: [204, 404]
+      loop: [pihole, n8n]
+      changed_when: false
+
+    # ============================================================
+    # SECTION 8 — ROOT CA ON THE CONTROL MACHINE
+    # ============================================================
+
+    - name: "[06.4.8.1] Read the root CA certificate"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/pki/ca/pem"
+        return_content: true
+      register: pki_root_pem
+
+    - name: "[06.4.8.2] Local CA directory {{ pki_local_ca_dir }}"
+      ansible.builtin.file:
+        path: "{{ pki_local_ca_dir }}"
+        state: directory
+        mode: '0755'
+      delegate_to: localhost
+      become: false
+
+    - name: "[06.4.8.3] Save {{ inventory_hostname }}-root-ca.pem"
+      ansible.builtin.copy:
+        dest: "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
+        content: "{{ pki_root_pem.content | trim }}\n"
+        mode: '0644'
+      delegate_to: localhost
+      become: false
+
+    - name: "[06.4.8.4] Trust the root CA in the macOS login keychain"
+      when: pki_trust_root | bool and lookup('pipe', 'uname -s') == 'Darwin'
+      delegate_to: localhost
+      become: false
+      block:
+        - name: "[06.4.8.4a] SHA-256 of the new root"
+          ansible.builtin.shell:
+            cmd: >-
+              openssl x509 -in "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
+              -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':'
+          register: pki_root_sha256
+          changed_when: false
+
+        - name: "[06.4.8.4b] Roots with the same name already in the keychain"
+          ansible.builtin.shell:
+            cmd: >-
+              security find-certificate -a -c "{{ pki_root_cn }}" -Z
+              "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null
+              | awk '/^SHA-256 hash:/{s256=$3} /^SHA-1 hash:/{print s256" "$3}'
+          register: pki_keychain_roots
+          changed_when: false
+
+        # Trust settings of the user domain, keyed by the certificate's
+        # SHA-1. (verify-cert -p ssl cannot be used: macOS demands CT
+        # timestamps for the ssl policy and always fails on a private root.)
+        - name: "[06.4.8.4c] Is the new root already trusted (user trust settings)?"
+          ansible.builtin.shell:
+            cmd: >-
+              sha1=$(openssl x509 -in "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
+              -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':');
+              f=$(mktemp); security trust-settings-export "$f" >/dev/null 2>&1;
+              plutil -convert xml1 -o - "$f" 2>/dev/null | grep -qi "<key>$sha1</key>"; rc=$?;
+              rm -f "$f"; exit $rc
+          register: pki_root_trusted
+          changed_when: false
+          failed_when: false
+
+        - name: "[06.4.8.4d] Remove older roots of {{ pki_env }} (with their trust settings)"
+          ansible.builtin.command:
+            argv: [security, delete-certificate, -t, -Z, "{{ item.split(' ')[1] }}",
+                   "{{ lookup('env', 'HOME') }}/Library/Keychains/login.keychain-db"]
+          loop: "{{ pki_keychain_roots.stdout_lines | reject('match', '^' ~ pki_root_sha256.stdout ~ ' ') | list }}"
+          loop_control:
+            label: "SHA-256 {{ item.split(' ')[0][:16] }}…"
+
+        - name: "[06.4.8.4e] Add and trust the root (macOS asks for your password)"
+          ansible.builtin.command:
+            argv: [security, add-trusted-cert, -r, trustRoot, -p, ssl, -k,
+                   "{{ lookup('env', 'HOME') }}/Library/Keychains/login.keychain-db",
+                   "{{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"]
+          when: >-
+            pki_root_trusted.rc != 0 or
+            pki_keychain_roots.stdout_lines | select('match', '^' ~ pki_root_sha256.stdout ~ ' ') | list | length == 0
+          changed_when: true
+
+    - name: "[06.4.8.5] Summary"
+      ansible.builtin.debug:
+        msg:
+          - "Root CA:      {{ pki_root_cn }} → {{ pki_local_ca_dir }}/{{ inventory_hostname }}-root-ca.pem"
+          - "Intermediate: {{ pki_int_cn }} (pki_int/, role nginx, {{ pki_leaf_ttl }} leaf certs)"
+          - "AppRole:      nginx-pki, bound to {{ pki_gateway_cidr }}{{ ', new secret_id' if pki_new_secret_id | bool else '' }}"
+          - "Renewal:      {{ pki_renew_script }} daily (/etc/cron.d/cs-pki-renew, journalctl -t cs-pki-renew)"
+          - "Keychain:     {{ 'trusted on this Mac' if (pki_trust_root | bool and lookup('pipe', 'uname -s') == 'Darwin') else 'not touched (pki_trust_root=false or not macOS)' }}"
+
+
+# ============================================================
+# PLAY 2 — Pi-hole Local DNS records (prod Pi-hole only)
+# ------------------------------------------------------------
+# The LAN resolves through prod's Pi-hole, so its Local DNS records
+# name every environment: <hostname>.<suffix> → ansible_host of each host
+# in all_servers (loopback hosts such as local_vm are skipped). Only
+# records whose label is a known service (+ legacy and retired names)
+# and whose suffix belongs to the inventory are managed; anything else
+# in dns.hosts is left alone. Target: pihole_dns_sync_target
+# (default rpi5-prod), so it runs only in prod deploys — test it on dev
+# with -e pihole_dns_sync_target=dev_vm.
+# ============================================================
+
+- name: 06.4 - Pi-hole Local DNS records for all environments
+  hosts: "{{ pihole_dns_sync_target | default('rpi5-prod') }}"
+  gather_facts: false
+
+  vars:
+    pihole_api_url: "{{ pihole_api_base_url | default('http://10.10.10.4') }}"
+    dns_retired_labels: ["firefox", "grafana"]
+
+  tasks:
+    - name: "[06.4.9.1] Service labels: public name + legacy names"
+      ansible.builtin.set_fact:
+        dns_public_labels: "{{ dns_public_labels | default([]) + [item.hostname | default(item.name)] + item.legacy_hostnames | default([]) }}"
+      loop: "{{ nginx_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "[06.4.9.2] Records <label>.<suffix> → host IP for every host"
+      ansible.builtin.set_fact:
+        dns_desired: "{{ dns_desired | default([]) + [hostvars[item.0].ansible_host ~ ' ' ~ item.1 ~ '.' ~ hostvars[item.0].domain_suffix] }}"
+        dns_suffixes: "{{ dns_suffixes | default([]) | union([hostvars[item.0].domain_suffix]) }}"
+      loop: "{{ groups['all_servers'] | product(dns_public_labels) | list }}"
+      loop_control:
+        label: "{{ item.1 }}.{{ hostvars[item.0].domain_suffix }} → {{ hostvars[item.0].ansible_host }}"
+      # local_vm (127.0.0.1:2222) has no LAN address
+      when: not hostvars[item.0].ansible_host.startswith('127.')
+
+    - name: "[06.4.9.3] Log in to the Pi-hole API"
+      ansible.builtin.uri:
+        url: "{{ pihole_api_url }}/api/auth"
+        method: POST
+        body_format: json
+        body: { password: "{{ vault_pihole_admin_password }}" }
+        status_code: [200]
+      register: dns_session
+      retries: 5
+      delay: 5
+      until: dns_session.status == 200
+      no_log: true
+
+    - name: "[06.4.9.4] Sync dns.hosts, then log out"
+      block:
+        - name: "[06.4.9.4a] Current dns.hosts"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/config/dns/hosts"
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+          register: dns_current
+
+        # Managed: <known label>.<inventory suffix>, whatever the IP.
+        # Everything else (other devices, other names) is kept as it is.
+        - name: "[06.4.9.4b] New list: unmanaged records + desired records"
+          ansible.builtin.set_fact:
+            dns_new: >-
+              {{ dns_current.json.config.dns.hosts | reject('match', dns_managed_re) | list + dns_desired }}
+          vars:
+            dns_managed_re: >-
+              ^\S+\s+({{ (dns_public_labels + dns_retired_labels) | map('regex_escape') | join('|') }})\.({{ dns_suffixes | map('regex_escape') | join('|') }})\s*$
+
+        - name: "[06.4.9.4c] Write dns.hosts"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/config"
+            method: PATCH
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+            body_format: json
+            body: { config: { dns: { hosts: "{{ dns_new }}" } } }
+            status_code: [200]
+          when: dns_new | sort != dns_current.json.config.dns.hosts | sort
+          changed_when: true
+
+        - name: "[06.4.9.4d] Changes"
+          ansible.builtin.debug:
+            msg:
+              added: "{{ dns_new | difference(dns_current.json.config.dns.hosts) }}"
+              removed: "{{ dns_current.json.config.dns.hosts | difference(dns_new) }}"
+      always:
+        - name: "[06.4.9.5] Log out of the Pi-hole API"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/auth"
+            method: DELETE
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+            status_code: [204, 401, 404]
