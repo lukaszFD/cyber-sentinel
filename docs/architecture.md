@@ -1,8 +1,16 @@
+---
+hide:
+  - navigation
+  - toc
+---
+
 # Architecture
 
 Cyber Sentinel runs as one Docker Compose stack on a Raspberry Pi 5 (`arm64`); the same stack runs on `amd64` for testing. Everything is deployed with Ansible. PostgreSQL is the only database.
 
 ![Cyber Sentinel — data flow and decision points](assets/cyber_sentinel_flow.svg){ width="900" }
+
+The diagram plays by itself: data packets move along the arrows through the steps of each scenario. Pick a scenario to follow one flow, hover a box to see its connections, click it for the details. A link can open one step, e.g. [the AI agent](#flow-malicious-6). (Source: `tools/architecture/build_flow_svg.py`.)
 
 ## 1. DNS Capture
 
