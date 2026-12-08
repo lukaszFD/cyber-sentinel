@@ -1,0 +1,92 @@
+/* Animated architecture diagram (docs/assets/js/architecture.js) */
+
+.cs-flow { margin: 1rem 0 1.5rem; scroll-margin-top: 6rem; /* below the sticky header */ }
+
+.cs-flow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  align-items: center;
+  margin-bottom: .5rem;
+}
+
+.cs-flow-bar button {
+  font: inherit;
+  font-size: .68rem;
+  line-height: 1.2;
+  padding: .3rem .7rem;
+  border-radius: 1rem;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  background: transparent;
+  color: var(--md-default-fg-color);
+  cursor: pointer;
+}
+
+.cs-flow-bar button:hover { border-color: var(--md-accent-fg-color); }
+
+.cs-flow-bar button[aria-pressed="true"] {
+  background: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+  color: var(--md-accent-bg-color);
+}
+
+.cs-flow-bar .cs-ctl[aria-pressed="true"] {
+  background: transparent;
+  color: var(--md-default-fg-color);
+}
+
+.cs-flow-bar .cs-sep { flex: 1 1 auto; }
+
+.cs-flow-stage {
+  overflow-x: auto;
+  border-radius: .6rem;
+}
+
+.cs-flow-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 820px; /* narrow screens scroll instead of shrinking the text */
+}
+
+.cs-flow-caption {
+  min-height: 3.2em;
+  margin: .5rem 0 0;
+  font-size: .78rem;
+}
+
+/* focus on the active step / hovered node */
+.cs-flow svg .cs-node,
+.cs-flow svg .cs-edge { transition: opacity .35s ease; }
+
+.cs-flow svg.cs-focus .cs-node:not(.cs-active),
+.cs-flow svg.cs-focus .cs-edge:not(.cs-active) { opacity: .2; }
+
+.cs-flow svg .cs-node.cs-active .cs-box { stroke-width: 3; }
+
+.cs-flow svg.cs-hover .cs-node:not(.cs-hl),
+.cs-flow svg.cs-hover .cs-edge:not(.cs-hl) { opacity: .15; }
+
+.cs-flow svg.cs-hover .cs-hl { opacity: 1; }
+
+.cs-flow svg a.cs-link { cursor: pointer; }
+
+/* moving arrows: a continuous slow flow, faster on the active step */
+.cs-flow.cs-anim svg .cs-line {
+  stroke-dasharray: 7 5;
+  animation: cs-dash 1.8s linear infinite;
+}
+
+.cs-flow.cs-anim svg .cs-edge.cs-active .cs-line {
+  stroke-width: 3;
+  animation-duration: .6s;
+}
+
+@keyframes cs-dash { to { stroke-dashoffset: -24; } }
+
+.cs-flow svg .cs-token { filter: drop-shadow(0 0 5px currentColor); pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-flow svg .cs-line { animation: none !important; }
+  .cs-flow svg .cs-node, .cs-flow svg .cs-edge { transition: none; }
+}
