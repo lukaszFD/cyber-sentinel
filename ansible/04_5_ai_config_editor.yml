@@ -177,6 +177,10 @@
           docker compose -f {{ docker_compose_file_name }} -p {{ project_name }}
           up -d --build --no-deps {{ ai_ui_service }}
         chdir: "{{ remote_deploy_base }}"
+      # Same image ID for an unchanged build, so the container is not
+      # recreated on every run (see [04.2.1.0d], #106).
+      environment:
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
       register: ai_ui_up
       changed_when: "'Started' in ai_ui_up.stderr or 'Recreated' in ai_ui_up.stderr or 'Created' in ai_ui_up.stderr"
 

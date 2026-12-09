@@ -89,8 +89,11 @@
 
     # Custom images (postgres_db, dns_log_processor, sandbox_log_processor,
     # ai-config-ui). Unchanged Dockerfiles and build contexts come from the
-    # layer cache and give the same image ID (build attestations are off in
-    # the compose file), so [04.2.1.1] then leaves the containers running.
+    # layer cache. BuildKit's default provenance attestation carries the
+    # build time, so with it every build is a new image ID and [04.2.1.1]
+    # recreated all four containers (Postgres included) on every run (#106).
+    # BUILDX_NO_DEFAULT_ATTESTATIONS turns it off; `provenance: false` in
+    # the compose file is ignored by Compose v2.40.
     - name: "[04.2.1.0d] Build custom images"
       ansible.builtin.shell:
         cmd: |
@@ -101,6 +104,8 @@
           [ "$before" = "$after" ] || echo "IMAGES_CHANGED"
         chdir: "{{ remote_deploy_base }}"
         executable: /bin/bash
+      environment:
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
       register: build_output
       changed_when: "'IMAGES_CHANGED' in build_output.stdout"
 
