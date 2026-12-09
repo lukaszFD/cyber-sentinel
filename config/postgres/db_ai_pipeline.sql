@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 2.6.1 (Section 9: recon_email_on_downgrade — a lowered Deep Recon
+--               score is no longer e-mailed by default, #66)
 -- Version: 2.6 (v_pending_observables: MATERIALIZED candidates, the
 --               allow-list check once per domain instead of per DNS row)
 -- Version: 2.5 (Section 8b: api_call_log for every CTI / AI request, VirusTotal
@@ -1243,8 +1245,8 @@ GRANT SELECT ON cyber_sentinel_ai.vt_lookup_log, cyber_sentinel_ai.v_vt_budget,
 --     from this network); final URL, forms, brands, downloads, page text
 -- The analyst has no tools and proposes a score within recon_max_deviation
 -- of the verdict's final score. Nothing is changed automatically: the result
--- is stored here and, when the proposed score differs from the verdict,
--- e-mailed (recon_email_enabled). The page is attacker-controlled: its text
+-- is stored here and, when the proposed score is higher than the verdict,
+-- e-mailed (recon_email_enabled; a lower one only with recon_email_on_downgrade). The page is attacker-controlled: its text
 -- only ever reaches the analyst as data.
 --
 -- Queue: status-driven, like v_pending_observables. The workflow claims a
@@ -1264,7 +1266,8 @@ INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VA
                                                                                   ('recon_daily_limit',   50, 'pipeline', 'Deep Recon: at most N new urlscan.io scans per day (reused scans do not count); the queue waits when they are used up'),
                                                                                   ('recon_private_scans', 0,  'pipeline', 'Deep Recon: 1 = submit private scans (urlscan.io free plan: 50/day), 0 = unlisted scans'),
                                                                                   ('recon_max_deviation', 1,  'pipeline', 'Deep Recon: the analyst may propose a score at most N points away from the verdict (0 = confirm or contradict only)'),
-                                                                                  ('recon_email_enabled', 1,  'pipeline', 'Deep Recon: 1 = e-mail when the proposed score differs from the verdict, 0 = never')
+                                                                                  ('recon_email_enabled', 1,  'pipeline', 'Deep Recon: 1 = e-mail when the proposed score differs from the verdict, 0 = never'),
+                                                                                  ('recon_email_on_downgrade', 0, 'pipeline', 'Deep Recon: 1 = also e-mail when the proposed score is LOWER than the verdict, 0 = only a raised score is e-mailed (a lowered one is on the Deep recon page)')
     ON CONFLICT (key) DO NOTHING;
 
 -- Pre-release name of this table (Site Recon, never in a release).

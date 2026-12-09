@@ -332,9 +332,20 @@ SETTING_HELP = {
         "min": 0, "max": 1, "integer": True, "stage": 7, "switch": True,
         "label": "E-mail when the second look changes the score",
         "what": "An e-mail with the old and the proposed score, the reason, the page and the domain history is "
-                "sent when the AI analyst proposes a different score than the verdict.",
+                "sent when the AI analyst proposes a higher score than the verdict (a lower one only with the "
+                "switch below).",
         "raise": "On — you hear about every disagreement.",
         "lower": "Off — check the Deep recon page yourself.",
+    },
+    "recon_email_on_downgrade": {
+        "min": 0, "max": 1, "integer": True, "stage": 7, "switch": True,
+        "label": "Also e-mail when the second look lowers the score",
+        "what": "The alert e-mail for the verdict has already gone out. When the second look only lowers the "
+                "score (e.g. 3 to 2), that second e-mail is mostly noise, so by default a lower score is shown "
+                "on the Deep recon page only. A higher score is always e-mailed (when e-mails for the second "
+                "look are on).",
+        "raise": "On — an e-mail for every lowered score too (two e-mails for many verdicts).",
+        "lower": "Off — one e-mail per verdict unless the second look raises the score.",
     },
     "recon_lookback_days": {
         "min": 1, "max": 90, "integer": True, "stage": 7,
