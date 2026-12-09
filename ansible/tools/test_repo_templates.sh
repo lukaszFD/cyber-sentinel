@@ -18,13 +18,18 @@
 #   T3  PR template: "Closes #", Definition of Done with tests passing on
 #       dev AND UAT, CI green, and a results table per environment
 #   T4  security policy names the latest release as supported
-#   T5  (api) GitHub lists the 3 issue forms and the PR template on the
-#       default branch; community profile has issue_template +
-#       pull_request_template
+#   T5  (api) the default branch has the 3 issue forms + config.yml
+#       (contents API) and GitHub lists the PR template (GraphQL
+#       pullRequestTemplates, community profile). GraphQL issueTemplates and
+#       the community profile only count Markdown templates, never YAML
+#       issue forms — that the forms render is checked by hand on
+#       /issues/new/choose (needs a login).
 #
 # Baseline (main before #56): T1, T2, T3, T4 FAIL (and T5 with api).
 # ============================================================
 set -uo pipefail
+python3 -c 'import yaml' 2>/dev/null || PATH="$HOME/ansible_mac_venv/bin:$PATH"   # PyYAML (Mac venv)
+python3 -c 'import yaml' 2>/dev/null || { echo "need python3 with PyYAML" >&2; exit 99; }
 
 ref="${1:-HEAD}"; api="${2:-}"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -77,11 +82,11 @@ ok T4 "$(printf '%s' "$pol" | grep -q "latest: $latest" && echo 1)" "security po
 
 # T5 default branch, via the API
 if [ "$api" = api ]; then
-  g=$(gh api graphql -f query="{repository(owner:\"${repo%/*}\",name:\"${repo#*/}\"){issueTemplates{name} pullRequestTemplates{filename}}}" \
-      -q '"\(.data.repository.issueTemplates|length) \(.data.repository.pullRequestTemplates|length)"')
-  set -- $g
-  cp=$(gh api "repos/$repo/community/profile" -q '"\(.files.issue_template != null) \(.files.pull_request_template != null)"')
-  ok T5 "$([ "${1:-0}" -ge 3 ] && [ "${2:-0}" -ge 1 ] && [ "$cp" = "true true" ] && echo 1)" "default branch: ${1:-0} issue forms, ${2:-0} PR template(s); community profile issue/PR template: $cp"
+  forms=$(gh api "repos/$repo/contents/.github/ISSUE_TEMPLATE" -q '[.[].name | select(test("\\.ya?ml$")) | select(. != "config.yml")] | length' 2>/dev/null || echo 0)
+  conf=$(gh api "repos/$repo/contents/.github/ISSUE_TEMPLATE/config.yml" -q .name 2>/dev/null || echo missing)
+  prt=$(gh api graphql -f query="{repository(owner:\"${repo%/*}\",name:\"${repo#*/}\"){pullRequestTemplates{filename}}}" -q '.data.repository.pullRequestTemplates|length')
+  cp=$(gh api "repos/$repo/community/profile" -q '.files.pull_request_template != null')
+  ok T5 "$([ "${forms:-0}" -ge 3 ] && [ "$conf" = config.yml ] && [ "${prt:-0}" -ge 1 ] && [ "$cp" = true ] && echo 1)" "default branch: $forms issue forms + $conf, $prt PR template(s), community profile PR template: $cp"
 fi
 
 echo "$( [ $failed -eq 0 ] && echo PASS || echo FAIL ): $failed failed check(s)"
