@@ -78,16 +78,27 @@
     # rebuild the indexes of every affected database and record the new
     # collation version. CONCURRENTLY keeps the tables writable (the DNS log
     # keeps flowing); a no-op when the versions match.
+    #
+    # Fails loudly so `retries` apply: set -e stops at the first failing
+    # command (the mismatch query too — its stderr is not hidden; the
+    # mismatch WARNING goes to stderr, only datnames to stdout). The
+    # collation version is refreshed only after that database's REINDEX
+    # succeeded; a failed REINDEX leaves the mismatch, so the next attempt
+    # (or deploy) reindexes it again.
     - name: "[04.3.0.1] Reindex databases after a collation (glibc) version change"
       ansible.builtin.shell:
         cmd: |
-          set -o pipefail
-          dbs=$(docker exec postgres_db psql -U postgres -d postgres -XAtq -c "SELECT datname FROM pg_database WHERE datallowconn AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) AND datcollversion IS NOT NULL" 2>/dev/null)
+          set -euo pipefail
+          dbs=$(docker exec postgres_db psql -U postgres -d postgres -XAtq -v ON_ERROR_STOP=1 -c "SELECT datname FROM pg_database WHERE datallowconn AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) AND datcollversion IS NOT NULL")
           for db in $dbs; do
             echo "--- Reindex $db after collation change: $(date) ---" >> {{ postgres_init_log }}
-            docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "REINDEX DATABASE CONCURRENTLY \"$db\"" >> {{ postgres_init_log }} 2>&1
-            docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION" >> {{ postgres_init_log }} 2>&1
-            echo "REINDEXED $db"
+            if docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "REINDEX DATABASE CONCURRENTLY \"$db\"" >> {{ postgres_init_log }} 2>&1; then
+              docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION" >> {{ postgres_init_log }} 2>&1
+              echo "REINDEXED $db"
+            else
+              echo "REINDEX of $db failed — collation version NOT refreshed, see {{ postgres_init_log }}" >&2
+              exit 1
+            fi
           done
         executable: /bin/bash
       register: pg_collation_fix
