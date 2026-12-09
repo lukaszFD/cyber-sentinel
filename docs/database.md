@@ -19,6 +19,8 @@ The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel
 | 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role, check queue, session views |
 | 6 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
 
+**Tested on every pull request.** The *SQL migration test* job in CI (`.github/workflows/ci.yml`) builds the real `postgres_db` image (the pinned base from `images.yml`, with pg_cron preloaded) and renders the six files with test values, as Ansible does. It runs them in this order on a clean database and then a second time on the same database. It also runs the checks from 04.3 and 04.5, and prints the time per file. An SQL error or a statement that cannot run twice fails the pull request. Run it locally with `ansible/tools/test_sql_migration.py` (see its header).
+
 ## Schema `cyber_sentinel`
 
 ```mermaid

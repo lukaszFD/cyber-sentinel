@@ -1,0 +1,79 @@
+# ============================================================
+# Cyber Sentinel — CI (#57)
+# ============================================================
+# SQL migration test: the schema scripts must run on a clean database AND
+# re-run on an existing one (idempotency), in the order of playbooks 04.3
+# and 04.5, on the real postgres_db image (Dockerfile.postgres with the
+# pinned base from images.yml, pg_cron preloaded as in the compose file).
+# Details: ansible/tools/test_sql_migration.py.
+#
+# Runs on every pull request so it can be a required check on `main`. When
+# a PR touches none of the paths that can change the schema, the job ends
+# at once with success (a `paths:` filter would leave a required check
+# "Expected" forever on such PRs).
+# ============================================================
+name: CI
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sql-migration:
+    name: SQL migration test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Changed paths that can affect the schema
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "push to main: full test"; exit 0
+          fi
+          pattern='^(config/postgres/|ansible/04_3_db_postgres\.yml|ansible/04_5_ai_config_editor\.yml|ansible/group_vars/all/images\.yml|ansible/tools/test_sql_migration\.py|ansible/tools/requirements-sql-test\.txt|\.github/workflows/ci\.yml)'
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "schema-related files changed:"; echo "$changed" | grep -E "$pattern"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no schema-related file changed — SQL migration test not needed, passing"
+          fi
+
+      - name: Build postgres_db image (pinned base)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          base=$(sed -nE 's/^ *postgres_db: *"([^"]+)".*/\1/p' ansible/group_vars/all/images.yml)
+          case "$base" in *@sha256:*) ;; *) echo "cs_base_images.postgres_db is not pinned by digest: '$base'"; exit 1 ;; esac
+          echo "base: $base"
+          docker build -f config/postgres/Dockerfile.postgres --build-arg "PGVECTOR_IMAGE=$base" -t cs-postgres:ci config/postgres
+
+      - name: Install the template renderer (hash-pinned)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          python3 -m venv /tmp/sqltest
+          /tmp/sqltest/bin/pip install --quiet --no-deps --require-hashes -r ansible/tools/requirements-sql-test.txt
+
+      - name: Run SQL migration test (clean DB, then re-run)
+        if: steps.changes.outputs.run == 'true'
+        run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci
