@@ -47,6 +47,8 @@ ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
 
 ## Testing — reliable tests before any merge
 
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+
 Every change gets a reliable test, defined **before** the change is deployed:
 
 1. **Define it first:** a reproducible check with a concrete pass/fail criterion (query result, HTTP code, certificate issuer, log line, metric value) — not "deployed and looked fine". Script it when it has more than a few steps (e.g. `ansible/tools/test_tls_pki.sh`).
@@ -57,6 +59,9 @@ Every change gets a reliable test, defined **before** the change is deployed:
 6. Test data must not reach the user's inbox or real blocklists (switch e-mail/auto-block off on dev for the test and restore it; clean up on UAT).
 
 Nothing is merged to `main` untested on dev and UAT. A step that could not be tested is named in the PR as open, with the reason.
+
+**Report every deploy or test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+
 
 ## Conventions
 
