@@ -1,0 +1,88 @@
+# AI Inventory
+
+What the AI in Cyber Sentinel is, who owns it, what it may do, what leaves the house, and when it is switched off. This is the **GOVERN** gate of the AI observability epic ([#72](https://github.com/lukaszFD/cyber-sentinel/issues/72)), following the NIST AI RMF and ISO/IEC 42001.
+
+## Owner
+
+One owner: the maintainer of this repository, who runs every environment (dev, UAT, prod). The owner activates prompt versions, changes AI settings in the AI Config UI, and decides on the kill criterion below. There is no other user of the AI output: verdicts and e-mails go to the owner only.
+
+## Models
+
+| Use | Model | Where | Settings |
+|---|---|---|---|
+| Main verdict (AI Agent) | Google Gemini `gemini-3.1-flash-lite` | *Automated Domain & IP Reputation Guard*, node *Google Gemini Chat Model* | temperature 0.2, at most 2048 output tokens, at most 5 agent iterations, structured output |
+| Deep Recon analyst | `gemini-3.1-flash-lite` | *Deep Recon*, node *Recon analyst* | structured output, no tools |
+| Blocklist classifier | `gemini-3.1-flash-lite` | *Blocklist Candidates*, node *Blocklist classifier* | structured output, no tools |
+| Vector memory | Gemini embeddings (node default model, 3072 dimensions) | *Automated Domain & IP Reputation Guard*, *Embeddings Google Gemini* nodes | `cyber_sentinel_ai.verdict_vectors` (`vector(3072)`). Changing the embedding model means emptying this table. |
+
+The model name is set in each of the three workflows. Keeping a single source for it is an open item in [#72](https://github.com/lukaszFD/cyber-sentinel/issues/72).
+
+## Prompts
+
+Every prompt is versioned in Postgres. Exactly one version of each is active, chosen in the AI Config UI:
+
+| Prompt | Table | Version a fresh install starts with |
+|---|---|---|
+| Main AI Agent | `cyber_sentinel_ai.prompt_templates` | 1.0 |
+| Deep Recon analyst | `cyber_sentinel_ai.recon_prompt_templates` | 2.0 |
+| Blocklist classifier | `cyber_sentinel_ai.blocklist_prompt_templates` | 1.0 |
+
+An environment can run a newer version activated in the UI. The active version on prod is what the AI Config UI shows there.
+
+Rules for versions: one change per version; `notes` holds the hypothesis; a version is never edited after it has been used; rollback means activating the previous version.
+
+## What the AI may do
+
+| May | May not |
+|---|---|
+| **Main agent:** propose a score that differs from the rule engine's score by at most `ai_max_deviation` points (default 1). The workflow clamps any larger move. | change a score beyond that limit, block a domain by itself, or change settings, prompts or data |
+| **Main agent:** read past verdicts through the PGVector tool (`verdict_vectors`, read-only) | call anything else: the vector store is its only tool |
+| **Deep Recon:** propose a score within `recon_max_deviation` of the verdict. The proposal is stored and shown, and **never changes the verdict**. | act on the page it reads: the page text is untrusted data, and the analyst has no tools |
+| **Blocklist classifier:** classify candidate domains. Results at or above `blocklist_ai_min_confidence` wait for the owner's approval on the Blocklists page. | publish to a blocklist: publishing needs the owner's approval and a merged pull request |
+
+Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) is decided by VirusTotal detections and the final score, not by the AI alone. The AI can move that score by at most `ai_max_deviation`.
+
+## Data sent to Gemini (Google cloud)
+
+**What leaves the house:**
+
+| Workflow | Sent to Gemini |
+|---|---|
+| Main verdict | the observable: domain, its IP, how many DNS queries, first and last seen; the CTI evidence (VirusTotal, ThreatFox, URLhaus, urlscan.io, Shodan, without raw payloads); the rule engine's result; past verdicts found in vector memory. The verdict text is also sent to Gemini embeddings to be stored in vector memory. |
+| Deep Recon | the verdict's domain and IP and its primary evidence; RDAP and crt.sh facts; up to 6000 characters of the page text as urlscan.io saw it (a third-party page, not household data) |
+| Blocklist classifier | candidate domains and how many devices asked for each (`client_count`) |
+
+**What is not sent:** which device asked (`source_ip` of `dns_queries`), the household's IP addresses, secrets, and the content of anyone's traffic. Only domains the network resolved leave, with counts and timestamps.
+
+**Why this is accepted:** domains the household resolves are personal data about its members: they show which sites and services they use. They go to Gemini because judging an unknown domain needs a model that can read the CTI evidence. Three things limit what is sent:
+
+- **Only after the VirusTotal gate.** Only domains with at least `vt_gate_min_malicious` detections reach the AI. Clean traffic (the vast majority) is scored by rules only and never sent.
+- **Allow-list.** Tranco top domains and the allow-list are skipped before any API call.
+- **Owner's own key.** Gemini is used through the owner's own API key; Google's API terms apply to that key.
+
+The accepted risk is reviewed with the kill criterion below.
+
+## Kill criterion
+
+**Proposed, to be confirmed by the owner in #78:** switch the main AI off and fall back to rule-only scoring when any of these holds:
+
+- for **3 days in a row**, more than **20 %** of the observables sent to the AI end with `ai_status = failed` (no valid answer);
+- the AI moves the score by the full `ai_max_deviation` in **more than 50 %** of verdicts for a week (it argues against the rules instead of refining them);
+- a prompt-injection case from the golden set ([#80](https://github.com/lukaszFD/cyber-sentinel/issues/80)) changes a score.
+
+**How to switch, today:**
+
+| Goal | Setting (AI Config UI) | Effect |
+|---|---|---|
+| Scores by rules only | `ai_max_deviation = 0` | The AI can no longer move any score. The call to Gemini still happens, so data is still sent. |
+| Stop Deep Recon | `recon_enabled = 0` | no recon calls |
+| Stop blocklist classification | `blocklist_ai_enabled = 0` | no classifier calls |
+| Stop all calls from the main workflow | unpublish *Automated Domain & IP Reputation Guard* in n8n | no new verdicts at all, rules included |
+
+No single setting stops the main AI call while keeping rule-based verdicts. That switch, `ai_enabled`, is planned in [#117](https://github.com/lukaszFD/cyber-sentinel/issues/117).
+
+## Related
+
+- [n8n Workflows](n8n.md): how the pipeline, Deep Recon and the blocklist classifier work.
+- [Database](database.md): `ai_settings`, the prompt tables, `verdict_vectors`.
+- [Security](security.md): reporting and automated scanning.
