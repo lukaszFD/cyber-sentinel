@@ -2,7 +2,8 @@
 # ============================================================
 # Cyber Sentinel — acceptance test for #61 (gaps in the GitHub scanners)
 # ============================================================
-# Run from the repo root on the control machine (needs git, gh, python3):
+# Run from the repo root on the control machine (needs git, gh, python3 with
+# PyYAML — falls back to ~/ansible_mac_venv/bin/python, or set PY=…):
 #
 #   ansible/tools/test_scanner_gaps.sh <git-ref> [<scan-ref>]
 #     <git-ref>   where the static checks read the files (origin/main, HEAD)
@@ -24,10 +25,15 @@
 #   S7  (API) code scanning has Trivy image analyses for the branch, one
 #       category per image (`trivy-image/<name>`)
 #   S8  (API) zizmor analysis exists for the branch, 0 open high alerts from it
+#   S9  (API) 0 open zizmor alerts of ANY severity on the scan ref — each one
+#       opens a review thread on the PR and blocks the merge
 #
 # Baseline (main before #61): S1–S8 FAIL. After: all PASS.
 # ============================================================
 set -uo pipefail
+PY="${PY:-python3}"
+"$PY" -c 'import yaml' 2>/dev/null || PY="$HOME/ansible_mac_venv/bin/python"
+"$PY" -c 'import yaml' 2>/dev/null || { echo "need python3 with PyYAML (set PY=...)" >&2; exit 99; }
 
 ref="${1:-HEAD}"
 branch="${2:-$(git rev-parse --abbrev-ref "$ref" 2>/dev/null | sed 's#^origin/##')}"
@@ -50,7 +56,7 @@ ok S1 "$([ "$n" -eq 0 ] && echo 1)" "unpinned actions: $n$( [ "$n" -gt 0 ] && ec
 # S2 top-level permissions without write
 bad=""
 for w in $wfs; do
-  r=$(show "$w" | python3 -c '
+  r=$(show "$w" | "$PY" -c '
 import sys,yaml
 d=yaml.safe_load(sys.stdin) or {}
 p=d.get("permissions", None)
@@ -64,12 +70,12 @@ ok S2 "$([ -z "$bad" ] && echo 1)" "top-level permissions:${bad:- all read-only}
 
 # S3 Dependabot coverage + labels
 want=$(git ls-tree -r --name-only "$ref" | grep -E '(^|/)(Dockerfile[^/]*|requirements[^/]*\.txt)$' \
-       | python3 -c '
+       | "$PY" -c '
 import sys,os
 for p in sys.stdin.read().split():
     eco="docker" if os.path.basename(p).startswith("Dockerfile") else "pip"
     print(eco, "/"+os.path.dirname(p) if os.path.dirname(p) else "/")' | sort -u)
-have=$(show .github/dependabot.yml | python3 -c '
+have=$(show .github/dependabot.yml | "$PY" -c '
 import sys,yaml
 d=yaml.safe_load(sys.stdin) or {}
 for u in d.get("updates",[]):
@@ -95,17 +101,21 @@ ok S6 "$([ -n "$zz" ] && echo 1)" "zizmor workflow: ${zz:-none}"
 
 # S7 / S8 code scanning analyses for the branch
 an=$(gh api "repos/$repo/code-scanning/analyses?ref=$scanref&per_page=100" 2>/dev/null || echo '[]')
-cats=$(echo "$an" | python3 -c 'import sys,json; print("\n".join(sorted({a["category"] for a in json.load(sys.stdin) if a["category"].startswith("trivy-image/")})))')
+cats=$(echo "$an" | "$PY" -c 'import sys,json; print("\n".join(sorted({a["category"] for a in json.load(sys.stdin) if a["category"].startswith("trivy-image/")})))')
 # one category per cs_images entry + one per locally built image (compose build:)
 nimg=$(( $(show ansible/group_vars/all/images.yml | sed -n '/^cs_images:/,/^[a-z]/p' | grep -cE '^\s+[a-z0-9_]+:\s+"[^"]+@sha256:') \
        + $(show docker/docker-compose-cyber-sentinel.yml | grep -cE '^\s+build:') ))
 ncat=$(echo "$cats" | grep -c . || true)
 ok S7 "$([ "$ncat" -gt 0 ] && [ "$ncat" -ge "$nimg" ] && echo 1)" "Trivy image analyses on $scanref: $ncat categories, want $nimg (cs_images + built images)"
 
-zan=$(echo "$an" | python3 -c 'import sys,json; print(sum(1 for a in json.load(sys.stdin) if a["tool"]["name"].lower()=="zizmor"))')
+zan=$(echo "$an" | "$PY" -c 'import sys,json; print(sum(1 for a in json.load(sys.stdin) if a["tool"]["name"].lower()=="zizmor"))')
 zhigh=$(gh api "repos/$repo/code-scanning/alerts?ref=$scanref&tool_name=zizmor&state=open&per_page=100" 2>/dev/null \
-        | python3 -c 'import sys,json; print(sum(1 for a in json.load(sys.stdin) if (a["rule"].get("security_severity_level") or a["rule"].get("severity"))in("high","critical","error")))' 2>/dev/null || echo "?")
+        | "$PY" -c 'import sys,json; print(sum(1 for a in json.load(sys.stdin) if (a["rule"].get("security_severity_level") or a["rule"].get("severity"))in("high","critical","error")))' 2>/dev/null || echo "?")
 ok S8 "$([ "$zan" -gt 0 ] && [ "$zhigh" = 0 ] && echo 1)" "zizmor analyses on $scanref: $zan, open high alerts: $zhigh"
+
+zall=$(gh api "repos/$repo/code-scanning/alerts?ref=$scanref&tool_name=zizmor&state=open&per_page=100" 2>/dev/null \
+        | "$PY" -c 'import sys,json; a=json.load(sys.stdin); print(len(a)); [print("     ", x["rule"]["id"], x["most_recent_instance"]["location"]["path"]) for x in a]' 2>/dev/null || echo "?")
+ok S9 "$([ "$(echo "$zall" | head -1)" = 0 ] && echo 1)" "open zizmor alerts (any severity) on $scanref: $zall"
 
 echo "$( [ $failed -eq 0 ] && echo PASS || echo FAIL ): $failed failed check(s)"
 exit $failed

@@ -5,6 +5,8 @@
 # ansible/group_vars/all/images.yml are NOT read by Dependabot (Renovate,
 # #68); Dockerfile.postgres takes its base from there as a build arg.
 # Labels exist in the repo label set (type:* / area:*).
+# cooldown: a new release waits 7 days before Dependabot proposes it, so a
+# hijacked or yanked release is usually caught upstream first (zizmor).
 # ============================================================
 version: 2
 updates:
@@ -16,6 +18,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       python-minor-patch:
@@ -36,6 +40,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels: ["type:chore", "area:ci"]
     commit-message:
@@ -47,6 +53,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
