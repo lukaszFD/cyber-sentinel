@@ -26,6 +26,7 @@ Pick the version (semver): breaking upgrade or data migration → major; new fea
 - Row at the top of the table: version link, type (Stable / Release / Release candidate), date (`23 November 2026` style), one-line focus.
 - `## vX.Y.Z` section above the previous one: one intro sentence (does it upgrade in place? is data lost?), then `###` per area with short bullets naming the real setting keys, tables and workflows.
 - **`### Upgrading from vA.B.C` is mandatory:** exact playbook commands with `--limit rpi5-prod` in the order that works (04.3 before 04.2 when a container needs new DB objects; 04.5 always after 04.3), new keys for `ansible/host_vars/<host>/vault.yml` (every host), host steps (reboot → Vault comes back sealed: unseal before the playbooks), manual steps in n8n (04.6 imports workflows **inactive**: list what to publish) and the AI Config UI.
+- **⚠️ A CHANGE IS RELEASED ONLY WHEN ITS TESTS PASSED ON DEV AND ON UAT — ALWAYS.** No dev + UAT PASS → not in the release (move its issue to the next milestone).
 - `### Tested`: one line each for dev, UAT and prod — what was actually checked, taken from the PRs' `## Tested` sections (baseline → after, CLAUDE.md → *Testing*). A change without a dev and UAT result is not released. Never leave a placeholder in a published release; say what is still open instead.
 
 ## 3. Version everywhere

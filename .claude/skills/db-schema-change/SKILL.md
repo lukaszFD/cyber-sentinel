@@ -34,7 +34,12 @@ Put the change in the file that owns the object. In `db_ai_pipeline.sql` add a n
 - **Performance at prod volume.** `dns_queries` holds ~750k rows a week on prod, dev only a few thousand — a view that is instant on dev can take a minute on prod. When a view groups raw rows and then filters with a function (`is_allowlisted()`, `blocklist_is_protected()`, `NOT EXISTS`), write the grouping CTE `AS MATERIALIZED`: otherwise the planner pushes the filter below `GROUP BY` and runs it per raw row (v2.5.0: 51 s → 4 s). The UI role has `statement_timeout = 15s`; the n8n queue runs every minute.
 - Functions with side effects (`claim_*`, `record_*`, `*_sync_*`) are tested inside `BEGIN … ROLLBACK`, never called bare on a shared database.
 
-## Test on dev
+## Test on dev and UAT
+
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+
+- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+
 
 Database access (or `ssh hunter@<host> 'docker exec -i postgres_db sh -c "psql -U \$POSTGRES_USER -d cyber_intelligence -X"' < file.sql`):
 - **Dev:** full. Tunnel with `.db/mac/pg_tunnel.sh dev` (on Linux `.db/linux/pg_tunnel.sh dev`) (run in background; dev uses the Mac key — if `ssh-add -l` lacks `cs-dev-mac`, ask the user to run `csk`) and use `psql -h localhost -p 5432 -d cyber_intelligence`. Or deploy with `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev`.

@@ -54,6 +54,11 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 ## 6. Test on dev and UAT
 
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+
+- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+
+
 - Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. Typical test: a known-bad and a known-clean indicator through the workflow — the provider's `evidence.<provider>` row/status before (absent) and after (present, `no_data` handled), with e-mail alerts and auto-block off on dev for the run.
 - Claude may run on dev and UAT: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed; `--limit vm-prox-uat` for UAT once dev passes). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch.
 - Run the SQL twice to prove idempotency (see `db-schema-change`), and time any new view over `dns_queries` on prod data (read-only).

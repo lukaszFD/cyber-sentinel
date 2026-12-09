@@ -44,6 +44,11 @@ Config files copied in `04_1_prepare_stack.yml`, own builds/DB init in a dedicat
 
 ## 6. Test on dev and UAT
 
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+
+- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+
+
 Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. For a service: container `healthy`, the UI's HTTP code through Nginx and its certificate issuer (`ansible/tools/test_tls_pki.sh` covers every `nginx_services` entry) — baseline before (no server block), after on dev and UAT.
 
 Claude may deploy to dev and UAT (UAT after dev passes):
