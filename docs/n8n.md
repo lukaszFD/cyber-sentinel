@@ -11,6 +11,9 @@ Seven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
 
+
+> **AI inventory:** which models and prompts are used, what the AI may do, what is sent to Gemini and when the AI is switched off are in [AI Inventory](ai-inventory.md).
+
 ## Flow
 
 ```mermaid
