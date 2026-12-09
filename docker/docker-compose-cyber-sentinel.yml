@@ -49,6 +49,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.log_processor
+      # No provenance/SBOM attestations: they carry the build time, so every
+      # build gave a new image ID and `up` recreated the container (#106).
+      provenance: false
+      sbom: false
     container_name: dns_log_processor
     depends_on:
       - postgres_db
@@ -94,6 +98,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.postgres
+      # No provenance/SBOM attestations: they carry the build time, so every
+      # build gave a new image ID and `up` recreated the container (#106).
+      provenance: false
+      sbom: false
     container_name: postgres_db
     restart: unless-stopped
     environment:
@@ -123,6 +131,10 @@ services:
     build:
       context: ./ai_config_ui
       dockerfile: Dockerfile
+      # No provenance/SBOM attestations: they carry the build time, so every
+      # build gave a new image ID and `up` recreated the container (#106).
+      provenance: false
+      sbom: false
     image: cyber-sentinel/ai-config-ui:local
     container_name: ai-config-ui
     depends_on:
@@ -337,6 +349,10 @@ services:
   sandbox_log_processor:
     build:
       context: ./sandbox_log_processor
+      # No provenance/SBOM attestations: they carry the build time, so every
+      # build gave a new image ID and `up` recreated the container (#106).
+      provenance: false
+      sbom: false
     container_name: sandbox_log_processor
     depends_on:
       - postgres_db

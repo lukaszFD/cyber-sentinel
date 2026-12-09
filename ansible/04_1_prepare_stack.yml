@@ -68,7 +68,6 @@
         - "config/unbound"                             # Recursive DNS resolver config
         - "portainer_data"                             # Portainer state volume
         - "n8n_data"                                   # n8n workflows + credentials volume
-        - "config/vault/data"                          # Vault file-backend storage (UID 100)
         - "config/vault/config"                        # Vault HCL config files
         - "ai_config_ui"                               # AI config editor build context
         - "config/sandbox/addons"                      # Browser sandbox: mitmproxy addon
@@ -81,7 +80,7 @@
     # SECTION 2 — Stack manifests (docker-compose + build inputs)
     # ------------------------------------------------------------
     # Copies the orchestration manifest and everything that
-    # `docker compose up --build` in playbook 04.2 needs to build
+    # `docker compose build` in playbook 04.2 needs to build
     # the custom images. A missing build context here makes 04.2
     # fail for the WHOLE stack, not only for that one service.
     # ============================================================
@@ -236,9 +235,13 @@
         state: directory
       loop: [etc, log]
 
-    - name: "[04.1.4.2] Set ownership for Vault data directory (UID 100)"
+    # Created only here, not in [04.1.1.1]: that loop sets deployment_user
+    # 0755, this task 100:1000 0700 — both reported `changed` on every run
+    # and the Vault data dir briefly had the wrong owner and mode (#106).
+    - name: "[04.1.4.2] Create Vault data directory owned by the vault UID (100)"
       ansible.builtin.file:
         path: "{{ remote_deploy_base }}/config/vault/data"
+        state: directory
         owner: "100"
         group: "1000"
         mode: '0700'
