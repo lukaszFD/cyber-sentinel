@@ -84,6 +84,10 @@ services:
       - NODE_ENV=production
       - N8N_SECURE_COOKIE=false
       - WEBHOOK_URL=https://n8n.{{ domain_suffix }}/
+      # Behind exactly one proxy (Nginx, which sets X-Forwarded-For/-Proto):
+      # Express trusts that hop, so the login rate limiter keys real client
+      # IPs instead of Nginx's, and no ERR_ERL_UNEXPECTED_X_FORWARDED_FOR (#93)
+      - N8N_PROXY_HOPS=1
       - GENERIC_TIMEZONE=Europe/Warsaw
       - N8N_RUNNERS_ENABLED=true
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true

@@ -48,6 +48,7 @@ All other services have no published ports.
 ## Hardening
 
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.
+- `n8n` — `N8N_PROXY_HOPS=1`: n8n trusts exactly one proxy hop (Nginx, which sends `X-Forwarded-For` and `X-Forwarded-Proto`), so client IPs come from `X-Forwarded-For` and the login rate limiter counts each client separately, not all of them as the Nginx container. Without it every request through Nginx logged `ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`. Do not raise it unless another proxy sits in front of Nginx: trusting more hops lets clients spoof their IP.
 - `vault` — `IPC_LOCK` so secrets are not swapped to disk; TLS terminated by Nginx.
 - `sandbox-browser` — stateless (profile in tmpfs), only on the internal sandbox network, forced through mitmproxy; recreated nightly by `sandbox-reset`.
 - `sandbox-mitmproxy` — refuses private/loopback/link-local destinations, so the sandbox cannot reach the LAN or the stack.
