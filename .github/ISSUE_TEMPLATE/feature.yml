@@ -1,0 +1,46 @@
+name: Feature / task
+description: New capability or a task under an epic
+title: "feat(<area>): "
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue = one PR. Add the `area:*` and `prio:*` labels, a milestone (or none for the backlog) and the parent epic after creating it.
+        **No secrets, household domains or IP addresses** — describe the case, not the data.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be possible afterwards, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files, playbooks, workflows, tables, settings that change.
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: Test (defined before the change)
+      description: A reproducible check with a concrete pass/fail criterion. It must FAIL on today's version (baseline) and PASS after the change on dev AND UAT.
+      placeholder: "e.g. ansible/tools/test_<name>.sh dev|uat — P1 …, P2 …"
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Checklist of what must be true — always including "tests pass on dev and UAT".
+      value: |
+        - [ ] Baseline fails on dev and UAT; after the change the test passes on dev and UAT
+        - [ ] docs/ updated
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope

@@ -1,0 +1,49 @@
+name: Bug
+description: Something does not work as documented
+title: "fix(<area>): "
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Do not file it here — use **Report a security vulnerability (private)**.
+        **No secrets, household domains or IP addresses** in logs — redact them.
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where
+      multiple: true
+      options: [prod, UAT, dev, CI / GitHub]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "v2.6.1 or 532f7df"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens
+      description: What you saw, and since when.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (redacted)
+      description: Log lines, PLAY RECAP, query results, screenshots.
+      render: shell
+  - type: textarea
+    id: test
+    attributes:
+      label: Test that shows the bug
+      description: The check that fails today and must pass after the fix on dev AND UAT.

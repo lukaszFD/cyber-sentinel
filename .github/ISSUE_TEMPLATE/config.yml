@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/lukaszFD/cyber-sentinel/security/advisories/new
+    about: Never in a public issue. Private vulnerability reporting keeps the report confidential.
+  - name: Documentation
+    url: https://lukaszfd.github.io/cyber-sentinel/
+    about: Deployment, architecture, the n8n pipeline, the database and the releases.
