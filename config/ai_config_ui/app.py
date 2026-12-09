@@ -266,6 +266,15 @@ SETTING_HELP = {
         "raise": "Critical needs stronger antivirus confirmation (a named malware family still qualifies).",
         "lower": "An active threat report becomes Critical with weaker antivirus support.",
     },
+    "ai_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 4, "switch": True,
+        "label": "Use the AI for suspicious domains",
+        "what": "Domains that pass the VirusTotal check are sent to the AI (Google Gemini) with their evidence, and "
+                "it may correct the rule score. Off: the score comes from the rules only and nothing is sent to "
+                "Gemini; verdicts, e-mails and Pi-hole blocking keep working. The kill switch of the AI inventory.",
+        "raise": "On — the AI reviews suspicious domains (domain names leave the house, see AI Inventory).",
+        "lower": "Off — rule-based verdicts only; no data goes to Gemini.",
+    },
     "ai_max_deviation": {
         "min": 0, "max": 4, "integer": True, "stage": 4,
         "label": "How far the AI may change the score (points)",

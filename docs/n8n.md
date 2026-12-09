@@ -111,6 +111,7 @@ The agent explains the rule score and may change it only for a reason visible in
 
 - the final score stays within `ai_max_deviation` of the rule score, whatever the model proposes;
 - if the agent fails or returns invalid output, the rule score is stored with `ai_status = failed` — nothing is lost;
+- with `ai_enabled = 0` (AI Config UI, stage 4) the AI is not called at all: observables past the VirusTotal gate get the rule score as their verdict (`ai_status = skipped`, `ai_error` = `AI switched off (ai_enabled = 0)`), nothing is sent to Gemini, and e-mail and Pi-hole blocking work as usual (#117);
 - cited past verdicts are kept only if they exist;
 - evidence from the internet is treated as data; the prompt forbids following instructions found in it.
 
@@ -118,7 +119,7 @@ Every verdict is recorded in `verdict_audit`: rule score, final score, deviation
 
 ## Actions
 
-**Email** — sent when the AI analysed the observable and the final score is ≥ `email_min_score`. Colour follows severity; all values are HTML-escaped. The urlscan.io block shows earlier scans of the page, the TLS certificate issuer and age, and other sites on the same IP; the Shodan block shows open ports, the hostnames on the IP and the software. Known CVEs stay in the data for the AI agent but are not e-mailed — InternetDB derives them from software versions, so they are noisy.
+**Email** — sent for an observable past the VirusTotal gate (AI-analysed, or rule-only with `ai_enabled = 0`) when the final score is ≥ `email_min_score`. Colour follows severity; all values are HTML-escaped. The urlscan.io block shows earlier scans of the page, the TLS certificate issuer and age, and other sites on the same IP; the Shodan block shows open ports, the hostnames on the IP and the software. Known CVEs stay in the data for the AI agent but are not e-mailed — InternetDB derives them from software versions, so they are noisy.
 
 **Pi-hole auto-block** — the domain is added to Pi-hole's exact denylist when all of these hold:
 

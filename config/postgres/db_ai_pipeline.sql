@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 2.7 (ai_enabled: rule-only verdicts without calling Gemini, #117)
 -- Version: 2.6.1 (Section 9: recon_email_on_downgrade — a lowered Deep Recon
 --               score is no longer e-mailed by default, #66)
 -- Version: 2.6 (v_pending_observables: MATERIALIZED candidates, the
@@ -90,8 +91,9 @@ INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VA
                                                                                   ('tf_active_vt_min',        4,  'scoring',  'Step 3: ThreatFox active AND VirusTotal malicious >= N => base score 5'),
                                                                                   -- Pipeline behaviour (used by the n8n workflow)
                                                                                   ('vt_gate_min_malicious',   10, 'pipeline', 'VirusTotal malicious >= N => enrich with ThreatFox + URLhaus and run the AI Agent'),
+                                                                                  ('ai_enabled',              1,  'pipeline', 'AI Agent: 1 = observables past the VirusTotal gate are analysed by the AI (sent to Gemini), 0 = rule-based verdict only, nothing sent to Gemini (#117)'),
                                                                                   ('ai_max_deviation',        1,  'pipeline', 'AI Agent may move the rule score by at most N points (0 = never)'),
-                                                                                  ('email_min_score',         3,  'pipeline', 'AI-analysed verdicts with final score >= N are e-mailed'),
+                                                                                  ('email_min_score',         3,  'pipeline', 'Verdicts past the VirusTotal gate (AI-analysed, or rule-only with ai_enabled = 0) with final score >= N are e-mailed'),
                                                                                   ('cache_ttl_days',          7,  'pipeline', 'The same domain + IP pair is not analysed again within N days'),
                                                                                   ('allowlist_enabled',       1,  'pipeline', '1 = domains on domain_allowlist are skipped by v_pending_observables, 0 = allow-list ignored')
     ON CONFLICT (key) DO NOTHING;
