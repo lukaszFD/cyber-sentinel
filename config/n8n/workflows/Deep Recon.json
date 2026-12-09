@@ -801,7 +801,7 @@
           "conditions": [
             {
               "id": "d1c2c5eb-2427-5d9c-969e-296e6d6e5e1c",
-              "leftValue": "={{ $json.score_changed === true && Number($('Load recon configuration').first().json.settings.recon_email_enabled) === 1 }}",
+              "leftValue": "={{ $json.score_changed === true && Number($('Load recon configuration').first().json.settings.recon_email_enabled) === 1 && (Number($('Parse recon analyst output').first().json.recon.proposed_score) > Number($('Parse recon analyst output').first().json.recon.original_score) || Number($('Load recon configuration').first().json.settings.recon_email_on_downgrade) === 1) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",

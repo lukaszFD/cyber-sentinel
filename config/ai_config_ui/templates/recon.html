@@ -15,7 +15,7 @@
       <dt>New page scans today</dt><dd class="mono">{{ today }} / {{ settings.recon_daily_limit|num }}</dd>
       <dt>Waiting in the queue</dt><dd class="mono">{{ pending }}</dd>
       <dt>Scan visibility</dt><dd>{{ 'private' if settings.recon_private_scans == 1 else 'unlisted' }}</dd>
-      <dt>E-mail on score change</dt><dd>{{ 'on' if settings.recon_email_enabled == 1 else 'off' }}</dd>
+      <dt>E-mail on score change</dt><dd>{{ ('raised' ~ (' and lowered' if settings.recon_email_on_downgrade == 1 else ' only')) if settings.recon_email_enabled == 1 else 'off' }}</dd>
       <dt>Active prompt</dt><dd class="mono">{% if prompt %}<a href="{{ url_for('recon_prompt_page') }}">{{ prompt.version }}</a>{% else %}<span class="tag bad">none</span>{% endif %}</dd>
     </dl>
   </section>
