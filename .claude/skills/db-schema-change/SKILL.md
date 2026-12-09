@@ -43,7 +43,7 @@ Database access (or `ssh hunter@<host> 'docker exec -i postgres_db sh -c "psql -
 
 Checks (CLAUDE.md → *Testing*: define them before the change, run them on the old schema as a baseline, then on dev and UAT; results in the PR's `## Tested`):
 0. Baseline: the query/check that shows the gap on the current schema (missing object, wrong result, slow plan) — saved, so the same text is re-run after.
-1. Run the playbook (or the rendered scripts) **twice** on dev; the second run must succeed with no changes or errors.
+1. Run the playbook (or the rendered scripts) **twice** on dev; the second run must succeed with no changes or errors. CI does the same on every PR (`SQL migration test`, `ansible/tools/test_sql_migration.py`: clean DB, then re-run). A new Jinja2 variable in the SQL must be added to its `TEST_VARS`, or the render fails.
 2. Run `.db/db_inventory_check.sql` and compare object counts with before.
 3. Exercise the change: query the new view/function, call `setting('<key>')`, confirm grants by connecting as the app role (and as `ai_config_editor` with its 15 s timeout for anything the UI reads).
 4. Views over `dns_queries` / `url_events`: time the query on prod data (read-only, see above).
