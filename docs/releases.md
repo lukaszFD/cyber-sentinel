@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [v2.6.1](#v261) | Stable | 9 December 2026 | Idempotent deploy (Postgres no longer restarts on every run), pinned Postgres base image with a collation check, one e-mail per verdict from Deep Recon, Deep Recon domain age, `N8N_PROXY_HOPS`, animated architecture diagram |
 | [v2.6.0](#v260) | Stable | 8 December 2026 | Nginx TLS from each environment's HashiCorp Vault PKI with daily renewal, UAT environment, Blocklists review buttons fixed |
 | [v2.5.1](#v251) | Stable | 26 November 2026 | Healthcheck for `sandbox_log_processor`, malicious list header names the sandbox, Grafana removed, prod housekeeping after v2.5.0 |
 | [v2.5.0](#v250) | Stable | 20 November 2026 | Browser sandbox: isolated ungoogled-chromium behind mitmproxy and its own Pi-hole, data in `cyber_sentinel_sandbox`, abuse.ch / urlscan.io checks, Sandbox page; Firefox removed |
@@ -16,6 +17,97 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 | [v1.0.2-rc1](#v102-rc1) | Release candidate | 5 May 2026 | 1–5 threat scale, partitioning, unified Vault playbook |
 | [v1.0.1](#v101) | Release | — | Ansible deployment |
 | [v1.0.0](#v100) | Release | — | First version |
+
+---
+
+## v2.6.1
+
+Fixes only. Upgrades v2.6.0 in place and no data is lost. The first deploy recreates `ai-config-ui` (new switch) and `n8n-server` (`N8N_PROXY_HOPS`). It also recreates any self-built container whose image was built with a provenance attestation, up to `postgres_db`, `dns_log_processor` and `sandbox_log_processor`. That happened on dev and UAT (containerd image store); prod's images had none, so Postgres kept running there. After that, a deploy that changes nothing restarts nothing. Do not deploy 04.2 from an older checkout: it builds Postgres on the unpinned base that moved to Debian trixie (see *Postgres base image*).
+
+### Deploy (Ansible)
+
+- **Idempotent 04.1 / 04.2** ([#106](https://github.com/lukaszFD/cyber-sentinel/issues/106)): BuildKit's default provenance attestation carries the build time, so every build produced a new image ID, and `up` recreated the four self-built containers on every run, Postgres included. 04.2 now builds with `BUILDX_NO_DEFAULT_ATTESTATIONS=1` (04.5 as well, for `ai-config-ui`). Build `[04.2.1.0d]` and start `[04.2.1.1]` are separate tasks, and `changed` is reported only when an image ID or a container really changed. `config/vault/data` is created only by `[04.1.4.2]` (100:1000, 0700); before, two tasks fought over its owner and mode on every run. A deploy with no changes now reports `changed=0` for 04.1 and 04.2.
+- **Postgres base image pinned** ([#107](https://github.com/lukaszFD/cyber-sentinel/issues/107)): `Dockerfile.postgres` was built `FROM pgvector/pgvector:pg16`, a floating tag that BuildKit resolves on every build. In December 2026 that tag moved to Debian 13 trixie (glibc 2.41) and pgvector 1.0.0, while the databases were created on bookworm (glibc 2.36) with the `vector` extension 0.8.7. The result was `collation version mismatch` warnings, text indexes possibly out of order, and a library ahead of the installed extension. The base is now `cs_base_images.postgres_db` in `images.yml`: `pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e8380…` (amd64 and arm64), passed as the build arg `PGVECTOR_IMAGE`.
+- **Collation check in 04.3** (`[04.3.0.1]`): when Postgres reports a collation version mismatch, 04.3 runs `REINDEX DATABASE CONCURRENTLY` on that database and then, only if that succeeded, `ALTER DATABASE … REFRESH COLLATION VERSION`. Tables stay writable during the reindex. When the versions match, the step does nothing.
+- **`N8N_PROXY_HOPS=1`** for `n8n-server` ([#93](https://github.com/lukaszFD/cyber-sentinel/issues/93)): n8n now trusts the one Nginx hop. express-rate-limit no longer logs `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` on every request and no longer keys all clients on the Nginx IP.
+
+### n8n — Deep Recon
+
+- **One e-mail per verdict** ([#66](https://github.com/lukaszFD/cyber-sentinel/issues/66)): recon almost always lowered a 3/5 by one point, so most verdicts produced a second e-mail. A **lower** proposed score is now e-mailed only with the new setting `recon_email_on_downgrade = 1` (default `0`). A **higher** score is e-mailed as before (`recon_email_enabled`). Every result stays on the Deep recon page. The root cause, VirusTotal looked up by IP only, is planned for v2.7.0 ([#88](https://github.com/lukaszFD/cyber-sentinel/issues/88), [#89](https://github.com/lukaszFD/cyber-sentinel/issues/89), [#90](https://github.com/lukaszFD/cyber-sentinel/issues/90)).
+- **Domain age** ([#91](https://github.com/lukaszFD/cyber-sentinel/issues/91)): the RDAP lookup sends a `User-Agent` (rdap.org answered 403 without one) and reads the `application/rdap+json` body that n8n delivers as text. `deep_recon.message` says why when there is no domain age (`RDAP no_data: …`, `RDAP error: …`).
+
+### AI Config UI
+
+- Stage 7 has a new switch, *Also e-mail when the second look lowers the score* (`recon_email_on_downgrade`). The Deep recon page shows `raised only` or `raised and lowered`.
+
+### Docs
+
+- The Architecture page has an animated, interactive data-flow diagram ([#101](https://github.com/lukaszFD/cyber-sentinel/issues/101)). It fetches the SVG with `cache: "no-cache"`, so a browser with an old cached copy no longer falls back to the static image ([#103](https://github.com/lukaszFD/cyber-sentinel/issues/103)).
+
+### SQL
+
+- `db_ai_pipeline.sql` 2.6.1: an `ai_settings` row `recon_email_on_downgrade` (`ON CONFLICT DO NOTHING`).
+
+### Security
+
+Open code scanning alerts at release time: 31 (4 high, 25 medium, 2 low), the same as in v2.6.0. They are OpenSSF Scorecard posture checks, plus Trivy DS-0026 on the disabled unsealer and CodeQL `py/url-redirection` in the AI Config UI (#53, open since v2.0). The four `high` ones are still deferred to v2.7.0 ([#61](https://github.com/lukaszFD/cyber-sentinel/issues/61)). There are no Dependabot or secret scanning alerts. Pinning the Postgres base closes a supply-chain gap: until now, a rebuild could silently pull a new upstream image.
+
+### Upgrading from v2.6.0
+
+Vault must be unsealed.
+
+**1. Read-only check before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`). Note the output:
+
+```bash
+docker exec postgres_db sh -c '. /etc/os-release; echo "$VERSION_CODENAME"; ldd --version | head -1'
+docker exec postgres_db psql -U postgres -d cyber_intelligence -XAt \
+  -c "SELECT datname, datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datcollversion IS NOT NULL" \
+  -c "SELECT 'vector ' || extversion FROM pg_extension WHERE extname = 'vector'"
+docker exec n8n-server n8n list:workflow --active=true   # workflows to publish again after 04.6
+```
+
+- If it shows `bookworm`, glibc 2.36 and `vector 0.8.7`, prod is in the expected state.
+- If it shows `trixie` / glibc 2.41, an earlier deploy already rebuilt Postgres on the moved base. Do the optional REINDEX in step 3.
+- If `vector` is anything other than 0.8.x, stop and check before the upgrade.
+
+**2. Deploy** (from `ansible/` on the Mac, YubiKey):
+
+```bash
+ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod      # compose: N8N_PROXY_HOPS, PGVECTOR_IMAGE; build contexts
+ansible-playbook -i hosts.ini 04_2_deploy_containers.yml --limit rpi5-prod  # Postgres on the pinned base; 5 containers recreated once
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod        # recon_email_on_downgrade; [04.3.0.1] collation check
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod   # UI role and grants after 04.3, ai-config-ui with the new switch
+ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod        # imports Deep Recon (and all workflows) INACTIVE
+ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod        # re-activates Failure Guard
+```
+
+**3. After the deploy**
+
+1. Publish again every workflow from step 1's `list:workflow --active=true` except Failure Guard (06.3 activates it). Workflows that are not in the repo are not touched by 04.6. On the RPi:
+
+    ```bash
+    for id in ILhKRbyvF5NaIRYL DpRecon2SentnlX1 BlkCandidates01X BlkPublish0001XY ApiUsageMonitor1 SandboxScan0001X; do
+      docker exec n8n-server n8n publish:workflow --id=$id     # only the ones that were active in step 1
+    done
+    docker restart n8n-server
+    ```
+
+2. Only if step 1 showed trixie: `docker exec postgres_db psql -U postgres -d cyber_intelligence -c "REINDEX DATABASE CONCURRENTLY cyber_intelligence"`. It takes a few minutes and the tables stay writable. Postgres no longer reports a mismatch after going back to bookworm, but index entries written while it ran on glibc 2.41 should be rebuilt.
+3. Check: run the step 1 commands again. They should show `bookworm`, glibc 2.36, `datcollversion` = actual for every database, and `vector 0.8.7`. Also check `docker exec n8n-server printenv N8N_PROXY_HOPS` → `1`.
+4. Check idempotence: run 04.1 and 04.2 again. Both should report `changed=0`, and the `StartedAt` of `postgres_db` should not change: `docker inspect -f '{{.State.StartedAt}}' postgres_db` before and after.
+
+### Tested
+
+Each change has an acceptance test in `ansible/tools/`. Each test was run on `main` before the change (baseline) and on the change, on dev and UAT (details in PRs #105, #108–#112):
+
+- **#106** (`test_deploy_idempotency.sh`). Baseline on dev and UAT: 04.1 run 2 `changed=2`, 04.2 run 2 `changed=2`, 4 containers recreated. After: `changed=0` / `changed=0`, 0 of 7 watched containers recreated, `config/vault/data` 100:1000 700, Vault unsealed. An intermediate attempt with `provenance: false` in compose still failed (Compose v2.40 ignores it).
+- **#107** (`test_postgres_base_pin.sh`). Baseline on dev and UAT: unpinned `FROM`, trixie with glibc 2.41, collation 2.36→2.41 on all three databases, `vector` 0.8.7 vs library 1.0.0. After: pinned base, bookworm with glibc 2.36, no mismatch, 0.8.7 = 0.8.7, amcheck `bt_index_check` 239 btree indexes and 0 failed, healthy. `[04.3.0.1]` was exercised on dev with a forced mismatch: reindex (`changed`), then `ok` on the re-run. On UAT, along the prod path, it reported `ok` twice.
+- **#93** (`test_n8n_proxy_hops.sh`). Baseline on dev and UAT: variable not set, 3 `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` lines after a login attempt. After: `N8N_PROXY_HOPS=1`, 0 lines.
+- **#66** (`test_recon_email_downgrade.sh`, which evaluates the deployed `Score changed?` node against the host's settings, with no e-mail sent). Baseline on dev and UAT: setting missing, 3→2 sends an e-mail. After: setting = 0, 3→2 no e-mail, 3→4 e-mail, the switch and the master switch work (7/7).
+- **#91** (`test_deep_recon_rdap.sh`). Baseline on dev and UAT: 1 of 3 checks passed. After: 3 of 3 (wp.pl `domain_age_days = 10451`, google.de with the RDAP reason).
+- **#103** (`test_architecture_svg_cache.py`, local headless Chromium): baseline: static image after a normal reload. After: scenario bar with 10/10 buttons.
+- **Combined v2.6.1** (all five branches on one local branch). Deployed on dev and UAT with 04.1, 04.2, 04.3, 04.5, 04.6, 06.3, all `failed=0`, and all four host tests passed on both. Published workflows before and after: only Failure Guard.
+- **Prod** (RPi 5, 2026-12-09, upgraded by the user along *Upgrading from v2.6.0*). The read-only check before the upgrade showed `bookworm`, glibc 2.36, `datcollversion` = actual (2.36) on all four databases, `vector 0.8.7`, Vault unsealed and 8 published workflows. Deploy: 04.1 `ok=17 changed=3`, 04.2 `ok=7 changed=2`, 04.3 `ok=10 changed=7` (`[04.3.0.1]` `ok`, no reindex needed), 04.5 `ok=12 changed=3`, 04.6 `ok=19 changed=8`, 06.3 `ok=14 changed=3`, all `failed=0`. The `postgres_db` image was unchanged: it had been built on 2026-11-18, when `pg16` still pointed to this exact base, so the pinned build hit the cache. Postgres kept running (StartedAt 2026-11-23), and only `ai-config-ui` and `n8n-server` were recreated. After: `bookworm`, glibc 2.36, no collation mismatch, `vector 0.8.7` / library 0.8.7, `recon_email_on_downgrade = 0`, `N8N_PROXY_HOPS=1`, all containers running (Postgres, AI Config UI and sandbox processor healthy). All 8 workflows were published again. A `REINDEX DATABASE CONCURRENTLY cyber_intelligence` was run by mistake (not needed on bookworm) and finished OK. Idempotence: a second 04.1 + 04.2 gave `changed=0` / `changed=0`, and the StartedAt of `postgres_db`, `ai-config-ui` and `n8n-server` did not change.
 
 ---
 
