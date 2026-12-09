@@ -98,6 +98,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.postgres
+      args:
+        # Pinned base (images.yml); a floating tag moved glibc (#107).
+        PGVECTOR_IMAGE: "{{ cs_base_images.postgres_db }}"
     container_name: postgres_db
     restart: unless-stopped
     environment:

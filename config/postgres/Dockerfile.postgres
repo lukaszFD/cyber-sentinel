@@ -9,9 +9,15 @@
 # postmaster startup — set by the `command:` override of the postgres_db
 # service in docker-compose-cyber-sentinel.yml, since it's a runtime flag
 # rather than an image-build concern.
+#
+# Base image: pinned by digest in ansible/group_vars/all/images.yml
+# (cs_base_images.postgres_db), passed as a build arg by the compose file.
+# Never a floating tag: BuildKit resolves it on every build, and a new
+# Debian release under it changes glibc collations (#107).
 # ============================================================
 
-FROM pgvector/pgvector:pg16
+ARG PGVECTOR_IMAGE
+FROM ${PGVECTOR_IMAGE}
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-16-cron \
