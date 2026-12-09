@@ -26,7 +26,8 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
   - `pihole/`, `unbound/`, `prometheus/`.
 - `.db/` — SSH tunnel to Postgres, split by OS: `.db/mac/` and `.db/linux/` (`pg_tunnel.sh dev|prod`, `db_dev.sh`, `db_prod.sh`; Mac also has `pgadmin-servers.json`), plus shared ad-hoc SQL. See `.db/README.md`.
 - `docs/` + `mkdocs.yml` — MkDocs Material site published to https://lukaszfd.github.io/cyber-sentinel/.
-- `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
+- `tests/` — pytest for `dns_log_processor` and `sandbox_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
+- `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, and Python unit tests, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
 
 ## Deploying
 
