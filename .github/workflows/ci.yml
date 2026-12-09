@@ -1,6 +1,9 @@
 # ============================================================
 # Cyber Sentinel — CI (#57)
 # ============================================================
+# Python unit tests (#58, #59): tests/ — dns_log_processor and
+# sandbox_log_processor (parser, rotation, resume, is_navigation).
+#
 # SQL migration test: the schema scripts must run on a clean database AND
 # re-run on an existing one (idempotency), in the order of playbooks 04.3
 # and 04.5, on the real postgres_db image (Dockerfile.postgres with the
@@ -77,3 +80,44 @@ jobs:
       - name: Run SQL migration test (clean DB, then re-run)
         if: steps.changes.outputs.run == 'true'
         run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci
+
+  unit-tests:
+    name: Python unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Changed paths that the unit tests cover
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "push to main: full test"; exit 0
+          fi
+          pattern='^(config/dns/|config/sandbox/processor/|tests/|pytest\.ini|\.github/workflows/ci\.yml)'
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "covered files changed:"; echo "$changed" | grep -E "$pattern"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no file covered by the unit tests changed — passing"
+          fi
+
+      - name: Install pytest (hash-pinned)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          python3 -m venv /tmp/unit
+          /tmp/unit/bin/pip install --quiet --no-deps --require-hashes -r tests/requirements.txt
+
+      - name: Run pytest (dns_log_processor, sandbox_log_processor)
+        if: steps.changes.outputs.run == 'true'
+        run: /tmp/unit/bin/python -m pytest
