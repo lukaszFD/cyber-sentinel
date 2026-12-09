@@ -22,7 +22,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 ## v2.6.1
 
-Fixes only. Upgrades v2.6.0 in place and no data is lost. **On the first deploy, `postgres_db`, `ai-config-ui`, `dns_log_processor`, `sandbox_log_processor` and `n8n-server` are recreated once.** Postgres restarts a single time and the DNS log pauses for a few seconds. After that, a deploy that changes nothing restarts nothing. Do not deploy 04.2 from an older checkout: it builds Postgres on the unpinned base that moved to Debian trixie (see *Postgres base image*).
+Fixes only. Upgrades v2.6.0 in place and no data is lost. The first deploy recreates `ai-config-ui` (new switch) and `n8n-server` (`N8N_PROXY_HOPS`). It also recreates any self-built container whose image was built with a provenance attestation, up to `postgres_db`, `dns_log_processor` and `sandbox_log_processor`. That happened on dev and UAT (containerd image store); prod's images had none, so Postgres kept running there. After that, a deploy that changes nothing restarts nothing. Do not deploy 04.2 from an older checkout: it builds Postgres on the unpinned base that moved to Debian trixie (see *Postgres base image*).
 
 ### Deploy (Ansible)
 
@@ -83,7 +83,15 @@ ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod        # re
 
 **3. After the deploy**
 
-1. Publish again every workflow from step 1's `list:workflow --active=true` except Failure Guard: in the n8n UI, or `docker exec n8n-server n8n publish:workflow --id=<id>` and then `docker restart n8n-server`.
+1. Publish again every workflow from step 1's `list:workflow --active=true` except Failure Guard (06.3 activates it). Workflows that are not in the repo are not touched by 04.6. On the RPi:
+
+    ```bash
+    for id in ILhKRbyvF5NaIRYL DpRecon2SentnlX1 BlkCandidates01X BlkPublish0001XY ApiUsageMonitor1 SandboxScan0001X; do
+      docker exec n8n-server n8n publish:workflow --id=$id     # only the ones that were active in step 1
+    done
+    docker restart n8n-server
+    ```
+
 2. Only if step 1 showed trixie: `docker exec postgres_db psql -U postgres -d cyber_intelligence -c "REINDEX DATABASE CONCURRENTLY cyber_intelligence"`. It takes a few minutes and the tables stay writable. Postgres no longer reports a mismatch after going back to bookworm, but index entries written while it ran on glibc 2.41 should be rebuilt.
 3. Check: run the step 1 commands again. They should show `bookworm`, glibc 2.36, `datcollversion` = actual for every database, and `vector 0.8.7`. Also check `docker exec n8n-server printenv N8N_PROXY_HOPS` → `1`.
 4. Check idempotence: run 04.1 and 04.2 again. Both should report `changed=0`, and the `StartedAt` of `postgres_db` should not change: `docker inspect -f '{{.State.StartedAt}}' postgres_db` before and after.
@@ -99,7 +107,7 @@ Each change has an acceptance test in `ansible/tools/`. Each test was run on `ma
 - **#91** (`test_deep_recon_rdap.sh`). Baseline on dev and UAT: 1 of 3 checks passed. After: 3 of 3 (wp.pl `domain_age_days = 10451`, google.de with the RDAP reason).
 - **#103** (`test_architecture_svg_cache.py`, local headless Chromium): baseline: static image after a normal reload. After: scenario bar with 10/10 buttons.
 - **Combined v2.6.1** (all five branches on one local branch). Deployed on dev and UAT with 04.1, 04.2, 04.3, 04.5, 04.6, 06.3, all `failed=0`, and all four host tests passed on both. Published workflows before and after: only Failure Guard.
-- **Prod**: not deployed at release time. Run *Upgrading from v2.6.0* above.
+- **Prod** (RPi 5, 2026-12-09, upgraded by the user along *Upgrading from v2.6.0*). The read-only check before the upgrade showed `bookworm`, glibc 2.36, `datcollversion` = actual (2.36) on all four databases, `vector 0.8.7`, Vault unsealed and 8 published workflows. Deploy: 04.1 `ok=17 changed=3`, 04.2 `ok=7 changed=2`, 04.3 `ok=10 changed=7` (`[04.3.0.1]` `ok`, no reindex needed), 04.5 `ok=12 changed=3`, 04.6 `ok=19 changed=8`, 06.3 `ok=14 changed=3`, all `failed=0`. The `postgres_db` image was unchanged: it had been built on 2026-11-18, when `pg16` still pointed to this exact base, so the pinned build hit the cache. Postgres kept running (StartedAt 2026-11-23), and only `ai-config-ui` and `n8n-server` were recreated. After: `bookworm`, glibc 2.36, no collation mismatch, `vector 0.8.7` / library 0.8.7, `recon_email_on_downgrade = 0`, `N8N_PROXY_HOPS=1`, all containers running (Postgres, AI Config UI and sandbox processor healthy). All 8 workflows were published again. A `REINDEX DATABASE CONCURRENTLY cyber_intelligence` was run by mistake (not needed on bookworm) and finished OK. Idempotence: a second 04.1 + 04.2 gave `changed=0` / `changed=0`, and the StartedAt of `postgres_db`, `ai-config-ui` and `n8n-server` did not change.
 
 ---
 
