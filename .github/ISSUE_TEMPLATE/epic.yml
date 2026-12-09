@@ -1,0 +1,27 @@
+name: Epic (roadmap section)
+description: A roadmap section — its tasks are sub-issues
+title: "Epic: "
+labels: ["type:epic"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The **first paragraph** of the description is the epic's summary on the [Roadmap page](https://lukaszfd.github.io/cyber-sentinel/future-roadmap/).
+        `- [ ]` lines are ideas without an issue yet — remove a line once its issue exists as a sub-issue. Long designs go after the checklist or in `<details>`.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary (first paragraph, shown on the roadmap)
+    validations:
+      required: true
+  - type: textarea
+    id: ideas
+    attributes:
+      label: Ideas without an issue yet
+      value: |
+        - [ ] 
+  - type: textarea
+    id: design
+    attributes:
+      label: Design notes
+      description: Optional; long text goes into <details>.
