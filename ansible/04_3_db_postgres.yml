@@ -72,6 +72,30 @@
     # The always: block removes the rendered files even on failure.
     # ============================================================
 
+    # A new glibc under the Postgres image (a Debian release change of the
+    # base, #107) changes how text sorts: btree indexes on text may be out of
+    # order, and Postgres warns "collation version mismatch". Only then:
+    # rebuild the indexes of every affected database and record the new
+    # collation version. CONCURRENTLY keeps the tables writable (the DNS log
+    # keeps flowing); a no-op when the versions match.
+    - name: "[04.3.0.1] Reindex databases after a collation (glibc) version change"
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          dbs=$(docker exec postgres_db psql -U postgres -d postgres -XAtq -c "SELECT datname FROM pg_database WHERE datallowconn AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) AND datcollversion IS NOT NULL" 2>/dev/null)
+          for db in $dbs; do
+            echo "--- Reindex $db after collation change: $(date) ---" >> {{ postgres_init_log }}
+            docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "REINDEX DATABASE CONCURRENTLY \"$db\"" >> {{ postgres_init_log }} 2>&1
+            docker exec postgres_db psql -U postgres -d "$db" -X -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION" >> {{ postgres_init_log }} 2>&1
+            echo "REINDEXED $db"
+          done
+        executable: /bin/bash
+      register: pg_collation_fix
+      changed_when: "'REINDEXED' in pg_collation_fix.stdout"
+      retries: 10
+      delay: 10
+      until: pg_collation_fix.rc == 0
+
     - name: "[04.3.1.X] Render and execute Postgres scripts"
       block:
         - name: "[04.3.1.1] Render SQL scripts with credentials"

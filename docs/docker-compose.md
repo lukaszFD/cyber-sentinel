@@ -1,6 +1,6 @@
 # Docker Compose
 
-The whole stack is defined in [`docker/docker-compose-cyber-sentinel.yml`](https://github.com/lukaszFD/cyber-sentinel/blob/main/docker/docker-compose-cyber-sentinel.yml). Playbook 04.1 renders it as a Jinja2 template, 04.2 starts it. Secrets come from `.env` (playbook 01); image versions from `ansible/group_vars/all/images.yml`, pinned by digest.
+The whole stack is defined in [`docker/docker-compose-cyber-sentinel.yml`](https://github.com/lukaszFD/cyber-sentinel/blob/main/docker/docker-compose-cyber-sentinel.yml). Playbook 04.1 renders it as a Jinja2 template, 04.2 starts it. Secrets come from `.env` (playbook 01); image versions from `ansible/group_vars/all/images.yml`, pinned by digest. The base of the self-built Postgres image is pinned there too (`cs_base_images.postgres_db`: pgvector version, PostgreSQL 16 and the Debian release in the tag, plus the digest) and passed to `Dockerfile.postgres` as a build arg. A floating base tag is not safe: BuildKit resolves it on every build, and a new Debian release under it changes glibc, which changes how text sorts in indexes. When Postgres reports a collation version mismatch, playbook 04.3 rebuilds the indexes (`REINDEX DATABASE CONCURRENTLY`) and records the new version.
 
 ## Services
 
