@@ -1,39 +1,55 @@
+# ============================================================
+# Cyber Sentinel — Dependabot (#61)
+# ============================================================
+# Every manifest the stack really builds from. Container images pinned in
+# ansible/group_vars/all/images.yml are NOT read by Dependabot (Renovate,
+# #68); Dockerfile.postgres takes its base from there as a build arg.
+# Labels exist in the repo label set (type:* / area:*).
+# ============================================================
 version: 2
 updates:
-  # Python dependencies
+  # Python: AI Config UI and the hash-pinned CI test requirements
   - package-ecosystem: "pip"
-    directory: "/"
+    directories:
+      - "/config/ai_config_ui"
+      - "/ansible/tools"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "python"
+    groups:
+      python-minor-patch:
+        update-types: ["minor", "patch"]
+    labels: ["type:chore", "area:ci"]
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
 
-  # GitHub Actions
+  # Base images of the self-built services
+  - package-ecosystem: "docker"
+    directories:
+      - "/config/ai_config_ui"
+      - "/config/dns"
+      - "/config/sandbox/processor"
+      - "/config/hcv"
+      - "/config/postgres"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["type:chore", "area:ci"]
+    commit-message:
+      prefix: "chore(docker)"
+
+  # GitHub Actions (pinned by SHA; Dependabot bumps the SHA and the comment)
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-    labels:
-      - "dependencies"
-      - "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: ["type:chore", "area:ci"]
     commit-message:
       prefix: "chore(ci)"
-
-  # Docker base images (dla każdego serwisu z Dockerfile)
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    labels:
-      - "dependencies"
-      - "docker"
-    commit-message:
-      prefix: "chore(docker)"

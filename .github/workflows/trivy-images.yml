@@ -1,0 +1,147 @@
+# ============================================================
+# Cyber Sentinel — Trivy scan of the images that actually run (#61)
+# ============================================================
+# Registry images: every cs_images.* entry of ansible/group_vars/all/images.yml,
+# scanned by digest for linux/arm64 (prod is a Raspberry Pi 5).
+# Built images: the four services compose builds (postgres_db with the pinned
+# base, ai-config-ui, dns_log_processor, sandbox_log_processor), built here
+# from config/* the way playbook 04.1 stages them.
+# Runs on native arm64 runners. Results: code scanning, one category per image
+# (trivy-image/<name>), HIGH/CRITICAL with a fix available. Report only — this
+# job does not block merges; Dependabot / the next pin bump fixes findings.
+# ============================================================
+name: Trivy image scan
+
+on:
+  schedule:
+    - cron: '30 5 * * 1'   # Monday 05:30 UTC
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "ansible/group_vars/all/images.yml"
+      - "config/**/Dockerfile*"
+      - "config/**/requirements*.txt"
+      - ".github/workflows/trivy-images.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "ansible/group_vars/all/images.yml"
+      - "config/**/Dockerfile*"
+      - "config/**/requirements*.txt"
+      - ".github/workflows/trivy-images.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trivy-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: Images from images.yml
+    runs-on: ubuntu-24.04
+    outputs:
+      registry: ${{ steps.list.outputs.registry }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List cs_images
+        id: list
+        shell: python3 {0}
+        run: |
+          import json, os, re
+          text = open("ansible/group_vars/all/images.yml").read()
+          block = re.search(r"^cs_images:\n(.*?)(?=^\S)", text, re.S | re.M).group(1)
+          items = [{"name": n, "ref": r} for n, r in re.findall(r'^\s+([a-z0-9_]+):\s+"([^"]+@sha256:[0-9a-f]{64})"', block, re.M)]
+          assert items, "no cs_images found"
+          print("\n".join(f"{i['name']}: {i['ref']}" for i in items))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("registry=" + json.dumps(items) + "\n")
+
+  registry:
+    name: Scan ${{ matrix.name }}
+    needs: images
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.images.outputs.registry) }}
+    steps:
+      - name: Trivy image scan (linux/arm64)
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.ref }}
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+      - name: Upload to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image/${{ matrix.name }}
+
+  built:
+    name: Scan built ${{ matrix.name }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: postgres_db,           dockerfile: config/postgres/Dockerfile.postgres,      context: config/postgres }
+          - { name: ai-config-ui,          dockerfile: config/ai_config_ui/Dockerfile,           context: config/ai_config_ui }
+          - { name: dns_log_processor,     dockerfile: config/dns/Dockerfile.log_processor,      context: config/dns }
+          - { name: sandbox_log_processor, dockerfile: config/sandbox/processor/Dockerfile,      context: config/sandbox/processor }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        env:
+          NAME: ${{ matrix.name }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          set -euo pipefail
+          ctx=$(mktemp -d); cp -r "$CONTEXT"/. "$ctx"/
+          # 04.1 stages the shared Pi-hole line parser next to sandbox_log_processor
+          [ "$NAME" = sandbox_log_processor ] && cp config/dns/log_processor.py "$ctx"/
+          args=()
+          if [ "$NAME" = postgres_db ]; then
+            base=$(sed -nE 's/^ *postgres_db: *"([^"]+)".*/\1/p' ansible/group_vars/all/images.yml)
+            args=(--build-arg "PGVECTOR_IMAGE=$base")
+          fi
+          docker build "${args[@]}" -f "$DOCKERFILE" -t "cs-scan/$NAME:ci" "$ctx"
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: cs-scan/${{ matrix.name }}:ci
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+      - name: Upload to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image/${{ matrix.name }}
