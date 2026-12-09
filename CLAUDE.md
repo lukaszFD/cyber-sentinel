@@ -26,7 +26,8 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
   - `pihole/`, `unbound/`, `prometheus/`.
 - `.db/` — SSH tunnel to Postgres, split by OS: `.db/mac/` and `.db/linux/` (`pg_tunnel.sh dev|prod`, `db_dev.sh`, `db_prod.sh`; Mac also has `pgadmin-servers.json`), plus shared ad-hoc SQL. See `.db/README.md`.
 - `docs/` + `mkdocs.yml` — MkDocs Material site published to https://lukaszfd.github.io/cyber-sentinel/.
-- `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
+- `tests/` — pytest for `dns_log_processor` and `sandbox_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
+- `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, and Python unit tests, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
 
 ## Deploying
 
@@ -75,7 +76,7 @@ Nothing is merged to `main` untested on dev and UAT. A step that could not be te
 ## Issues and pull requests
 
 - Work is tracked in GitHub Issues: an **epic** (`type:epic`) per roadmap section, **tasks** as its sub-issues, each closed by one PR. Labels `type:*`, `area:*`, `prio:*`. Milestones are versions (`v2.6.0`); the backlog has none. `docs/future-roadmap.md` is rendered live in the browser from issues (`docs/assets/js/roadmap.js`, public GitHub API): never write plans into it by hand. An epic's first paragraph is its summary on the page; its `- [ ]` lines are ideas with no issue yet (remove the line once the issue exists as a sub-issue); long designs go after the checklist or in `<details>`.
-- New work starts from an issue (create one if missing, with labels, milestone and parent epic). Branch `YYYYMMDD_<english_name>` (e.g. `20261126_roadmap_issue_links`, date of the day it starts); PR title `<type>(<area>): <summary>` (it becomes the commit on `main`); PR body `Closes #N` and the template checklist.
+- New work starts from an issue (create one if missing, with labels, milestone and parent epic). Issue forms: `.github/ISSUE_TEMPLATE/` (feature, bug, epic; blank issues off, security → private reporting); PR template `.github/pull_request_template.md` (Definition of Done + results table). Branch `YYYYMMDD_<english_name>` (e.g. `20261126_roadmap_issue_links`, date of the day it starts); PR title `<type>(<area>): <summary>` (it becomes the commit on `main`); PR body `Closes #N` and the template checklist.
 - `main` requires a PR, **linear history** (squash or rebase merge; merge commits are refused) and **all review threads resolved** — code scanning comments from Trivy/CodeQL count too.
 - A release tag goes on the **merge commit after the PR is merged** — never before (see `release-docs`).
 - What Claude does on GitHub (`gh`):

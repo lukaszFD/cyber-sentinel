@@ -614,7 +614,7 @@
           "conditions": [
             {
               "id": "4f499a47-57a9-5cc2-8406-a802108ac7fc",
-              "leftValue": "={{ $json.record.gate.passed }}",
+              "leftValue": "={{ $json.record.gate.passed === true && Number($('Load AI configuration').first().json.settings.ai_enabled ?? 1) !== 0 }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -790,7 +790,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Build clean scan verdict\n// Observable below the VirusTotal gate: the rule-based score is the verdict.\n// No AI call, no vector memory, no e-mail. It is still persisted, so the\n// same domain + IP pair is not looked up again within cache_ttl_days.\n// Mode: Run Once for Each Item.\n\nconst config = $('Load AI configuration').first().json;\nconst record = $json.record; // from \"Compute rule-based score\"\nconst score = Number(record.rule.rule_score);\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      verdict: {\n        threat_score: score,\n        threat_label: config.threat_levels[score].description.slice(0, 50),\n        summary_en: `Rule-based verdict (below VirusTotal gate, AI not called): ${record.rule.trace.join('; ')}`,\n        analysis_pl: null,\n      },\n      audit: {\n        vt_malicious: record.vt.malicious,\n        rule_score: score,\n        final_score: score,\n        ai_status: 'skipped',\n        deviation_reason: null,\n        primary_evidence: null,\n        supporting_context: null,\n        historical_match_ids: [],\n        rule_trace: record.rule,\n        evidence: { virustotal: record.vt, threatfox: record.threatfox, urlhaus: record.urlhaus, urlscan: record.urlscan, shodan: record.shodan },\n        ai_error: null,\n        ai_model: null,\n        prompt_version: null,\n      },\n      vector: null,\n    },\n  },\n};\n"
+        "jsCode": "// Build clean scan verdict\n// Rule-only verdict, no AI call and no vector memory, in two cases:\n//   - the observable is below the VirusTotal gate (no e-mail: \"Send alert?\"\n//     needs the gate passed);\n//   - it passed the gate but the AI is switched off (ai_settings.ai_enabled\n//     = 0, #117): nothing is sent to Gemini, the rule score is final and is\n//     e-mailed like any verdict past the gate.\n// It is still persisted, so the same domain + IP pair is not looked up again\n// within cache_ttl_days.\n// Mode: Run Once for Each Item.\n\nconst config = $('Load AI configuration').first().json;\nconst record = $json.record; // from \"Compute rule-based score\"\nconst score = Number(record.rule.rule_score);\nconst aiOff = record.gate?.passed === true;   // past the gate yet here: AI switched off\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      verdict: {\n        threat_score: score,\n        threat_label: config.threat_levels[score].description.slice(0, 50),\n        summary_en: `Rule-based verdict (${aiOff ? 'AI switched off (ai_enabled = 0)' : 'below VirusTotal gate'}, AI not called): ${record.rule.trace.join('; ')}`,\n        analysis_pl: null,\n      },\n      audit: {\n        vt_malicious: record.vt.malicious,\n        rule_score: score,\n        final_score: score,\n        ai_status: 'skipped',\n        deviation_reason: null,\n        primary_evidence: null,\n        supporting_context: null,\n        historical_match_ids: [],\n        rule_trace: record.rule,\n        evidence: { virustotal: record.vt, threatfox: record.threatfox, urlhaus: record.urlhaus, urlscan: record.urlscan, shodan: record.shodan },\n        ai_error: aiOff ? 'AI switched off (ai_enabled = 0)' : null,\n        ai_model: null,\n        prompt_version: null,\n      },\n      vector: null,\n    },\n  },\n};\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -999,7 +999,7 @@
           "conditions": [
             {
               "id": "b1011c17-a2f5-5639-8263-c51325c468b2",
-              "leftValue": "={{ $json.record.audit.ai_status !== 'skipped' && $json.record.verdict.threat_score >= $('Load AI configuration').first().json.settings.email_min_score }}",
+              "leftValue": "={{ $json.record.gate.passed === true && $json.record.verdict.threat_score >= $('Load AI configuration').first().json.settings.email_min_score }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",

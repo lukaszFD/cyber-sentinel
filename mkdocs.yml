@@ -53,6 +53,7 @@ nav:
       - "Using & Testing": sandbox/usage.md
       - "Data & CTI": sandbox/data.md
   - "n8n Workflows": n8n.md
+  - "AI Inventory": ai-inventory.md
   - Database: database.md
   - Project Releases: releases.md
   - Future Roadmap: future-roadmap.md
