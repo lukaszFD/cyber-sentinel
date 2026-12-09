@@ -34,7 +34,10 @@
   function init() {
     var img = document.querySelector('img[src*="cyber_sentinel_flow.svg"]');
     if (!img || !window.fetch || !window.DOMParser) return;
-    fetch(img.getAttribute("src"))
+    // "no-cache" revalidates with the server (a cheap 304 when unchanged):
+    // GitHub Pages sends max-age=600, and a stale cached SVG without
+    // <metadata id="cs-flow-data"> would leave the static image (#103).
+    fetch(img.getAttribute("src"), { cache: "no-cache" })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
       .then(function (text) { build(img, text); })
       .catch(function () { /* keep the static image */ });
