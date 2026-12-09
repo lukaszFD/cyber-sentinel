@@ -10,11 +10,12 @@
 # ============================================================
 version: 2
 updates:
-  # Python: AI Config UI and the hash-pinned CI test requirements
+  # Python: AI Config UI, the hash-pinned CI test requirements and pytest (#58)
   - package-ecosystem: "pip"
     directories:
       - "/config/ai_config_ui"
       - "/ansible/tools"
+      - "/tests"
     schedule:
       interval: "weekly"
       day: "monday"
