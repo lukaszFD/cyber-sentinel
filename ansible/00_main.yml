@@ -64,7 +64,7 @@
 # workflow, which reads the AI schema created by 04.3.
 # ------------------------------------------------------------
 - import_playbook: 04_1_prepare_stack.yml            # [00.2.1] Stage compose file, Dockerfiles, configs, app sources
-- import_playbook: 04_2_deploy_containers.yml        # [00.2.2] docker compose up --build -d
+- import_playbook: 04_2_deploy_containers.yml        # [00.2.2] docker compose build + up -d
 - import_playbook: 04_3_db_postgres.yml              # [00.2.3] Postgres schema, partitioning, AI pipeline schema
 - import_playbook: 04_4_tranco_allowlist.yml         # [00.2.4] Tranco allow-list: weekly cron + initial load
 - import_playbook: 04_5_ai_config_editor.yml         # [00.2.5] AI config editor: DB role + ai-config-ui

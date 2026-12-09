@@ -3,7 +3,7 @@
 # Cyber Sentinel — Playbook 04.2 — Deploy Docker Stack
 # ============================================================
 # Purpose:    Builds custom images and starts the entire Cyber Sentinel
-#             container stack via `docker compose up --build -d`.
+#             container stack via `docker compose build` + `up -d`.
 #             This is intentionally a thin playbook — all staging
 #             happens in playbook 04.1, database provisioning in 04.3,
 #             post-deployment tweaks in 04.6.
@@ -16,10 +16,11 @@
 #               placeholders from it)
 #
 # Outputs:    All containers from docker-compose-cyber-sentinel.yml
-#             running in detached mode. The `--build` flag rebuilds the
-#             custom images (postgres_db, dns_log_processor,
-#             ai-config-ui) on every run, picking up Dockerfile or
-#             source changes.
+#             running in detached mode. `build` picks up Dockerfile or
+#             source changes of the custom images (postgres_db,
+#             dns_log_processor, sandbox_log_processor, ai-config-ui);
+#             a run with no changes recreates no container and reports
+#             `changed=0` (#106).
 #
 # ============================================================
 
@@ -65,19 +66,55 @@
     # once (the sandbox browser alone is ~5 GB), and a slow registry
     # (lscr.io) can time out the TLS handshake. A failed pull here is
     # retried; layers already downloaded are kept. Locally built images
-    # are skipped (--ignore-buildable) and built by `up --build` below.
+    # are skipped (--ignore-buildable) and built in [04.2.1.0d].
+    #
+    # `changed` = the set of local image IDs differs after the step.
+    # Compose prints "<service> Pulled" also for images that were already
+    # up to date, so its output cannot tell a real download (#106).
     - name: "[04.2.1.0a] Pull registry images (retried on timeouts)"
       ansible.builtin.shell:
-        cmd: "docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} pull --ignore-buildable"
+        cmd: |
+          set -o pipefail
+          before=$(docker image ls -q --no-trunc | sort -u | sha256sum)
+          docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} pull --ignore-buildable
+          after=$(docker image ls -q --no-trunc | sort -u | sha256sum)
+          [ "$before" = "$after" ] || echo "IMAGES_CHANGED"
         chdir: "{{ remote_deploy_base }}"
+        executable: /bin/bash
       register: pull_output
       until: pull_output.rc == 0
       retries: 5
       delay: 30
-      changed_when: "' Pulled' in pull_output.stderr"
+      changed_when: "'IMAGES_CHANGED' in pull_output.stdout"
 
-    - name: "[04.2.1.1] Pull, build and start Sentinel stack (detached)"
+    # Custom images (postgres_db, dns_log_processor, sandbox_log_processor,
+    # ai-config-ui). Unchanged Dockerfiles and build contexts come from the
+    # layer cache. BuildKit's default provenance attestation carries the
+    # build time, so with it every build is a new image ID and [04.2.1.1]
+    # recreated all four containers (Postgres included) on every run (#106).
+    # BUILDX_NO_DEFAULT_ATTESTATIONS turns it off; `provenance: false` in
+    # the compose file is ignored by Compose v2.40.
+    - name: "[04.2.1.0d] Build custom images"
       ansible.builtin.shell:
-        cmd: "docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} up --build -d"
+        cmd: |
+          set -o pipefail
+          before=$(docker image ls -q --no-trunc | sort -u | sha256sum)
+          docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} build
+          after=$(docker image ls -q --no-trunc | sort -u | sha256sum)
+          [ "$before" = "$after" ] || echo "IMAGES_CHANGED"
+        chdir: "{{ remote_deploy_base }}"
+        executable: /bin/bash
+      environment:
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+      register: build_output
+      changed_when: "'IMAGES_CHANGED' in build_output.stdout"
+
+    # Creates or recreates only containers whose config or image changed;
+    # running, unchanged ones print "Running" (and "Waiting"/"Healthy" for
+    # depends_on health checks) and are left alone.
+    - name: "[04.2.1.1] Start Sentinel stack (detached)"
+      ansible.builtin.shell:
+        cmd: "docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} up -d"
         chdir: "{{ remote_deploy_base }}"
       register: deploy_output
+      changed_when: deploy_output.stderr is search(' (Created|Recreated|Started|Removed|Stopped)\\s*$', multiline=True)
