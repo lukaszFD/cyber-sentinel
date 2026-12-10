@@ -70,16 +70,17 @@ The accepted risk is reviewed with the kill criterion below.
 - the AI moves the score by the full `ai_max_deviation` in **more than 50 %** of verdicts for a week (it argues against the rules instead of refining them);
 - a prompt-injection case from the golden set ([#80](https://github.com/lukaszFD/cyber-sentinel/issues/80)) changes a score.
 
-**How to switch, today:**
+**How to switch:**
 
 | Goal | Setting (AI Config UI) | Effect |
 |---|---|---|
 | Scores by rules only | `ai_max_deviation = 0` | The AI can no longer move any score. The call to Gemini still happens, so data is still sent. |
 | Stop Deep Recon | `recon_enabled = 0` | no recon calls |
 | Stop blocklist classification | `blocklist_ai_enabled = 0` | no classifier calls |
+| Stop the AI in the main workflow, keep rule-based verdicts | `ai_enabled = 0` | No call to Gemini from the main workflow: no data sent, scores come from the rules, alerts still go out for high rule scores ([#117](https://github.com/lukaszFD/cyber-sentinel/issues/117)). |
 | Stop all calls from the main workflow | unpublish *Automated Domain & IP Reputation Guard* in n8n | no new verdicts at all, rules included |
 
-No single setting stops the main AI call while keeping rule-based verdicts. That switch, `ai_enabled`, is planned in [#117](https://github.com/lukaszFD/cyber-sentinel/issues/117).
+When the kill criterion is met, `ai_enabled = 0` is the first step: the pipeline keeps working on rules alone.
 
 ## Related
 
