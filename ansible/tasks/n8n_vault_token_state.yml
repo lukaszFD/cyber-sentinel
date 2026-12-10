@@ -1,0 +1,98 @@
+---
+# ============================================================
+# Cyber Sentinel — shared tasks: state of n8n's Vault tokens (#133)
+# ============================================================
+# Included by 06_1_initialize_provision_vault.yml (Section 7) and
+# tools/n8n_vault_tokens.yml. Never prints a token value: every step
+# that handles one is no_log.
+#
+# Input
+#   vault_url             e.g. http://127.0.0.1:8200
+#   n8n_vt_root_token     a Vault token allowed to look up tokens and
+#                         list accessors (the root token)
+# Output (facts)
+#   n8n_vt_cred_accessor       accessor of the token stored in n8n's
+#                              "HashiCorp Vault account" credential, when
+#                              that token is valid and has the
+#                              n8n-readonly policy; '' otherwise (no n8n,
+#                              no credential yet, token revoked/expired)
+#   n8n_vt_readonly_accessors  every token with the n8n-readonly policy:
+#                              list of {accessor, creation_time, display_name}
+# ============================================================
+
+# The token's raw value only exists in n8n's credential (Vault never shows
+# it again after creation). Exported to a file inside the container and
+# removed in the same command, so it never reaches the CLI's noisy stdout.
+- name: "[n8n-vt.1] Read the Vault token from n8n's credential"
+  become: true
+  ansible.builtin.shell:
+    cmd: >-
+      docker exec -u node n8n-server sh -c
+      'n8n export:credentials --id=1QU8HZJWvrIPg75B --decrypted
+      --output=/tmp/cs_vault_cred.json >/dev/null 2>&1;
+      cat /tmp/cs_vault_cred.json 2>/dev/null; rm -f /tmp/cs_vault_cred.json'
+  register: n8n_vt_export
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: "[n8n-vt.2] Keep only the token field"
+  ansible.builtin.set_fact:
+    n8n_vt_cred_token: >-
+      {{ ((n8n_vt_export.stdout | default('[]', true) | from_json)
+          | first | default({})).get('data', {}).get('token', '') }}
+  no_log: true
+
+- name: "[n8n-vt.3] Look up that token in Vault"
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/auth/token/lookup"
+    method: POST
+    headers: { X-Vault-Token: "{{ n8n_vt_root_token }}" }
+    body_format: json
+    body: { token: "{{ n8n_vt_cred_token }}" }
+    status_code: [200, 400, 403]
+  register: n8n_vt_lookup
+  when: n8n_vt_cred_token | length > 0
+  no_log: true
+
+- name: "[n8n-vt.4] Accessor of n8n's token (empty when unknown or invalid)"
+  ansible.builtin.set_fact:
+    n8n_vt_cred_accessor: >-
+      {{ n8n_vt_lookup.json.data.accessor
+         if (n8n_vt_lookup.status | default(0)) == 200
+            and 'n8n-readonly' in (n8n_vt_lookup.json.data.policies | default([]))
+         else '' }}
+    n8n_vt_cred_token: ""
+
+- name: "[n8n-vt.5] List token accessors"
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/auth/token/accessors"
+    method: LIST
+    headers: { X-Vault-Token: "{{ n8n_vt_root_token }}" }
+    status_code: [200, 404]
+  register: n8n_vt_accessor_list
+  no_log: true
+
+- name: "[n8n-vt.6] Look up each accessor (metadata only, no token values)"
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/auth/token/lookup-accessor"
+    method: POST
+    headers: { X-Vault-Token: "{{ n8n_vt_root_token }}" }
+    body_format: json
+    body: { accessor: "{{ item }}" }
+    status_code: [200, 400, 403]
+  loop: "{{ n8n_vt_accessor_list.json.data['keys'] | default([]) if n8n_vt_accessor_list.status == 200 else [] }}"
+  register: n8n_vt_accessor_info
+  no_log: true
+
+- name: "[n8n-vt.7] Tokens with the n8n-readonly policy"
+  ansible.builtin.set_fact:
+    n8n_vt_readonly_accessors: >-
+      {{ n8n_vt_accessor_info.results | default([])
+         | selectattr('status', 'equalto', 200)
+         | map(attribute='json.data')
+         | selectattr('policies', 'contains', 'n8n-readonly')
+         | map('dict2items')
+         | map('selectattr', 'key', 'in', ['accessor', 'creation_time', 'display_name'])
+         | map('items2dict')
+         | list }}

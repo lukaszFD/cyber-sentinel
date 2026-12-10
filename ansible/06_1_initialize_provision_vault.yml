@@ -300,27 +300,23 @@
     #       regardless of what's asked for — the tune task right
     #       below raises that ceiling first, scoped to the token auth
     #       mount only.
-    #   - First run (no vault_n8n_token_accessor in host_vars):
-    #       mints a new orphan, periodic token and displays it ONCE
-    #       — same "shown once" convention as root_token/unseal_keys
-    #       above. Playbook 06.2 loads it into n8n's "HashiCorp Vault
-    #       account" credential in the same run. Save the printed
-    #       token and accessor as vault_n8n_vault_token and
-    #       vault_n8n_token_accessor (ansible-vault, per host) so
-    #       future runs renew instead of recreating.
-    #   - Re-run (accessor present): RENEWS the existing token via
-    #       its accessor instead of minting a new one. Vault only
-    #       ever reveals a token's raw value at creation time, so
-    #       nothing new is printed on renewal — the token already
-    #       configured in n8n keeps working, its period just resets.
-    #       This matters: minting a fresh token on every re-run
-    #       without revoking the old one would leave old, still-valid
-    #       tokens orphaned in Vault indefinitely — the exact class
-    #       of problem this stage exists to get away from.
-    #   - If renewal fails (accessor stale/revoked, or Vault was
-    #       reset), falls back to minting a fresh orphan token and
-    #       displays it again — 06.2 picks it up automatically;
-    #       update ansible-vault once more.
+    #   - First run (fresh Vault): mints a new orphan, periodic token.
+    #       Playbook 06.2 loads it into n8n's "HashiCorp Vault account"
+    #       credential in the same run. Only the accessor is printed —
+    #       never the token value (#133). Save the accessor as
+    #       vault_n8n_token_accessor (ansible-vault, per host).
+    #   - Re-run (initialized Vault): reads the token n8n actually uses
+    #       from its credential and RENEWS it via its accessor — also
+    #       when host_vars has no accessor (prod had none, and every run
+    #       minted another token n8n never got). Vault only reveals a
+    #       token's raw value at creation, so nothing secret is printed;
+    #       the token in n8n keeps working, its period just resets.
+    #   - Re-run with no valid token in n8n (revoked/expired): stops and
+    #       asks for `06_1 … 06_2 … -e n8n_vault_token_mint=true`, so a new
+    #       token is minted only together with the 06.2 that loads it.
+    #   - Unused n8n-readonly tokens are listed at the end of the section;
+    #       tools/n8n_vault_tokens.yml -e n8n_vault_revoke_orphans=true
+    #       revokes them.
     #
     # n8n CREDENTIAL: handled by playbook 06.2 (06_2_n8n_bootstrap.yml)
     # via `n8n import:credentials` with a fixed credential ID. It uses
@@ -386,6 +382,25 @@
             }
         status_code: [200, 204]
 
+    # Which token does n8n actually use? Read from its credential (#133):
+    # host_vars may lack vault_n8n_token_accessor (prod did), and without
+    # it this section used to mint a new token on EVERY run while n8n kept
+    # the old one. Never prints a token value (shared tasks are no_log).
+    - name: "[06.1.7.4a] Find the token n8n uses (accessor from its credential)"
+      ansible.builtin.include_tasks: tasks/n8n_vault_token_state.yml
+      vars:
+        n8n_vt_root_token: "{{ effective_root_token }}"
+      when: vault_already_initialized
+
+    - name: "[06.1.7.4b] Effective accessor (n8n's own token wins over host_vars)"
+      ansible.builtin.set_fact:
+        n8n_token_accessor_effective: >-
+          {{ (n8n_vt_cred_accessor | default('', true))
+             or (vault_n8n_token_accessor | default('', true)) }}
+        n8n_token_accessor_source: >-
+          {{ 'n8n credential' if (n8n_vt_cred_accessor | default('', true))
+             else ('host_vars' if (vault_n8n_token_accessor | default('', true)) else 'none') }}
+
     - name: "[06.1.7.4] Attempt to renew existing n8n token (re-run path)"
       ansible.builtin.uri:
         url: "{{ vault_url }}/v1/auth/token/renew-accessor"
@@ -393,18 +408,34 @@
         headers: { X-Vault-Token: "{{ effective_root_token }}" }
         body_format: json
         body:
-          accessor: "{{ vault_n8n_token_accessor }}"
+          accessor: "{{ n8n_token_accessor_effective }}"
         status_code: [200, 400, 403]
       register: n8n_token_renew
-      when: vault_n8n_token_accessor is defined and vault_n8n_token_accessor | length > 0
+      when: n8n_token_accessor_effective | length > 0
       no_log: true
 
     - name: "[06.1.7.5] Determine whether a new token must be minted"
       ansible.builtin.set_fact:
         n8n_token_needs_creation: >-
-          {{ (vault_n8n_token_accessor is not defined) or
-             (vault_n8n_token_accessor | length == 0) or
-             (n8n_token_renew is defined and n8n_token_renew.status != 200) }}
+          {{ (n8n_token_accessor_effective | length == 0) or
+             (n8n_token_renew.status | default(0) != 200) }}
+
+    # On an initialized Vault a new token is only useful together with 06.2
+    # (which imports it into n8n in the same ansible-playbook run). Minting
+    # it from a standalone 06.1 run would just leave one more valid, unused
+    # token in Vault — refuse unless asked for explicitly.
+    - name: "[06.1.7.5a] Stop instead of minting a token n8n would never get"
+      ansible.builtin.fail:
+        msg: >-
+          n8n holds no valid n8n-readonly token (credential missing, token
+          revoked or expired) and host_vars has no usable
+          vault_n8n_token_accessor. Mint a new one and load it into n8n in
+          ONE run: ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml
+          06_2_n8n_bootstrap.yml --limit <host> -e n8n_vault_token_mint=true
+      when:
+        - n8n_token_needs_creation
+        - vault_already_initialized
+        - not (n8n_vault_token_mint | default(false) | bool)
 
     - name: "[06.1.7.6] Mint a new orphan, periodic, read-only token for n8n"
       ansible.builtin.uri:
@@ -423,46 +454,48 @@
       when: n8n_token_needs_creation
       no_log: true
 
-    - name: "[06.1.7.7] Display newly minted token (SAVE THIS NOW — shown only once)"
+    # The token value is NOT printed (#133): 06.2 imports it into n8n in the
+    # same run, and it can always be read back from n8n on the host with
+    #   docker exec -u node n8n-server n8n export:credentials --id=1QU8HZJWvrIPg75B --decrypted
+    - name: "[06.1.7.7] Report the newly minted token (accessor only)"
       ansible.builtin.debug:
         msg:
-          - "============================================================"
-          - "  N8N READ-ONLY VAULT TOKEN — SAVE THE FOLLOWING NOW"
-          - "============================================================"
-          - ""
-          - "  Token:    {{ n8n_token_create.json.auth.client_token }}"
-          - "  Accessor: {{ n8n_token_create.json.auth.accessor }}"
-          - "  Policy:   n8n-readonly (read-only — api-keys/*, "
-          - "            credentials/postgres/app_manager, "
-          - "            credentials/gmail/*, credentials/pihole-api"
-          - "            — see this playbook's"
-          - "            Section 7 header for the full rationale)"
-          - "  Period:   {{ n8n_token_period }} (~1 year). Renewal is NOT"
-          - "            automatic — nothing in this stack runs on a"
-          - "            schedule. This token expires unless someone"
-          - "            re-runs this playbook (Section 7 renews it via"
-          - "            the accessor below) before the period elapses."
-          - "            Put a reminder outside Vault for that date —"
-          - "            Vault will not warn you before it expires."
-          - ""
-          - "  n8n: nothing to do — playbook 06.2 imports this token"
-          - "       into the 'HashiCorp Vault account' credential"
-          - "       automatically in this run."
-          - ""
-          - "  ACTION REQUIRED (for future renew-only runs):"
-          - "    Add to host_vars/{{ inventory_hostname }}/vault.yml (ansible-vault):"
-          - "         vault_n8n_vault_token: \"<Token above>\""
-          - "         vault_n8n_token_accessor: \"{{ n8n_token_create.json.auth.accessor }}\""
-          - "       Without the accessor, every future run mints ANOTHER"
-          - "       token and this one is left valid but orphaned in Vault."
-          - "  This token value will NEVER be displayed again."
-          - "============================================================"
+          - "New n8n read-only Vault token minted (policy n8n-readonly, period {{ n8n_token_period }})."
+          - "Accessor: {{ n8n_token_create.json.auth.accessor }} — not secret. The token value is not printed."
+          - "06.2 must run in this same ansible-playbook run to load it into n8n."
+          - "Add to host_vars/{{ inventory_hostname }}/vault.yml (ansible-vault):"
+          - "  vault_n8n_token_accessor: \"{{ n8n_token_create.json.auth.accessor }}\""
+          - "  vault_n8n_vault_token: only needed for standalone 06.2 runs; read it from n8n (export:credentials --decrypted) on the host."
+          - "Renewal is not automatic: re-run 06.1 within {{ n8n_token_period }}."
       when: n8n_token_needs_creation
 
     - name: "[06.1.7.8] Confirm renewal (re-run path, nothing new to display)"
       ansible.builtin.debug:
-        msg: "n8n Vault token renewed via accessor {{ vault_n8n_token_accessor }} — still valid, no changes needed in n8n."
+        msg: >-
+          n8n Vault token renewed via accessor {{ n8n_token_accessor_effective }}
+          (source: {{ n8n_token_accessor_source }}) — still valid, no changes needed in n8n.
+          {{ '' if n8n_token_accessor_effective == (vault_n8n_token_accessor | default(''))
+             else 'host_vars/' ~ inventory_hostname ~ '/vault.yml: set vault_n8n_token_accessor to '
+                  ~ n8n_token_accessor_effective ~ ' (currently ' ~ (vault_n8n_token_accessor | default('missing', true)) ~ ').' }}
       when: not n8n_token_needs_creation
+
+    # Other n8n-readonly tokens are unused leftovers (e.g. minted by earlier
+    # re-runs). Reported only; revoke them with tools/n8n_vault_tokens.yml
+    # -e n8n_vault_revoke_orphans=true.
+    - name: "[06.1.7.8a] Report n8n-readonly tokens n8n does not use"
+      ansible.builtin.debug:
+        msg: >-
+          {{ n8n_orphans | length }} unused n8n-readonly token(s): {{ n8n_orphans | join(', ') }}.
+          Revoke: ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit <host>
+          -e n8n_vault_revoke_orphans=true
+      vars:
+        n8n_orphans: >-
+          {{ n8n_vt_readonly_accessors | default([]) | map(attribute='accessor')
+             | reject('equalto', n8n_token_accessor_effective)
+             | reject('equalto', n8n_token_create.json.auth.accessor | default('')) | list }}
+      when:
+        - vault_already_initialized
+        - n8n_orphans | length > 0
 
     # ============================================================
     # SECTION 7b — PI-HOLE API APPLICATION PASSWORD (n8n auto-block)
