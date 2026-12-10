@@ -1,6 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
--- Version: 2.7 (ai_enabled: rule-only verdicts without calling Gemini, #117)
+-- Version: 2.6.2 (ai_enabled: rule-only verdicts without calling Gemini, #117)
 -- Version: 2.6.1 (Section 9: recon_email_on_downgrade — a lowered Deep Recon
 --               score is no longer e-mailed by default, #66)
 -- Version: 2.6 (v_pending_observables: MATERIALIZED candidates, the
