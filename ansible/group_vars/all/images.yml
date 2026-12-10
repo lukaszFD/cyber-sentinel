@@ -85,10 +85,12 @@ cs_images:
 # ------------------------------------------------------------
 
 cs_base_images:
-  ai_config_ui:       "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
+  # python 3.13-slim (Dependabot #124 #125 #127, Dockerfiles moved to 3.13):
+  # index digest from Docker Hub 2026-12-10, linux/amd64 + linux/arm64.
+  ai_config_ui:       "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
   # pgvector 0.8.7, PostgreSQL 16.16, Debian 12 bookworm (glibc 2.36) —
   # what the databases were created with. Checked 2026-12-09 on dev:
   # index digest, linux/amd64 + linux/arm64.
   postgres_db:        "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
-  dns_log_processor:  "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
-  sandbox_log_processor: "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
+  dns_log_processor:  "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  sandbox_log_processor: "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
