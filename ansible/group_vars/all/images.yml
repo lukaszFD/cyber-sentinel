@@ -31,32 +31,30 @@
 
 cs_images:
   # DNS layer
-  unbound:        "klutchell/unbound:1.26.1@sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"
-  pihole:         "pihole/pihole:2026.09.0@sha256:5b9c8cf51de7d6d3f2240dbe72baf5f06e1fd39cb4d77a99fab4fa13e23bd1be"
+  unbound:        "klutchell/unbound:1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc"
+  pihole:         "pihole/pihole:2026.11.0@sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"
 
   # Automation
-  n8n:            "n8nio/n8n:2.41.6@sha256:87e0bab2c93192e8dd885ff7b0697c22a1bd97489568a8c67cc140fd7dbb342d"
+  n8n:            "n8nio/n8n:2.50.9@sha256:04712e5f2308a6c102ac7ae8eaa733eafae2ef4270fc2333593da615ec4cc573"
 
   # Secrets
-  vault:          "hashicorp/vault:1.21.3@sha256:5f244d447c6f90107149c9565da5ffedf847cec673ba0062a82fc3dd83c89e65"
+  vault:          "hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569"
 
   # Observability
-  prometheus:     "prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e"
-  node_exporter:  "quay.io/prometheus/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0"
+  prometheus:     "prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06"
+  node_exporter:  "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
 
   # Admin UIs
-  portainer:      "portainer/portainer-ce:2.45.1@sha256:4d616db18cfeb5dd41a69c0958bc825c84483ea9cde1106eb82a5d26f3bd8b0e"
+  portainer:      "portainer/portainer-ce:2.45.5@sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a"
 
   # Browser sandbox (isolated network, playbook 04.7). Sandbox Pi-hole
   # reuses `pihole` above. Digests read from the registry on 2026-11-18;
   # both indexes include linux/arm64.
-  sandbox_browser: "lscr.io/linuxserver/ungoogled-chromium:156.0.8078.79-1-ls201@sha256:1face3f574f8bf96fc6cff656dd77bdccc17fcb73da3a82f1c0579270cc1bbe0"
+  sandbox_browser: "lscr.io/linuxserver/ungoogled-chromium:156.0.8078.79-1-ls202@sha256:ff922aa1bdd87d73931ff9054d2fdc7dd9eb272bf127f604a07fe87c6740efaf"
   mitmproxy:       "mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4"
 
   # Reverse proxy (outside compose — playbook 05)
-  # Note (2026-10-05): the 1.31.6 tag on Docker Hub now points to a newer
-  # rebuild; this digest is the one tested on dev (nginx -v = 1.31.6).
-  nginx:          "nginx:1.31.6@sha256:abe47724e466aeab9a345d8e46a221c2fa8953c7848bb4a3bd9976a7199f8cf2"
+  nginx:          "nginx:1.31.11@sha256:cacb487b866d9ff19a3c0080eff3cd5279eb9fdf7cb87a8d7b2a48670c558d05"
 
 # ------------------------------------------------------------
 # Base images for locally built services (FROM lines)
@@ -85,10 +83,12 @@ cs_images:
 # ------------------------------------------------------------
 
 cs_base_images:
-  ai_config_ui:       "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
+  # python 3.13-slim (Dependabot #124 #125 #127, Dockerfiles moved to 3.13):
+  # index digest from Docker Hub 2026-12-10, linux/amd64 + linux/arm64.
+  ai_config_ui:       "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
   # pgvector 0.8.7, PostgreSQL 16.16, Debian 12 bookworm (glibc 2.36) —
   # what the databases were created with. Checked 2026-12-09 on dev:
   # index digest, linux/amd64 + linux/arm64.
   postgres_db:        "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
-  dns_log_processor:  "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
-  sandbox_log_processor: "python:3.12-slim@sha256:02108f5d322dd89f1c9e552442c25acb0543dfdbc455693a5599624f20d9155d"
+  dns_log_processor:  "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  sandbox_log_processor: "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
