@@ -93,9 +93,11 @@ vault_n8n_alert_to: ""             # alert recipient (defaults to the sender)
 # Shown once by playbook 06.1 on this host's first Vault init
 vault_root_token: ""
 vault_unseal_keys: []
-# n8n's Vault token: 06.1 prints only the accessor (never the token);
-# the token itself is needed only for standalone 06.2 runs (read it from
-# n8n: export:credentials --id=1QU8HZJWvrIPg75B --decrypted on the host)
+# n8n's Vault token: 06.1 prints only the accessor (never the token).
+# The token is optional: a standalone 06.2 imports it only when Vault
+# says it is valid; a stale or empty value leaves n8n's own token alone
+# (read the current one with export:credentials --id=1QU8HZJWvrIPg75B
+# --decrypted on the host if you want to store it)
 vault_n8n_vault_token: ""
 vault_n8n_token_accessor: ""
 ```
