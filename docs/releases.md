@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [v2.6.2](#v262) | Stable | 10 December 2026 | `ai_enabled` switch (rule-only verdicts without Gemini), image bumps (n8n 2.50.9, Trivy image alerts 1027 → 704), Python 3.13 in the self-built images, n8n Vault token renewed instead of re-minted and never printed, CI scanners and tests |
 | [v2.6.1](#v261) | Stable | 9 December 2026 | Idempotent deploy (Postgres no longer restarts on every run), pinned Postgres base image with a collation check, one e-mail per verdict from Deep Recon, Deep Recon domain age, `N8N_PROXY_HOPS`, animated architecture diagram |
 | [v2.6.0](#v260) | Stable | 8 December 2026 | Nginx TLS from each environment's HashiCorp Vault PKI with daily renewal, UAT environment, Blocklists review buttons fixed |
 | [v2.5.1](#v251) | Stable | 26 November 2026 | Healthcheck for `sandbox_log_processor`, malicious list header names the sandbox, Grafana removed, prod housekeeping after v2.5.0 |
@@ -17,6 +18,110 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 | [v1.0.2-rc1](#v102-rc1) | Release candidate | 5 May 2026 | 1–5 threat scale, partitioning, unified Vault playbook |
 | [v1.0.1](#v101) | Release | — | Ansible deployment |
 | [v1.0.0](#v100) | Release | — | First version |
+
+---
+
+## v2.6.2
+
+Fixes, hardening and one switch. Upgrades v2.6.1 in place and no data is lost. The deploy pulls newer pinned images, so most containers are recreated once and HashiCorp Vault comes back **sealed** (06.1 unseals it). n8n moves from 2.41.6 to 2.50.9 and migrates its own database on start: back up `n8n_data` first.
+
+### n8n — AI switch
+
+- **`ai_enabled`** ([#117](https://github.com/lukaszFD/cyber-sentinel/issues/117)): a new `ai_settings` row (category `pipeline`, default `1`). With `0`, observables that pass the VirusTotal gate get a rule-based verdict only: the AI Agent is not called and nothing is sent to Gemini. The verdict is stored with `ai_status = skipped` and the summary "AI switched off (ai_enabled = 0)"; alerts still go out when the final score reaches `email_min_score`. It is the first step of the kill criterion in the AI Inventory.
+- The AI Config UI has the switch in stage 4.
+
+### Images and dependencies
+
+- **Pinned registry images** ([#131](https://github.com/lukaszFD/cyber-sentinel/issues/131)), newest release of the current major line, multi-arch digests (amd64 + arm64) in `ansible/group_vars/all/images.yml`: n8n 2.41.6 → **2.50.9** (the 2.41 line is no longer patched), Vault 1.21.3 → 1.21.4, Pi-hole 2026.09.0 → 2026.11.0 (also the sandbox Pi-hole), nginx 1.31.6 → 1.31.11, Unbound 1.26.1 → 1.26.3, Prometheus v3.15.0 → v3.16.0, node-exporter v1.12.1 → v1.13.1, Portainer 2.45.1 → 2.45.5, ungoogled-chromium ls201 → ls202. mitmproxy 12.3.1 is already the newest.
+- **Self-built images** (Dependabot #124–#129): `python:3.13-slim` for `ai-config-ui`, `dns_log_processor`, `sandbox_log_processor` and the (disabled) unsealer; `gunicorn` 27.0.1 and `psycopg` 3.3.9 in the AI Config UI. `cs_base_images` in `images.yml` follows to `python:3.13-slim`.
+
+### Vault and n8n token
+
+- **06.1 renews the token n8n actually uses** ([#133](https://github.com/lukaszFD/cyber-sentinel/issues/133)). Prod had no `vault_n8n_token_accessor` in its vault.yml, so every run of 06.1 minted a new `n8n-readonly` token and printed it in full, while n8n kept the old one: prod had collected 7 unused valid tokens. 06.1 now reads the token from n8n's "HashiCorp Vault account" credential and renews it (n8n's accessor wins over host_vars; the run says which accessor to put into vault.yml), never mints on a re-run unless asked (`06_1 … 06_2 … -e n8n_vault_token_mint=true`), prints accessors only, and lists unused `n8n-readonly` tokens.
+- **`ansible/tools/n8n_vault_tokens.yml`**: report of n8n's token and every `n8n-readonly` token; `-e n8n_vault_revoke_orphans=true` revokes all except n8n's.
+- **06.2 checks the token before it replaces n8n's** ([#137](https://github.com/lukaszFD/cyber-sentinel/issues/137)). A standalone 06.2 used to import `vault_n8n_vault_token` from vault.yml without checking it; a stale value broke every Vault read in n8n. Now a stale value is reported and not imported while n8n's own token is valid; with neither valid it stops with the mint command. `vault_n8n_vault_token` is optional.
+
+### CI and tests
+
+- **GitHub scanners** ([#61](https://github.com/lukaszFD/cyber-sentinel/issues/61)): all actions pinned by SHA, least-privilege workflow permissions, Dependabot for every dependency directory, Trivy scan of every image that runs (`trivy-image/<name>`, arm64, HIGH/CRITICAL with a fix), dependency review on PRs, zizmor for the workflows.
+- **SQL migration test** ([#57](https://github.com/lukaszFD/cyber-sentinel/issues/57)): CI runs every schema script on a clean Postgres of the real image, then a second time (idempotency).
+- **pytest** for `dns_log_processor` and `sandbox_log_processor` ([#58](https://github.com/lukaszFD/cyber-sentinel/issues/58), [#59](https://github.com/lukaszFD/cyber-sentinel/issues/59)): 63 tests, run in CI.
+- **Issue forms, PR template with a Definition of Done**, SECURITY.md version ([#56](https://github.com/lukaszFD/cyber-sentinel/issues/56)).
+- New acceptance tests in `ansible/tools/`: `test_ai_enabled_switch.sh`, `test_image_pins.sh`, `test_dependency_bumps.sh`, `test_n8n_vault_token.sh`, `test_n8n_vault_cred.sh`.
+
+### Docs
+
+- **AI Inventory** page ([#78](https://github.com/lukaszFD/cyber-sentinel/issues/78)): models, prompts, what the AI may do, data sent to Gemini, kill criterion; `ai_enabled = 0` is the switch.
+- `docs/deployment.md`: n8n's Vault token on re-runs, `vault_n8n_vault_token` optional.
+- CLAUDE.md and skills: a change is ready only after its tests pass on dev **and** UAT; results table per environment.
+
+### SQL
+
+- `db_ai_pipeline.sql` 2.6.2: `ai_settings` row `ai_enabled` (`ON CONFLICT DO NOTHING`); the `email_min_score` description covers rule-only verdicts.
+
+### Security
+
+Open code scanning alerts at release time: 718. Almost all are Trivy findings in the images (690 high, 13 critical); they appeared on 2026-12-09 with the first image scan (#61). The image bumps in this release closed about 320 (from 1027; critical 45 → 13). The rest are in images where a newer release of the same line does not help yet: ungoogled-chromium (Debian packages, isolated sandbox network), Vault (fixed only in 2.x — [#134](https://github.com/lukaszFD/cyber-sentinel/issues/134)), the pinned Postgres base, mitmproxy, and the Debian packages of `python:3.13-slim` in the three self-built images. Also open: 13 OpenSSF Scorecard checks and CodeQL `py/url-redirection` in the AI Config UI (#53). No Dependabot or secret scanning alerts. Seven unused n8n Vault tokens on prod were revoked (#133).
+
+### Upgrading from v2.6.1
+
+Vault must be unsealed before you start.
+
+**1. Before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`):
+
+```bash
+docker exec postgres_db sh -c '. /etc/os-release; echo "$VERSION_CODENAME"; ldd --version | head -1'   # bookworm, glibc 2.36
+docker exec n8n-server n8n list:workflow --active=true                                                # workflows to publish again after 04.6
+docker stop n8n-server && sudo tar czf ~/n8n_data_$(date +%F).tgz -C ~ n8n_data && docker start n8n-server   # n8n 2.50 migrates its DB
+```
+
+**2. Deploy** (from `ansible/` on the Mac, YubiKey):
+
+```bash
+ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod                # build contexts, Python 3.13 Dockerfiles
+ansible-playbook -i hosts.ini 04_2_deploy_containers.yml --limit rpi5-prod            # new images; Vault restarts SEALED
+ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml --limit rpi5-prod   # unseal; renews n8n's token, prints its accessor
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod                  # ai_settings: ai_enabled
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod             # AI Config UI with the switch
+ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod                   # nginx 1.31.11
+ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod                  # imports all workflows INACTIVE
+ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod                  # re-activates Failure Guard
+```
+
+Do not publish workflows on the RPi while 04.6 is running: a `docker restart n8n-server` during its import kills it (`rc=137`).
+
+**3. After the deploy**
+
+1. Publish again every workflow from step 1 except Failure Guard (on the RPi, after 06.3 has finished):
+
+    ```bash
+    for id in ILhKRbyvF5NaIRYL DpRecon2SentnlX1 BlkCandidates01X BlkPublish0001XY ApiUsageMonitor1 SandboxScan0001X; do
+      docker exec n8n-server n8n publish:workflow --id=$id     # only the ones that were active in step 1
+    done
+    docker restart n8n-server
+    ```
+
+2. Revoke unused n8n Vault tokens (06.1 lists them) and store the accessor 06.1 printed:
+
+    ```bash
+    ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit rpi5-prod -e n8n_vault_revoke_orphans=true
+    ansible-vault edit host_vars/rpi5/vault.yml      # vault_n8n_token_accessor: "<accessor from 06.1>"
+    ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit rpi5-prod | grep 'n8n uses'   # "(matches host_vars)"
+    ```
+
+3. Check: `docker exec n8n-server n8n list:workflow --active=true` shows the same list as step 1; `ai_enabled` = 1 in the AI Config UI (stage 4).
+
+### Tested
+
+Each change has an acceptance test in `ansible/tools/` or CI, run on `main` before the change (baseline) and on the change, on dev and UAT (details in PRs #115, #118–#121, #123, #130, #132, #136, #138):
+
+- **#123 `ai_enabled`** (`test_ai_enabled_switch.sh`, evaluates the deployed workflow against the host's settings, no e-mail sent). Baseline on dev and UAT: 4 of 9 failed (setting missing, AI still called, no alert for a rule score of 4). After: 9/9 on both.
+- **#132 images** (`test_image_pins.sh`). Baseline on dev and UAT: `P1 FAIL`, 11 containers on the old images; F1–F6 pass. After: 7/7 on both, again after a second deploy (04.2 `changed=0`); all containers healthy without restarts, DNS, 8 Nginx vhosts, Vault unsealed, Prometheus 2/2, Failure Guard active. Deep Recon (`test_deep_recon_rdap.sh`) 3/3 on n8n 2.50.9 on dev and UAT. Trivy on the PR: all 15 image scans pass; open image alerts on `main` 1027 → 704.
+- **Dependabot #124–#129** (`test_dependency_bumps.sh`). Baseline on dev and UAT: V1–V4 failed (Python 3.12.16, gunicorn 23.0.0, psycopg 3.2.10). After: 8/8 on both, also after a second deploy (`changed=0`); unsealer image builds with Python 3.13.18.
+- **#136 / #133 06.1** (`test_n8n_vault_token.sh`, prod's case: no accessor in host_vars). Baseline on dev and UAT: token value printed, tokens 1 → 2, no renewal. After: 4/4 twice on both (0 token lines, 1 → 1, same n8n token renewed). Revoked n8n token: 06.1 alone stops; 06.1 + 06.2 with `n8n_vault_token_mint=true` loads a new token, exactly one `n8n-readonly` token left.
+- **#138 / #137 06.2** (`test_n8n_vault_cred.sh`). Baseline on dev and UAT: a revoked vault.yml token replaced n8n's working token, no warning. After: 6/6 twice on both (n8n keeps its token, stale value reported, a valid new token still imported). Not tested: both tokens invalid → 06.2 stops (same pattern as the tested stop in 06.1).
+- **CI and tests** (#115, #118, #119, #120): SQL migration test passes on the real image on dev and UAT and in CI, and fails on a deliberately non-idempotent script; scanner gaps S1–S8 pass; issue forms and PR template T1–T5 pass; pytest 63 passed inside the deployed images on dev and UAT.
+- **Prod** (RPi 5, 2026-12-10, upgraded by the user along *Upgrading from v2.6.1*). Before: `bookworm`, glibc 2.36, 8 published workflows, `n8n_data` backed up. Deploy: 04.1, 04.2, 06.1, 04.3, 04.5, 05 all `failed=0` (Vault unsealed by 06.1; `[04.3.0.1]` `ok`, no reindex). The first 04.6 failed (`rc=137`) because workflows were published on the RPi during its import; 04.6 + 06.3 run again: `ok=19 changed=7` / `ok=14 changed=3`, `failed=0`. 8/8 workflows published again. 06.1 before #136 minted one more token and printed it; that token was revoked by accessor right away. After #136: 06.1 `ok=31 failed=0`, n8n's token renewed, 7 unused tokens listed and revoked (`count=1`), accessor stored in vault.yml (`matches host_vars`); a second 06.1 run `changed=0`, no new token. The new n8n 2.50.9 workflow runs on prod were not checked yet at release time.
 
 ---
 

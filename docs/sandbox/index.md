@@ -19,7 +19,7 @@ This tab has three pages:
 | `sandbox-browser` | `linuxserver/ungoogled-chromium` | `sandbox_network` `.10` | ungoogled-chromium in the Selkies web viewer (port 3000). Profile on tmpfs, no volumes except the read-only Chromium policy |
 | `sandbox-mitmproxy` | `mitmproxy/mitmproxy` | `sandbox_network` `.2`, `sandbox_egress` `.2` | The only way out. Logs every flow, refuses private destinations |
 | `sandbox-pihole` | `pihole/pihole` (same pin as the main Pi-hole) | `sandbox_network` `.3`, `internal_network` `.16` | DNS for the sandbox only — **no adlists**, upstream Unbound `10.10.10.2` |
-| `sandbox_log_processor` | built (`python:3.12-slim`) | `internal_network` `.5` | Reads both logs read-only and stores them in `cyber_sentinel_sandbox` ([Data & CTI](data.md)); not reachable from the sandbox |
+| `sandbox_log_processor` | built (`python:3.13-slim`) | `internal_network` `.5` | Reads both logs read-only and stores them in `cyber_sentinel_sandbox` ([Data & CTI](data.md)); not reachable from the sandbox |
 
 Images are pinned in `ansible/group_vars/all/images.yml` (`sandbox_browser`, `mitmproxy`, `pihole`), multi-arch.
 
