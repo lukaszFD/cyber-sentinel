@@ -1,0 +1,99 @@
+---
+# ============================================================
+# Cyber Sentinel — fixture for tools/test_n8n_vault_cred.sh (#137)
+# ============================================================
+# dev / UAT only. Never prints a token value; token files are written
+# on the control machine with mode 0600 and removed by the test.
+#
+#   -e phase=prepare -e fixture_dir=<dir>
+#       orig.yml   vault_n8n_vault_token = the token n8n uses now
+#       dead.yml   vault_n8n_vault_token = an n8n-readonly token, revoked
+#       valid.yml  vault_n8n_vault_token = a valid n8n-readonly token (1 h)
+#       prints: FIXTURE cred=<n8n's accessor> valid=<accessor of valid.yml>
+#   -e phase=cleanup -e revoke_accessor=<accessor>
+#       revokes the valid test token
+# ============================================================
+
+- name: n8n Vault credential test fixture
+  hosts: all_servers
+  gather_facts: false
+  vars:
+    vault_url: "http://127.0.0.1:8200"
+    n8n_vt_root_token: "{{ vault_root_token }}"
+
+  tasks:
+    - name: Prepare
+      when: phase == 'prepare'
+      block:
+        - name: Read the token state
+          ansible.builtin.include_tasks: ../tasks/n8n_vault_token_state.yml
+
+        - name: Stop when n8n holds no valid token (nothing to protect)
+          ansible.builtin.assert:
+            that: n8n_vt_cred_accessor | length > 0
+            fail_msg: n8n has no valid n8n-readonly token; fix that first.
+
+        - name: Read n8n's token again (for orig.yml)
+          become: true
+          ansible.builtin.shell:
+            cmd: >-
+              docker exec -u node n8n-server sh -c
+              'n8n export:credentials --id=1QU8HZJWvrIPg75B --decrypted
+              --output=/tmp/cs_vault_cred.json >/dev/null 2>&1;
+              cat /tmp/cs_vault_cred.json; rm -f /tmp/cs_vault_cred.json'
+          register: fx_export
+          changed_when: false
+          no_log: true
+
+        - name: Mint two short-lived test tokens (one is revoked right away)
+          ansible.builtin.uri:
+            url: "{{ vault_url }}/v1/auth/token/create-orphan"
+            method: POST
+            headers: { X-Vault-Token: "{{ vault_root_token }}" }
+            body_format: json
+            body:
+              policies: ["n8n-readonly"]
+              ttl: "1h"
+              no_default_policy: true
+              display_name: "test-137-{{ item }}"
+            status_code: [200]
+          loop: [dead, valid]
+          register: fx_tokens
+          no_log: true
+
+        - name: Revoke the "dead" token
+          ansible.builtin.uri:
+            url: "{{ vault_url }}/v1/auth/token/revoke-accessor"
+            method: POST
+            headers: { X-Vault-Token: "{{ vault_root_token }}" }
+            body_format: json
+            body: { accessor: "{{ fx_tokens.results[0].json.auth.accessor }}" }
+            status_code: [204]
+          no_log: true
+
+        - name: Write the token files on the control machine (0600)
+          delegate_to: localhost
+          become: false
+          ansible.builtin.copy:
+            dest: "{{ fixture_dir }}/{{ item.name }}.yml"
+            content: "vault_n8n_vault_token: {{ item.token | to_json }}\n"
+            mode: "0600"
+          loop:
+            - { name: orig,  token: "{{ (fx_export.stdout | from_json | first).data.token }}" }
+            - { name: dead,  token: "{{ fx_tokens.results[0].json.auth.client_token }}" }
+            - { name: valid, token: "{{ fx_tokens.results[1].json.auth.client_token }}" }
+          no_log: true
+
+        - name: Report
+          ansible.builtin.debug:
+            msg: "FIXTURE cred={{ n8n_vt_cred_accessor }} valid={{ fx_tokens.results[1].json.auth.accessor }}"
+
+    - name: Revoke the valid test token
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/token/revoke-accessor"
+        method: POST
+        headers: { X-Vault-Token: "{{ vault_root_token }}" }
+        body_format: json
+        body: { accessor: "{{ revoke_accessor }}" }
+        status_code: [204, 400]
+      when: phase == 'cleanup'

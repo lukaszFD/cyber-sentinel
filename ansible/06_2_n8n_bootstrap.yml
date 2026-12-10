@@ -15,13 +15,16 @@
 # Vault token for n8n — resolution order:
 #   1. Token minted by 06.1 Section 7 earlier in the SAME run
 #      (registered var n8n_token_create survives across plays).
-#      Takes priority because it is guaranteed to be valid for the
-#      Vault instance that is running right now — a fresh dev deploy
-#      re-initializes Vault, which invalidates any stored token.
-#   2. vault_n8n_vault_token from ansible-vault — used when 06.1 only
-#      RENEWED the existing token (renewal never returns its value).
-#   Keep the stored token per host (host_vars/<host>/vault.yml):
-#   dev and prod run separate Vault instances with separate tokens.
+#   2. vault_n8n_vault_token from ansible-vault (host_vars/<host>/vault.yml).
+#   The candidate is checked in Vault before it is imported (#137):
+#   - valid n8n-readonly token -> imported (upsert by credential id);
+#   - stale (revoked/expired/missing) but the token n8n already has is
+#     valid -> n8n keeps its token, the stale vault.yml value is reported
+#     and NOT imported (06.1 renews n8n's own token since #133, so the
+#     vault.yml copy easily falls behind);
+#   - neither valid -> stops with the command to mint a new one
+#     (06.1 + 06.2 with -e n8n_vault_token_mint=true).
+#   Keep the stored token per host: every host runs its own Vault.
 #
 # Idempotent: packages are installed only when missing; credential
 #             import is an upsert by id, so re-runs refresh secrets
@@ -35,6 +38,7 @@
   vars:
     n8n_container: "n8n-server"
     n8n_url: "http://localhost:5678"
+    vault_url: "http://127.0.0.1:8200"
 
     # Pin versions — "latest" makes deployments non-reproducible.
     n8n_community_packages:
@@ -93,13 +97,9 @@
         that:
           - lookup('vars', item, default='') | string | length > 0
         fail_msg: >-
-          '{{ item }}' is empty. For the Vault token: either run this playbook
-          in the same 00_main.yml run as 06.1 on a fresh Vault (Section 7 mints
-          a new token), or set vault_n8n_vault_token in ansible-vault.
-          A renewal in 06.1 does not return the token value.
+          '{{ item }}' is empty (host_vars/<host>/vault.yml or group_vars).
         quiet: true
       loop:
-        - n8n_vault_token_effective
         - vault_address
         - vault_postgres_password
         - vault_gemini_api_key
@@ -109,14 +109,65 @@
         - postgres_database
         - postgres_user
 
-    # Shows only the SOURCE of the token, never its value.
-    - name: "[06.2.0.2] Report where the n8n Vault token came from"
+    # ------------------------------------------------------------
+    # Vault token: validate before it overwrites n8n's credential (#137).
+    # Never prints a token value.
+    # ------------------------------------------------------------
+    - name: "[06.2.0.2] Look up the candidate Vault token"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/token/lookup"
+        method: POST
+        headers: { X-Vault-Token: "{{ effective_root_token | default(vault_root_token) }}" }
+        body_format: json
+        body: { token: "{{ n8n_vault_token_effective }}" }
+        status_code: [200, 400, 403]
+      register: n8n_vault_candidate
+      when: n8n_vault_token_effective | length > 0
+      no_log: true
+
+    - name: "[06.2.0.2a] Is the candidate a valid n8n-readonly token?"
+      ansible.builtin.set_fact:
+        n8n_vault_candidate_ok: >-
+          {{ (n8n_vault_candidate.status | default(0)) == 200
+             and 'n8n-readonly' in (n8n_vault_candidate.json.data.policies | default([])) }}
+
+    - name: "[06.2.0.2b] Candidate not valid: check the token n8n already has"
+      ansible.builtin.include_tasks: tasks/n8n_vault_token_state.yml
+      vars:
+        n8n_vt_root_token: "{{ effective_root_token | default(vault_root_token) }}"
+      when: not n8n_vault_candidate_ok
+
+    - name: "[06.2.0.2c] Stop when neither token is valid"
+      ansible.builtin.fail:
+        msg: >-
+          No valid n8n-readonly Vault token: the one from
+          {{ 'this run (06.1)' if (n8n_vault_token_from_deploy | length > 0) else 'vault.yml (vault_n8n_vault_token)' }}
+          is {{ 'missing' if (n8n_vault_token_effective | length == 0) else 'revoked, expired or not n8n-readonly' }},
+          and n8n's current token is not valid either. Mint a new one and load it in ONE run:
+          ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml 06_2_n8n_bootstrap.yml
+          --limit <host> -e n8n_vault_token_mint=true
+      when:
+        - not n8n_vault_candidate_ok
+        - (n8n_vt_cred_accessor | default('', true)) | length == 0
+
+    - name: "[06.2.0.2d] Credentials to import (n8n keeps its token when the candidate is stale)"
+      ansible.builtin.set_fact:
+        n8n_credentials_to_import: >-
+          {{ n8n_credentials if n8n_vault_candidate_ok
+             else (n8n_credentials | rejectattr('type', 'equalto', 'hashiCorpVaultApi') | list) }}
+
+    # Shows only the SOURCE and the decision, never a token value.
+    - name: "[06.2.0.2e] Report the n8n Vault token decision"
       ansible.builtin.debug:
         msg: >-
-          n8n Vault token source:
-          {{ 'minted by 06.1 in this run - save it to ansible-vault (host_vars) for future renew-only runs'
-             if (n8n_vault_token_from_deploy | length > 0)
-             else 'ansible-vault (vault_n8n_vault_token)' }}
+          {{ ('n8n Vault token: importing the one '
+              ~ ('minted by 06.1 in this run (accessor ' ~ n8n_token_create.json.auth.accessor ~ ')'
+                 if (n8n_vault_token_from_deploy | length > 0) else 'from vault.yml (vault_n8n_vault_token)')
+              ~ ' — valid n8n-readonly token.')
+             if n8n_vault_candidate_ok else
+             ('n8n Vault token: vault.yml value is stale (missing, revoked or expired) — NOT imported; '
+              ~ 'n8n keeps its valid token (accessor ' ~ n8n_vt_cred_accessor ~ '). '
+              ~ 'Update vault_n8n_vault_token in host_vars/' ~ inventory_hostname ~ '/vault.yml or leave it empty.') }}
 
     - name: "[06.2.0.3] Wait for n8n to become healthy"
       ansible.builtin.uri:
@@ -193,7 +244,7 @@
       block:
         - name: "[06.2.2.1] Stage credentials file on host (plaintext secrets)"
           ansible.builtin.copy:
-            content: "{{ n8n_credentials | to_json }}"
+            content: "{{ n8n_credentials_to_import | to_json }}"
             dest: "/tmp/n8n_credentials.json"
             mode: '0600'
           no_log: true
