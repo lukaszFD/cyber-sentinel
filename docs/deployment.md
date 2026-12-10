@@ -93,8 +93,9 @@ vault_n8n_alert_to: ""             # alert recipient (defaults to the sender)
 # Shown once by playbook 06.1 on this host's first Vault init
 vault_root_token: ""
 vault_unseal_keys: []
-# Shown once by 06.1 when it mints the n8n token; with the accessor set,
-# later runs renew the token instead of minting a new one
+# n8n's Vault token: 06.1 prints only the accessor (never the token);
+# the token itself is needed only for standalone 06.2 runs (read it from
+# n8n: export:credentials --id=1QU8HZJWvrIPg75B --decrypted on the host)
 vault_n8n_vault_token: ""
 vault_n8n_token_accessor: ""
 ```
@@ -107,7 +108,10 @@ echo "your_passphrase" > ansible/.vault_pass && chmod 600 ansible/.vault_pass
 ```
 
 !!! danger "Vault keys are shown once"
-The first run of playbook 06.1 on a host initialises its HashiCorp Vault and prints `vault_root_token` and `vault_unseal_keys` exactly once, and the n8n token with its accessor. Copy them into `host_vars/<host>/vault.yml` straight away and keep an offline backup. Losing the unseal keys means losing all Vault data. On later runs 06.1 checks the root token against the host's Vault and stops with a clear message when it belongs to another host.
+The first run of playbook 06.1 on a host initialises its HashiCorp Vault and prints `vault_root_token` and `vault_unseal_keys` exactly once, and the accessor of the n8n token (the token itself goes straight into n8n through 06.2 in the same run and is never printed). Copy them into `host_vars/<host>/vault.yml` straight away and keep an offline backup. Losing the unseal keys means losing all Vault data. On later runs 06.1 checks the root token against the host's Vault and stops with a clear message when it belongs to another host.
+
+!!! note "n8n's Vault token on re-runs"
+    On an initialized Vault, 06.1 reads the token n8n actually uses from its "HashiCorp Vault account" credential and renews it, even when `vault_n8n_token_accessor` is missing in host_vars (it then prints the accessor to add). It never mints a token on a re-run unless asked: when n8n's token is revoked or expired, run 06.1 and 06.2 together with `-e n8n_vault_token_mint=true`. Leftover `n8n-readonly` tokens are listed at the end of 06.1; `ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit <host>` shows them and `-e n8n_vault_revoke_orphans=true` revokes every one except n8n's.
 
 ## Run
 

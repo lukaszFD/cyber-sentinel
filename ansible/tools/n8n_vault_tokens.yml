@@ -1,0 +1,68 @@
+---
+# ============================================================
+# Cyber Sentinel — n8n's Vault tokens: report, optional orphan cleanup (#133)
+# ============================================================
+# Shows the accessor of the token n8n actually uses (from its
+# "HashiCorp Vault account" credential) and every other token with the
+# n8n-readonly policy. Never prints a token value.
+#
+#   cd ansible
+#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit vm-prox-dev
+#   # revoke every n8n-readonly token except the one n8n uses:
+#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit vm-prox-dev \
+#     -e n8n_vault_revoke_orphans=true
+#
+# Needs Vault unsealed and vault_root_token in the host's vault.yml.
+# The last line is machine-readable for tools/test_n8n_vault_token.sh:
+#   N8N_VT cred=<accessor or -> count=<n> orphans=<a,b or ->
+# ============================================================
+
+- name: n8n Vault tokens
+  hosts: all_servers
+  gather_facts: false
+  vars:
+    vault_url: "http://127.0.0.1:8200"
+    n8n_vt_root_token: "{{ vault_root_token }}"
+    revoke: "{{ n8n_vault_revoke_orphans | default(false) | bool }}"
+
+  tasks:
+    - name: Read the token state
+      ansible.builtin.include_tasks: ../tasks/n8n_vault_token_state.yml
+
+    - name: Orphans (n8n-readonly tokens n8n does not use)
+      ansible.builtin.set_fact:
+        n8n_vt_orphans: >-
+          {{ n8n_vt_readonly_accessors | map(attribute='accessor')
+             | reject('equalto', n8n_vt_cred_accessor) | list }}
+
+    - name: Refuse to revoke when n8n's own token is unknown
+      ansible.builtin.assert:
+        that: n8n_vt_cred_accessor | length > 0
+        fail_msg: >-
+          n8n's credential holds no valid n8n-readonly token, so every
+          n8n-readonly token would count as an orphan. Not revoking anything.
+      when: revoke
+
+    - name: Revoke orphaned n8n-readonly tokens
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/token/revoke-accessor"
+        method: POST
+        headers: { X-Vault-Token: "{{ n8n_vt_root_token }}" }
+        body_format: json
+        body: { accessor: "{{ item }}" }
+        status_code: [204]
+      loop: "{{ n8n_vt_orphans }}"
+      loop_control: { label: "{{ item }}" }
+      when: revoke
+      changed_when: true
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "n8n uses the token with accessor: {{ n8n_vt_cred_accessor | default('-', true) }}
+             {{ '(matches host_vars)' if n8n_vt_cred_accessor == (vault_n8n_token_accessor | default(''))
+                else '(host_vars vault_n8n_token_accessor: ' ~ (vault_n8n_token_accessor | default('missing', true)) ~ ')' }}"
+          - "n8n-readonly tokens: {{ n8n_vt_readonly_accessors | length }}"
+          - "{{ n8n_vt_readonly_accessors | map(attribute='accessor') | zip(n8n_vt_readonly_accessors | map(attribute='creation_time')) | map('join', ' created ') | list }}"
+          - "{{ ('revoked ' if revoke else 'orphans (revoke with -e n8n_vault_revoke_orphans=true): ') ~ (n8n_vt_orphans | join(', ') | default('none', true)) }}"
+          - "N8N_VT cred={{ n8n_vt_cred_accessor | default('-', true) }} count={{ (n8n_vt_readonly_accessors | length) - ((n8n_vt_orphans | length) if revoke else 0) }} orphans={{ (n8n_vt_orphans | join(',')) if (n8n_vt_orphans and not revoke) else '-' }}"
