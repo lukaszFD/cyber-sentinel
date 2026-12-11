@@ -7,6 +7,7 @@ One PostgreSQL 16 instance (`postgres_db`) with the `pgvector` and `pg_cron` ext
 | `cyber_sentinel` | DNS traffic, CTI results and verdicts — the data | `dns_log_processor`, n8n |
 | `cyber_sentinel_ai` | Everything that drives the AI pipeline — settings, prompts, allow-lists, audit, vector memory | AI Config UI, n8n, Tranco sync |
 | `cyber_sentinel_sandbox` | What the browser sandbox saw — requests, DNS, observables, CTI checks ([Data & CTI](sandbox/data.md)) | `sandbox_log_processor`, n8n *Sandbox Scan* |
+| `cyber_sentinel_dw` | Long-term daily facts — verdicts, DNS counts, API calls, prompt texts — kept after the 3-month retention and verdict resets | pg_cron job `dw_load_recent` |
 
 The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/postgres) and is applied in this order. Every file is idempotent and re-runs on each deployment.
 
@@ -17,7 +18,8 @@ The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel
 | 3 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
 | 4 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
 | 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role, check queue, session views |
-| 6 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
+| 6 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
+| 7 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
 
 **Tested on every pull request.** The *SQL migration test* job in CI (`.github/workflows/ci.yml`) builds the real `postgres_db` image (the pinned base from `images.yml`, with pg_cron preloaded) and renders the six files with test values, as Ansible does. It runs them in this order on a clean database and then a second time on the same database. It also runs the checks from 04.3 and 04.5, and prints the time per file. An SQL error or a statement that cannot run twice fails the pull request. Run it locally with `ansible/tools/test_sql_migration.py` (see its header).
 
@@ -150,14 +152,41 @@ erDiagram
 | `blocklist_render()` | Full content of the three list files. |
 | `blocklist_is_protected()` | TRUE when a manual allow-list entry covers the domain. |
 
+## Schema `cyber_sentinel_dw`
+
+Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukaszFD/cyber-sentinel/issues/74)). The source tables keep 3 months and `.db/reset_ai_verdicts.sql` deletes verdicts; this schema keeps a small copy for good: no partitions, no retention, not in `partitioned_tables()`, no foreign keys to the source tables.
+
+| Object | What it does |
+|---|---|
+| `fact_verdict` | One row per verdict: domain, IP, VirusTotal detections, rule and final score, `score_changed_by_ai`, AI status, model, prompt version, error, cited history count, and the latest finished Deep Recon (page status, confirms / contradicts, confidence, proposed score, recon prompt version). No evidence JSON. Kept when the verdict is reset. |
+| `fact_dns_daily` | DNS queries per day, `query_type` and `record_type` (`*` = whole day, `-` = no record type): queries, distinct domains, distinct clients. **Counts only — no domain names, no client IPs.** An empty day has a `*` row with zeros. |
+| `fact_api_daily` | Outgoing API calls per day, provider, caller and outcome. |
+| `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
+| `etl_log` | One row per loaded day (`ok` / `error`, row counts, error text) and per prompt snapshot. |
+| `load_day(date)` | Reloads one day: verdict facts are upserted (never deleted), DNS and API facts replaced. |
+| `load_recent(n)` | The last *n* completed days, each in its own sub-transaction — a failing day is logged and the others still load. Also takes a prompt snapshot. |
+
+**Day boundary** — every fact uses the calendar day in **Europe/Warsaw** (winter 23:00–23:00 UTC, summer 22:00–22:00 UTC). The source columns are UTC: the Postgres server runs in `Etc/UTC`, so `dns_queries.timestamp` and `verdict_audit.analyzed_at` hold UTC; `api_call_log.called_at` has a time zone. VirusTotal's quota resets at 00:00 UTC, so a `fact_api_daily` day is not a quota day.
+
+**Loading** — pg_cron job `dw_load_recent` runs `load_recent(8)` daily at 02:30 UTC: the 8-day window picks up Deep Recon results that finish after the verdict's day. Today is never loaded half-done. Playbook 04.3 backfills the last 95 days once, while `etl_log` has no successful load. The UI role and the app role (n8n) can read the schema; only `postgres` can run the load functions.
+
+**Backup** — once a source partition is dropped, its facts exist only here and cannot be rebuilt: this schema must be in the PostgreSQL backup ([#63](https://github.com/lukaszFD/cyber-sentinel/issues/63)).
+
+```sql
+SELECT job, day, status, row_counts, error, finished_at FROM cyber_sentinel_dw.etl_log ORDER BY id DESC LIMIT 20;
+SELECT day, queries, distinct_domains, distinct_clients FROM cyber_sentinel_dw.fact_dns_daily
+ WHERE query_type = '*' ORDER BY day DESC LIMIT 14;
+SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as postgres)
+```
+
 ## Roles
 
 | Role | Access |
 |---|---|
 | `postgres` | Superuser; runs the deployment scripts and pg_cron jobs. |
-| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`). |
+| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`); read-only on `cyber_sentinel_dw`. |
 | `sandbox_ingest` (`sandbox_db_user`) | `sandbox_log_processor` only: EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. |
-| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts are read-only, one prompt of each kind always active, malicious levels stay a contiguous top range). |
+| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts are read-only, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
 Passwords come from `vault.yml` and are copied to HashiCorp Vault.
 
@@ -169,6 +198,8 @@ Passwords come from `vault.yml` and are copied to HashiCorp Vault.
 |---|---|---|
 | `evt_drop_old_partitions` | 02:00 | Drops partitions older than 3 months (same for all tables, so links between them stay complete) |
 | `evt_add_future_partitions` | 03:00 | Creates partitions for the next 3 months |
+
+A third job, `dw_load_recent` (daily 02:30 UTC), copies daily facts into `cyber_sentinel_dw` before they age out (see above).
 
 ```sql
 SELECT * FROM cyber_sentinel.v_partition_info;
