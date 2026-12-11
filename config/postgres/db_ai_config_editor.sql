@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.6 (read-only cyber_sentinel_dw — long-term facts, #74)
 -- Version: 1.5 (ai_settings: UPDATE(text_value) for the AI model setting, #144)
 -- Version: 1.4 (Sandbox page: read-only access to cyber_sentinel_sandbox)
 -- ============================================
@@ -60,6 +61,8 @@
 --   v_pending_checks / v_urlscan_budget / ingest_state  SELECT (Sandbox page;
 --                                              written by sandbox_log_processor
 --                                              and n8n)
+--   cyber_sentinel_dw.dim_prompt / fact_verdict / fact_dns_daily /
+--   fact_api_daily / etl_log                   SELECT (long-term facts, #74)
 --
 --   ai_settings has no INSERT/DELETE on purpose: every key is read by
 --   cyber_sentinel_ai.setting(), which RAISES on a missing key — deleting
@@ -575,6 +578,16 @@ GRANT SELECT ON cyber_sentinel_sandbox.url_events, cyber_sentinel_sandbox.dns_qu
                 cyber_sentinel_sandbox.ingest_state, cyber_sentinel_sandbox.v_sessions,
                 cyber_sentinel_sandbox.v_event_sessions, cyber_sentinel_sandbox.v_latest_checks,
                 cyber_sentinel_sandbox.v_pending_checks, cyber_sentinel_sandbox.v_urlscan_budget
+    TO "{{ ai_config_db_user }}";
+
+-- Long-term facts (db_dw.sql, playbook 04.3, #74): read-only, for the
+-- Verdicts page and long-range stats. Counts only for DNS — the role still
+-- has no access to cyber_sentinel.dns_queries. The load functions stay
+-- postgres-only (EXECUTE revoked from PUBLIC in db_dw.sql).
+GRANT USAGE ON SCHEMA cyber_sentinel_dw TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
+                cyber_sentinel_dw.fact_dns_daily, cyber_sentinel_dw.fact_api_daily,
+                cyber_sentinel_dw.etl_log
     TO "{{ ai_config_db_user }}";
 
 -- The n8n app role keeps full access to the AI schema (default privileges
