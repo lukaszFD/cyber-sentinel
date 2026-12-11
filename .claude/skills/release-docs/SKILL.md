@@ -37,7 +37,7 @@ Pick the version (semver): breaking upgrade or data migration → major; new fea
 
 ## 4. Docs pages
 
-Update the pages for what changed: `docs/n8n.md`, `docs/database.md`, `docs/architecture.md` (+ `docs/assets/cyber_sentinel_flow.svg`), `docs/deployment.md`, `docs/docker-compose.md`, `docs/security.md`, `docs/sandbox/`. `docs/future-roadmap.md` holds direction only: remove delivered items and keep the links to the epics. Check the site builds if mkdocs is available: `mkdocs build --strict`.
+Update the pages for what changed: `docs/n8n.md`, `docs/database.md`, `docs/architecture.md` (+ `docs/assets/cyber_sentinel_flow.svg`), `docs/deployment.md`, `docs/docker-compose.md`, `docs/security.md`, `docs/sandbox/`. `docs/future-roadmap.md` holds direction only: remove delivered items and keep the links to the epics. Check the site builds: MkDocs (Material) lives in a venv, not on PATH — on the Mac `~/mkdocs_venv/bin/mkdocs build --strict` (a build without warnings is required). To show the user the pages: `NO_MKDOCS_2_WARNING=1 ~/mkdocs_venv/bin/mkdocs serve -a 127.0.0.1:8000` in the background, then open `http://127.0.0.1:8000/cyber-sentinel/` (the site path comes from `site_url`; `/releases/` without the prefix is a 404) and tell the user which pages and sections changed.
 
 ## 5. Pull request
 
