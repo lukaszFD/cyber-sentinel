@@ -13,7 +13,7 @@
   {% for r in rows %}
     <tr class="{{ 'row-active' if r.is_active }}">
       <td class="mono"><a href="{{ url_for('prompt_edit', version=r.version) }}">{{ r.version }}</a></td>
-      <td>{% if r.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}</td>
+      <td>{% if r.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}{% if r.uses %} <span class="tag" title="Used by {{ r.uses }} verdict(s): text locked, cannot be deleted">used · {{ r.uses }}</span>{% endif %}</td>
       <td>{{ r.notes or '' }}</td>
       <td class="muted small nowrap">{{ r.lines or 0 }} lines · {{ r.chars }} chars</td>
       <td class="nowrap muted small">{{ r.created_at|dt }}</td>
@@ -25,10 +25,12 @@
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <button class="btn small primary" type="submit">Activate</button>
         </form>
+        {% if not r.uses %}
         <form method="post" action="{{ url_for('prompt_delete', version=r.version) }}" data-confirm="Delete version {{ r.version }}? This cannot be undone (the text stays in the change log).">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <button class="btn small danger" type="submit">Delete</button>
         </form>
+        {% endif %}
         {% endif %}
       </td>
     </tr>

@@ -115,7 +115,7 @@ erDiagram
 | `api_alert_log` | Providers e-mailed for crossing `api_alert_threshold_pct`, one row per UTC day. |
 | `ops_settings` | Text settings Failure Guard needs while Vault may be down (e-mail sender and recipient). Written by playbook 04.3. |
 | `workflow_failure_alerts` | Workflows Failure Guard stopped: failures, first failure, failed node, error. |
-| `verdict_audit` | Per verdict: rule score, final score, what the agent changed and why, model, prompt version, evidence. Also the "already analysed" cache. |
+| `verdict_audit` | Per verdict: rule score, final score, the model's `proposed_score` before the clamp, what the agent changed and why, model, prompt version and `prompt_sha256` (hash of the template text), evidence. Also the "already analysed" cache. |
 | `verdict_vectors` | Vector memory of past verdicts (3072-dim Gemini embeddings) searched by the agent's `historical_verdicts` tool. |
 | `pihole_block_log` | Every automatic Pi-hole block attempt and its result. |
 | `v_pending_recon` | Deep Recon queue: verdicts with score ≥ `recon_min_score` from the last `recon_lookback_days`, without a recent recon of the same domain. Empty while `recon_enabled = 0`. |
@@ -158,7 +158,7 @@ Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukas
 
 | Object | What it does |
 |---|---|
-| `fact_verdict` | One row per verdict: domain, IP, VirusTotal detections, rule and final score, `score_changed_by_ai`, AI status, model, prompt version, error, cited history count, and the latest finished Deep Recon (page status, confirms / contradicts, confidence, proposed score, recon prompt version). No evidence JSON. Kept when the verdict is reset. |
+| `fact_verdict` | One row per verdict: domain, IP, VirusTotal detections, rule, final and proposed score, `score_changed_by_ai`, `prompt_sha256`, AI status, model, prompt version, error, cited history count, and the latest finished Deep Recon (page status, confirms / contradicts, confidence, proposed score, recon prompt version). No evidence JSON. Kept when the verdict is reset. |
 | `fact_dns_daily` | DNS queries per day, `query_type` and `record_type` (`*` = whole day, `-` = no record type): queries, distinct domains, distinct clients. **Counts only — no domain names, no client IPs.** An empty day has a `*` row with zeros. |
 | `fact_api_daily` | Outgoing API calls per day, provider, caller and outcome. |
 | `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
@@ -186,7 +186,7 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | `postgres` | Superuser; runs the deployment scripts and pg_cron jobs. |
 | app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`); read-only on `cyber_sentinel_dw`. |
 | `sandbox_ingest` (`sandbox_db_user`) | `sandbox_log_processor` only: EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. |
-| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts are read-only, one prompt of each kind always active, malicious levels stay a contiguous top range). |
+| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
 Passwords come from `vault.yml` and are copied to HashiCorp Vault.
 

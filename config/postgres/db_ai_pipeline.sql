@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 2.7.0 (Section 5b: verdict_audit.proposed_score and prompt_sha256,
+--               index for the used-prompt-version lock, #75)
 -- Version: 2.6.3 (Section 2b: ai_settings.text_value and the ai_model key —
 --               one Gemini model name for all AI workflows and their audit, #144)
 -- Version: 2.6.2 (ai_enabled: rule-only verdicts without calling Gemini, #117)
@@ -291,6 +293,39 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.verdict_audit (
     );
 CREATE INDEX IF NOT EXISTS idx_verdict_audit_observable
     ON cyber_sentinel_ai.verdict_audit (fqdn, observable_ip, analyzed_at DESC);
+
+-- ============================================
+-- SECTION 5b: AUDIT ATTRIBUTION (#75)
+-- ============================================
+-- proposed_score  the model's score BEFORE the workflow clamps it to
+--                 rule_score ± ai_max_deviation (NULL when the AI was not
+--                 called or failed) — shows how often the model wanted more.
+-- prompt_sha256   sha256 (hex) of the prompt TEMPLATE text the verdict used
+--                 (prompt_templates.system_prompt, before placeholders are
+--                 filled); the same hash as cyber_sentinel_dw.dim_prompt, so
+--                 the exact text can always be looked up.
+-- A version that verdicts used is locked against edits and deletes
+-- (guard triggers in db_ai_config_editor.sql); the index serves that check.
+ALTER TABLE cyber_sentinel_ai.verdict_audit ADD COLUMN IF NOT EXISTS proposed_score INT;
+ALTER TABLE cyber_sentinel_ai.verdict_audit ADD COLUMN IF NOT EXISTS prompt_sha256  CHAR(64);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'cyber_sentinel_ai.verdict_audit'::regclass
+                      AND conname = 'verdict_audit_proposed_score_range') THEN
+        ALTER TABLE cyber_sentinel_ai.verdict_audit ADD CONSTRAINT verdict_audit_proposed_score_range
+            CHECK (proposed_score BETWEEN 1 AND 5);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'cyber_sentinel_ai.verdict_audit'::regclass
+                      AND conname = 'verdict_audit_prompt_sha256_hex') THEN
+        ALTER TABLE cyber_sentinel_ai.verdict_audit ADD CONSTRAINT verdict_audit_prompt_sha256_hex
+            CHECK (prompt_sha256 ~ '^[0-9a-f]{64}$');
+    END IF;
+END
+$$;
+CREATE INDEX IF NOT EXISTS idx_verdict_audit_prompt_version
+    ON cyber_sentinel_ai.verdict_audit (prompt_version);
 
 -- ============================================
 -- SECTION 6: VECTOR MEMORY (Postgres PGVector Store node format)
@@ -1386,6 +1421,8 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.deep_recon (
 CREATE INDEX IF NOT EXISTS idx_deep_recon_result  ON cyber_sentinel_ai.deep_recon (analysis_result_id);
 CREATE INDEX IF NOT EXISTS idx_deep_recon_fqdn    ON cyber_sentinel_ai.deep_recon (fqdn, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_deep_recon_started ON cyber_sentinel_ai.deep_recon (started_at DESC);
+-- Used-version lock of recon prompts (#75, db_ai_config_editor.sql).
+CREATE INDEX IF NOT EXISTS idx_deep_recon_prompt_version ON cyber_sentinel_ai.deep_recon (prompt_version);
 
 -- Same shape and rules as prompt_templates (exactly one active version;
 -- guards in db_ai_config_editor.sql). Placeholders resolved by the workflow
