@@ -75,7 +75,7 @@ ACTIVE_SHA=$(q "SELECT encode(sha256(convert_to(system_prompt, 'UTF8')), 'hex') 
 docker exec n8n-server sh -c 'rm -rf /tmp/cs_t75 && n8n export:workflow --id=ILhKRbyvF5NaIRYL --output=/tmp/cs_t75.json >/dev/null 2>&1'
 WF=$(docker exec n8n-server cat /tmp/cs_t75.json); docker exec n8n-server rm -f /tmp/cs_t75.json
 node_param() {  # $1 node, $2 param
-  docker exec -i -e WF="$WF" -e NODE="$1" -e PARAM="$2" n8n-server node -e '
+  docker exec -e WF="$WF" -e NODE="$1" -e PARAM="$2" n8n-server node -e '
     let w = JSON.parse(process.env.WF); if (Array.isArray(w)) w = w[0];
     const n = w.nodes.find(x => x.name === process.env.NODE);
     process.stdout.write(n ? String(n.parameters[process.env.PARAM]) : "");'
