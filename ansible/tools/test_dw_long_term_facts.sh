@@ -10,8 +10,8 @@
 #
 # Run from the control machine against dev or UAT (never prod):
 #
-#   ansible/tools/test_dw_long_term_facts.sh dev
-#   ansible/tools/test_dw_long_term_facts.sh uat
+#   ansible/tools/test_dw_long_term_facts.sh dev [--cron]
+#   ansible/tools/test_dw_long_term_facts.sh uat [--cron]
 #
 # Read-only, except W9/W10, which run inside BEGIN … ROLLBACK.
 #
@@ -38,6 +38,10 @@
 #       cannot EXECUTE load_day; the UI role still cannot read dns_queries
 #   W12 dim_prompt holds the active version of each prompt family with the
 #       sha256 of its current text
+#   W13 (--cron) pg_cron really runs the nightly command: a one-off job
+#       dw_cron_probe with the command of dw_load_recent is scheduled for the
+#       next minute; cron.job_run_details must say 'succeeded' and etl_log
+#       must get new 'ok' rows; the probe job is removed afterwards
 #
 # Baseline (before #74): W0 PASS, W1 FAIL and W2–W12 not run (no schema).
 # After: all PASS.
@@ -45,6 +49,7 @@
 set -uo pipefail
 
 env="${1:-}"
+mode="${2:-}"
 case "$env" in
   dev) host=dev ;;
   uat) host=uat ;;
@@ -53,7 +58,7 @@ esac
 
 echo "== #74 cyber_sentinel_dw test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
 
-ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
+ssh -o BatchMode=yes "$host" MODE="$mode" bash -s <<'REMOTE'
 set -uo pipefail
 q() { docker exec -i postgres_db sh -c 'psql -U "$POSTGRES_USER" -d cyber_intelligence -XAtq -v ON_ERROR_STOP=1' 2>&1 <<<"$1"; }
 failed=0
@@ -169,6 +174,27 @@ r=$(q "SELECT string_agg(s.family || ':' || COALESCE(d.version, 'missing'), ' ' 
                FROM cyber_sentinel_ai.blocklist_prompt_templates WHERE is_active) s
        LEFT JOIN cyber_sentinel_dw.dim_prompt d ON d.family = s.family AND d.version = s.version AND d.sha256 = s.h")
 ok W12 "$( [ -n "$r" ] && ! grep -q missing <<<"$r" && echo 1 || echo 0)" "active prompts in dim_prompt with current sha256: ${r:-none}"
+
+if [ "$MODE" = "--cron" ]; then
+  cmd=$(q "SELECT command FROM cron.job WHERE jobname = 'dw_load_recent'")
+  before=$(q "SELECT COALESCE(max(id), 0) FROM cyber_sentinel_dw.etl_log")
+  # next full minute, at least 20 s away
+  at=$(q "SELECT to_char(date_trunc('minute', now() + interval '80 seconds'), 'MI HH24')")
+  q "SELECT cron.schedule('dw_cron_probe', '${at% *} ${at#* } * * *', \$\$${cmd}\$\$)" >/dev/null
+  echo "   W13 probe scheduled at ${at#* }:${at% *} UTC, waiting…"
+  r=""
+  for _ in $(seq 1 18); do
+    sleep 10
+    r=$(q "SELECT d.status FROM cron.job_run_details d JOIN cron.job j ON j.jobid = d.jobid
+            WHERE j.jobname = 'dw_cron_probe' AND d.status IN ('succeeded', 'failed') ORDER BY d.start_time DESC LIMIT 1")
+    [ -n "$r" ] && break
+  done
+  n=$(q "SELECT count(*) || ' ok / ' || count(*) FILTER (WHERE status = 'error') || ' error'
+           FROM cyber_sentinel_dw.etl_log WHERE id > $before")
+  q "SELECT cron.unschedule('dw_cron_probe')" >/dev/null
+  ok W13 "$( [ "$r" = succeeded ] && [[ "$n" == *" / 0 error" ]] && [ "${n%% *}" -gt 0 ] && echo 1 || echo 0)" \
+     "pg_cron probe run: ${r:-no run in 3 min}; new etl_log rows: $n"
+fi
 
 echo "$([ $failed = 0 ] && echo PASS || echo FAIL): $failed failed check(s)"
 exit $failed
