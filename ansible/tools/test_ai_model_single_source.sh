@@ -40,6 +40,8 @@
 #       row has ai_model = that model and ai_status = 'ok'
 #   For the test e-mail alerts, Pi-hole auto-block and Deep Recon are
 #   switched off; ai_model and the switches are restored at the end (trap).
+#   An inactive main workflow is published for the test and unpublished
+#   again at the end (n8n restarts twice).
 #   The re-queued pair loses its old verdict (data change: dev freely, UAT
 #   only with the user's OK).
 #
@@ -158,7 +160,19 @@ if [ "$MODE" = "--e2e" ]; then
             'pihole_block_enabled', cyber_sentinel_ai.setting('pihole_block_enabled'),
             'recon_enabled', cyber_sentinel_ai.setting('recon_enabled'))")
   echo "   saved: $orig"
+  published=0
+  n8n_restart() {
+    docker restart n8n-server >/dev/null
+    for _ in $(seq 1 30); do
+      docker exec n8n-server wget -qO- http://localhost:5678/healthz >/dev/null 2>&1 && return 0; sleep 5
+    done
+    echo "   WARN n8n not healthy after restart"
+  }
   restore() {
+    if [ "$published" = 1 ]; then
+      docker exec n8n-server n8n unpublish:workflow --id=ILhKRbyvF5NaIRYL >/dev/null 2>&1
+      n8n_restart; echo "   main workflow unpublished again (it was inactive before the test)"
+    fi
     q "UPDATE cyber_sentinel_ai.ai_settings s SET
          text_value = CASE WHEN s.key = 'ai_model' THEN o->>'ai_model' ELSE s.text_value END,
          value      = CASE WHEN s.key = 'ai_model' THEN NULL ELSE (o->>s.key)::numeric END
@@ -171,7 +185,12 @@ if [ "$MODE" = "--e2e" ]; then
      UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key IN ('pihole_block_enabled', 'recon_enabled');" >/dev/null
 
   main_active=$(jq -r '.[0].active' <<<"$facts")
-  [ "$main_active" = true ] || echo "   WARN main workflow is not active — E1/E2 will time out (publish it first)"
+  if [ "$main_active" != true ]; then
+    # Published only for the test (switches above are already off); restore() unpublishes it.
+    docker exec n8n-server n8n publish:workflow --id=ILhKRbyvF5NaIRYL 2>&1 | tail -1
+    published=1; n8n_restart
+    echo "   main workflow published for the test"
+  fi
 
   # Newest AI-analysed pair that is still visible in dns_queries, not allow-listed, not blocked.
   pair=$(q "SELECT va.fqdn || '|' || va.observable_ip || '|' || (SELECT max(id) FROM cyber_sentinel.dns_queries d
