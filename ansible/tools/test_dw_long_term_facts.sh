@@ -138,13 +138,13 @@ r=$(q "BEGIN;
 SELECT 1 FROM cyber_sentinel_dw.load_day((now() AT TIME ZONE 'Europe/Warsaw')::date - 1);
 CREATE TEMP TABLE w10a AS SELECT md5(string_agg(t::text, '|' ORDER BY t::text)) AS h FROM (
    SELECT day, query_type, record_type, queries, distinct_domains, distinct_clients FROM cyber_sentinel_dw.fact_dns_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1
-   UNION ALL SELECT day, provider, caller, outcome, calls, 0, 0 FROM cyber_sentinel_dw.fact_api_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1) t;
+   UNION ALL SELECT day, provider, caller || '/' || outcome, calls, 0, 0 FROM cyber_sentinel_dw.fact_api_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1) t;
 SELECT 1 FROM cyber_sentinel_dw.load_day((now() AT TIME ZONE 'Europe/Warsaw')::date - 1);
 SELECT 'W10=' || (w10a.h = md5(string_agg(t::text, '|' ORDER BY t::text)))::text || ','
        || (SELECT status FROM cyber_sentinel_dw.etl_log WHERE job = 'load_day' ORDER BY id DESC LIMIT 1)
   FROM w10a, (
    SELECT day, query_type, record_type, queries, distinct_domains, distinct_clients FROM cyber_sentinel_dw.fact_dns_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1
-   UNION ALL SELECT day, provider, caller, outcome, calls, 0, 0 FROM cyber_sentinel_dw.fact_api_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1) t
+   UNION ALL SELECT day, provider, caller || '/' || outcome, calls, 0, 0 FROM cyber_sentinel_dw.fact_api_daily WHERE day = (now() AT TIME ZONE 'Europe/Warsaw')::date - 1) t
   GROUP BY w10a.h;
 ROLLBACK;" | grep '^W10=\|ERROR' | head -1)
 ok W10 "$(is "$r" "W10=true,ok")" "load_day(yesterday) twice: same rows, etl_log status = ${r#W10=} (want true,ok)"
