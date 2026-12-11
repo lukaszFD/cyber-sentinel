@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [Unreleased](#unreleased) | In progress (v2.7.0) | — | One `ai_model` setting for the Gemini model, long-term facts in `cyber_sentinel_dw`, audit attribution (`proposed_score`, `prompt_sha256`) and locked prompt versions |
 | [v2.6.2](#v262) | Stable | 10 December 2026 | `ai_enabled` switch (rule-only verdicts without Gemini), image bumps (n8n 2.50.9, Trivy image alerts 1027 → 704), Python 3.13 in the self-built images, n8n Vault token renewed instead of re-minted and never printed, CI scanners and tests |
 | [v2.6.1](#v261) | Stable | 9 December 2026 | Idempotent deploy (Postgres no longer restarts on every run), pinned Postgres base image with a collation check, one e-mail per verdict from Deep Recon, Deep Recon domain age, `N8N_PROXY_HOPS`, animated architecture diagram |
 | [v2.6.0](#v260) | Stable | 8 December 2026 | Nginx TLS from each environment's HashiCorp Vault PKI with daily renewal, UAT environment, Blocklists review buttons fixed |
@@ -18,6 +19,79 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 | [v1.0.2-rc1](#v102-rc1) | Release candidate | 5 May 2026 | 1–5 threat scale, partitioning, unified Vault playbook |
 | [v1.0.1](#v101) | Release | — | Ansible deployment |
 | [v1.0.0](#v100) | Release | — | First version |
+
+---
+
+## Unreleased
+
+Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no data is lost. Three changes, each tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75).
+
+### n8n
+
+- **One Gemini model setting** (#144). The model name was a constant `AI_MODEL` in three Code nodes, kept in sync by hand with the *Google Gemini Chat Model* nodes; a change in one place wrote the wrong model into the audit. Now the main workflow, Deep Recon and Blocklist Candidates all read `ai_settings.ai_model`: the chat model node calls `models/` + that name and the audit (`verdict_audit`, `deep_recon`, `blocklist_classifications`) records the same name. Default `gemini-3.1-flash-lite`.
+- **Audit attribution** (#75). *Load AI configuration* returns `prompt_sha256`, the hash of the active template text; *Parse AI Agent output* passes it on together with `proposed_score`, the model's own score before the clamp to `ai_max_deviation`; *Insert AI audit* stores both.
+
+### AI Config UI
+
+- **Settings, step 4 — AI model (Google Gemini)**: a text field for `ai_model`, checked against `gemini-…` model ids; a wrong value is refused with a message and the database refuses it as well. Saved values apply from the next workflow run. The Overview shows the model next to the other pipeline settings.
+- **Prompts (main, Deep Recon, blocklist)**: a version that produced verdicts shows *used · N*. Its text is read-only and it has no Delete button; saving a new text or deleting it is refused with "Copy it to a new version". The note stays editable. The same rule holds after a verdict reset, because the long-term facts remember the version.
+
+### SQL
+
+- `db_ai_pipeline.sql` 2.7.0: `ai_settings.text_value` (a row holds `value` or `text_value`, never both) and the text key `ai_model` (#144); `setting_text()`; `verdict_audit.proposed_score` (1–5) and `prompt_sha256` (64 hex), indexes on the prompt versions used by verdicts and Deep Recon (#75).
+- **New `db_dw.sql`** — schema `cyber_sentinel_dw` (#74): `fact_verdict` (one row per verdict, kept after resets; includes `proposed_score`, `prompt_sha256` and the latest finished Deep Recon), `fact_dns_daily` (counts only, no domain names, no client IPs), `fact_api_daily`, `dim_prompt` (every prompt text by hash), `etl_log`. Days are Europe/Warsaw calendar days. pg_cron job `dw_load_recent` reloads the last 8 days at 02:30 UTC; 04.3 backfills 95 days once. Read-only for the AI Config UI role and the n8n role. No partitions and no retention: this data must be in the PostgreSQL backup (#63).
+- `db_blocklists.sql` 1.3: index on `blocklist_classifications.prompt_version`.
+- `db_ai_config_editor.sql` 1.7: `UPDATE (value, text_value)` on `ai_settings`; read-only `cyber_sentinel_dw`; `prompt_use_count()` and the used-version lock in the three prompt guard triggers.
+
+### Tests
+
+New acceptance tests in `ansible/tools/`: `test_ai_model_single_source.sh` (static + `--e2e` with real Gemini verdicts), `test_dw_long_term_facts.sh` (+ `--cron`, a real pg_cron run), `test_audit_attribution.sh` (+ `--e2e`; the UI check uses Flask's test client against the real database). The CI SQL migration test runs `db_dw.sql` too.
+
+### Upgrading from v2.6.2
+
+**Deadline: before 2027-01-01** — on that day pg_cron drops the September 2026 partitions of `dns_queries` and `api_call_log`; deploy before it, or September is missing from the long-term facts.
+
+Vault must be unsealed before you start (06.1 unseals it).
+
+**1. Before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`):
+
+```bash
+docker exec postgres_db psql -U postgres -d cyber_intelligence -Atc "SHOW timezone"   # must be Etc/UTC (the DW day boundary assumes UTC)
+docker exec n8n-server n8n list:workflow --active=true                                # workflows to publish again after 04.6
+```
+
+**2. Deploy** (from `ansible/` on the Mac, YubiKey):
+
+```bash
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod      # ai_model, audit columns, cyber_sentinel_dw + 95-day backfill
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod # grants, prompt lock, UI with the AI model field
+ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod      # imports the three changed workflows INACTIVE
+ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod      # re-activates Failure Guard
+```
+
+Do not publish workflows on the RPi while 04.6 is running.
+
+**3. After the deploy**
+
+1. Publish again every workflow from step 1 except Failure Guard, then `docker restart n8n-server`.
+2. Check (read-only):
+
+    ```sql
+    SELECT text_value FROM cyber_sentinel_ai.ai_settings WHERE key = 'ai_model';                  -- gemini-3.1-flash-lite
+    SELECT status, count(*) FROM cyber_sentinel_dw.etl_log WHERE job = 'load_day' GROUP BY 1;     -- ok 95, no error
+    SELECT jobname, schedule FROM cron.job WHERE jobname = 'dw_load_recent';                      -- 30 2 * * *
+    ```
+
+3. The next day: `etl_log` has new `ok` rows from 02:30 UTC; the first new verdict has `proposed_score` and `prompt_sha256` in `verdict_audit`.
+
+### Tested
+
+Baseline on the old version and the same test after the change, on dev and UAT, plus a second deploy (idempotency):
+
+- **#144** (`test_ai_model_single_source.sh`): baseline 12 failed on dev and UAT (no setting, model hard-coded in 3 nodes and 3 constants). After: M0–M6 pass on both; e2e E1 (a non-existent probe model reaches Gemini, which answers "not found"; the verdict records the probe) and E2 (`gemini-flash-lite-latest` → `ai_status = ok`, model recorded) pass on both. The AI model field was saved in the UI on dev by the user; the UI form on UAT was not clicked.
+- **#74** (`test_dw_long_term_facts.sh`): baseline W1 failed on dev and UAT (no schema). After: W0–W12 pass on both (95 days backfilled, yesterday's DNS and API facts equal the live counts, a reset verdict keeps its fact row, `load_day` twice gives the same rows, UI role still cannot read `dns_queries`); W13 (a real pg_cron run) passes on both. CI migration test (clean DB + re-run) passes. Not seen yet: the first nightly run at 02:30 UTC.
+- **#75** (`test_audit_attribution.sh`): baseline A0 failed on dev and UAT. After: A0–A7 pass on both (the deployed *Insert AI audit* query stores both columns; the lock refuses edits and deletes for main, recon, blocklist and DW-only use, the note stays editable; the UI refuses with "Copy it to a new version"); e2e E1 passes on both (a real verdict with `proposed_score` and the active template's hash).
+- **Prod**: not deployed yet.
 
 ---
 

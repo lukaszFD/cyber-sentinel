@@ -138,7 +138,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 03 | `03_setup_system.yml` | Docker Engine, system packages, Pi 5 fan control |
 | 04.1 | `04_1_prepare_stack.yml` | Copies the compose file, Dockerfiles, configs and app sources |
 | 04.2 | `04_2_deploy_containers.yml` | Builds and starts the Docker Compose stack; recreates only containers whose image or config changed |
-| 04.3 | `04_3_db_postgres.yml` | PostgreSQL schema, partitioning, AI pipeline schema |
+| 04.3 | `04_3_db_postgres.yml` | PostgreSQL schema, partitioning, AI pipeline schema, long-term facts (`cyber_sentinel_dw`); on the first run with `db_dw.sql` it backfills the last 95 days ([database](database.md#schema-cyber_sentinel_dw)) |
 | 04.4 | `04_4_tranco_allowlist.yml` | Tranco allow-list: initial load + weekly cron |
 | 04.5 | `04_5_ai_config_editor.yml` | Database role for AI Config UI, rebuilds `ai-config-ui` |
 | 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, Portainer and n8n accounts, workflow import |
@@ -159,6 +159,8 @@ ansible-playbook 04_3_db_postgres.yml --limit rpi5-prod
 04.1 and 04.2 are idempotent: a re-run with nothing changed reports `changed=0` and restarts no container — Postgres included (the custom images are built with `BUILDX_NO_DEFAULT_ATTESTATIONS=1`: BuildKit's provenance attestation carries the build time and made every build a new image). `ansible/tools/test_deploy_idempotency.sh dev|uat` checks it.
 
 Order matters in two places: 04.1 must run before 04.2 (it stages the build contexts), and 04.5 must run after 04.3 (04.3 re-grants table privileges that 04.5 narrows again).
+
+04.3 and 04.5 also deploy the AI Config UI code and the database together: run both after a schema change, or the UI may not understand a new column (for example the `ai_model` text setting).
 
 ## Proxmox Restore (optional)
 
