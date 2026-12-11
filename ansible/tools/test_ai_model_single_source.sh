@@ -30,9 +30,10 @@
 #   M5  the AI config UI role (ai_config_editor) may UPDATE text_value
 #   M6  the database refuses an invalid model id ('models/x') for ai_model
 #
-# End-to-end (--e2e) — the main workflow must be published (active):
-#   Re-queues the newest AI-analysed verdict (same steps as
-#   .db/reset_ai_verdicts.sql) and waits for n8n to analyse it again, twice:
+# End-to-end (--e2e): sets vt_gate_min_malicious = 0 so the next observable
+#   of the queue goes to the AI (if the queue is empty, the verdict from
+#   E1 is re-queued with the steps of .db/reset_ai_verdicts.sql), and waits
+#   for the next new AI verdict, twice:
 #   E1  ai_model = a non-existent probe model -> the new verdict_audit row
 #       has ai_model = the probe and ai_status = 'failed' (Gemini was really
 #       called with the setting, not with a hard-coded name)
@@ -42,8 +43,8 @@
 #   switched off; ai_model and the switches are restored at the end (trap).
 #   An inactive main workflow is published for the test and unpublished
 #   again at the end (n8n restarts twice).
-#   The re-queued pair loses its old verdict (data change: dev freely, UAT
-#   only with the user's OK).
+#   The verdicts made by the test are deleted at the end (their pairs go
+#   back to the queue, as before the test); no older data is touched.
 #
 # Baseline (before the fix): M1–M4 FAIL (no setting, hard-coded model),
 # M5/M6 FAIL (no column). After: all PASS.
@@ -155,12 +156,10 @@ ok M6 "$(grep -q 'ai_settings_ai_model_format' <<<"$r" && echo 1 || echo 0)" "ai
 
 if [ "$MODE" = "--e2e" ]; then
   echo "-- e2e (alt model $ALT)"
-  orig=$(q "SELECT jsonb_build_object('ai_model', (SELECT text_value FROM cyber_sentinel_ai.ai_settings WHERE key='ai_model'),
-            'email_min_score', cyber_sentinel_ai.setting('email_min_score'),
-            'pihole_block_enabled', cyber_sentinel_ai.setting('pihole_block_enabled'),
-            'recon_enabled', cyber_sentinel_ai.setting('recon_enabled'))")
+  KEYS="'ai_model','email_min_score','pihole_block_enabled','recon_enabled','vt_gate_min_malicious'"
+  orig=$(q "SELECT jsonb_object_agg(key, COALESCE(text_value, value::text)) FROM cyber_sentinel_ai.ai_settings WHERE key IN ($KEYS)")
   echo "   saved: $orig"
-  published=0
+  published=0; created=""
   n8n_restart() {
     docker restart n8n-server >/dev/null
     for _ in $(seq 1 30); do
@@ -168,75 +167,72 @@ if [ "$MODE" = "--e2e" ]; then
     done
     echo "   WARN n8n not healthy after restart"
   }
+  requeue() {  # $1 = dns_queries.id — deletes the verdict(s) of that domain + IP pair (reset_ai_verdicts.sql)
+    sed "s/unnest(ARRAY\[[0-9, ]*\])/unnest(ARRAY[$1])/" /tmp/cs_reset_ai_verdicts.sql \
+      | docker exec -i postgres_db sh -c 'psql -U "$POSTGRES_USER" -d cyber_intelligence -XAtq -v ON_ERROR_STOP=1' 2>&1 | tail -2 | head -1
+  }
+  dq_of() {  # newest dns_queries.id of the pair behind verdict_audit.analysis_result_id $1
+    q "SELECT max(d.id) FROM cyber_sentinel.dns_queries d JOIN cyber_sentinel_ai.verdict_audit va
+         ON d.domain = va.fqdn AND d.response_ip = va.observable_ip WHERE va.analysis_result_id = $1"
+  }
   restore() {
     if [ "$published" = 1 ]; then
       docker exec n8n-server n8n unpublish:workflow --id=ILhKRbyvF5NaIRYL >/dev/null 2>&1
       n8n_restart; echo "   main workflow unpublished again (it was inactive before the test)"
     fi
+    # Test verdicts are removed: their pairs go back to the queue as before the test.
+    for id in $created; do d=$(dq_of "$id"); [ -n "$d" ] && echo "   cleanup verdict $id (dns_queries.id $d): $(requeue "$d")"; done
     q "UPDATE cyber_sentinel_ai.ai_settings s SET
-         text_value = CASE WHEN s.key = 'ai_model' THEN o->>'ai_model' ELSE s.text_value END,
-         value      = CASE WHEN s.key = 'ai_model' THEN NULL ELSE (o->>s.key)::numeric END
+         text_value = CASE WHEN s.text_value IS NOT NULL THEN o->>s.key END,
+         value      = CASE WHEN s.text_value IS NULL THEN (o->>s.key)::numeric END
        FROM (SELECT '$orig'::jsonb AS o) x
-       WHERE s.key IN ('ai_model', 'email_min_score', 'pihole_block_enabled', 'recon_enabled')" >/dev/null
-    echo "   restored: $(q "SELECT string_agg(key || '=' || COALESCE(text_value, value::text), ', ' ORDER BY key) FROM cyber_sentinel_ai.ai_settings WHERE key IN ('ai_model','email_min_score','pihole_block_enabled','recon_enabled')")"
+       WHERE s.key IN ($KEYS)" >/dev/null
+    echo "   restored: $(q "SELECT string_agg(key || '=' || COALESCE(text_value, value::text), ', ' ORDER BY key) FROM cyber_sentinel_ai.ai_settings WHERE key IN ($KEYS)")"
   }
   trap restore EXIT
+  # No e-mail, no Pi-hole block, no Deep Recon; gate 0 = every observable in the queue goes to the AI.
   q "UPDATE cyber_sentinel_ai.ai_settings SET value = 99 WHERE key = 'email_min_score';
-     UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key IN ('pihole_block_enabled', 'recon_enabled');" >/dev/null
+     UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key IN ('pihole_block_enabled', 'recon_enabled', 'vt_gate_min_malicious');" >/dev/null
 
   main_active=$(jq -r '.[0].active' <<<"$facts")
   if [ "$main_active" != true ]; then
     # Published only for the test (switches above are already off); restore() unpublishes it.
-    docker exec n8n-server n8n publish:workflow --id=ILhKRbyvF5NaIRYL 2>&1 | tail -1
+    docker exec n8n-server n8n publish:workflow --id=ILhKRbyvF5NaIRYL >/dev/null 2>&1
     published=1; n8n_restart
     echo "   main workflow published for the test"
   fi
 
-  # Newest AI-analysed pair that is still visible in dns_queries, not allow-listed, not blocked.
-  pair=$(q "SELECT va.fqdn || '|' || va.observable_ip || '|' || (SELECT max(id) FROM cyber_sentinel.dns_queries d
-                WHERE d.domain = va.fqdn AND d.response_ip = va.observable_ip)
-            FROM cyber_sentinel_ai.verdict_audit va
-            WHERE va.ai_status IN ('ok', 'failed')
-              AND EXISTS (SELECT 1 FROM cyber_sentinel.dns_queries d WHERE d.domain = va.fqdn AND d.response_ip = va.observable_ip
-                            AND d.timestamp > LOCALTIMESTAMP - make_interval(days => cyber_sentinel_ai.setting('cache_ttl_days')::int))
-              AND NOT cyber_sentinel_ai.is_allowlisted(va.fqdn)
-              AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.pihole_block_log b WHERE b.fqdn = va.fqdn AND b.status IN ('blocked','already_blocked'))
-            ORDER BY va.analyzed_at DESC LIMIT 1")
-  IFS='|' read -r fqdn ip dq_id <<<"$pair"
-  if [ -z "${dq_id:-}" ]; then ok E0 0 "no re-queueable AI-analysed verdict found ($pair)"; else
-  echo "   target: $fqdn $ip (dns_queries.id $dq_id)"
-
-  requeue() {
-    sed "s/unnest(ARRAY\[[0-9, ]*\])/unnest(ARRAY[$dq_id])/" /tmp/cs_reset_ai_verdicts.sql \
-      | docker exec -i postgres_db sh -c 'psql -U "$POSTGRES_USER" -d cyber_intelligence -XAtq -v ON_ERROR_STOP=1' 2>&1 | tail -1
-  }
-  wait_verdict() {  # $1 = start time; prints "ai_model|ai_status|ai_error" of the new row
+  wait_verdict() {  # $1 = start time; prints "id|fqdn|ai_model|ai_status|ai_error" of the first new AI row
     for _ in $(seq 1 120); do
-      row=$(q "SELECT ai_model || '|' || ai_status || '|' || left(COALESCE(ai_error, ''), 160)
+      row=$(q "SELECT analysis_result_id || '|' || fqdn || '|' || COALESCE(ai_model, '') || '|' || ai_status || '|' || left(COALESCE(ai_error, ''), 160)
                FROM cyber_sentinel_ai.verdict_audit
-               WHERE fqdn = '$fqdn' AND observable_ip = '$ip' AND analyzed_at > '$1'
-               ORDER BY analyzed_at DESC LIMIT 1")
+               WHERE analyzed_at > '$1' AND ai_status IN ('ok', 'failed')
+               ORDER BY analyzed_at LIMIT 1")
       [ -n "$row" ] && { echo "$row"; return; }
       sleep 10
     done
-    echo "timeout||no new verdict within 20 min"
+    echo "||timeout||no new AI verdict within 20 min"
   }
 
   for step in E1 E2; do
     model=$([ $step = E1 ] && echo gemini-cs-probe-nonexistent-144 || echo "$ALT")
     q "UPDATE cyber_sentinel_ai.ai_settings SET text_value = '$model' WHERE key = 'ai_model'" >/dev/null
     t0=$(q "SELECT LOCALTIMESTAMP")
-    echo "   $step requeue: $(requeue)"
-    IFS='|' read -r got status err <<<"$(wait_verdict "$t0")"
+    pending=$(q "SELECT count(*) FROM cyber_sentinel_ai.v_pending_observables")
+    if [ "${pending:-0}" = 0 ] && [ -n "$created" ]; then
+      last=${created##* }; echo "   $step queue empty — requeue verdict $last: $(requeue "$(dq_of "$last")")"
+    fi
+    echo "   $step ai_model=$model, queue=$pending, waiting for a new AI verdict…"
+    IFS='|' read -r id fqdn got status err <<<"$(wait_verdict "$t0")"
+    [ -n "$id" ] && created="$created $id"
     if [ $step = E1 ]; then
       ok E1 "$([ "$got" = "$model" ] && [ "$status" = failed ] && echo 1 || echo 0)" \
-         "ai_model=$model -> verdict ai_model=$got, ai_status=$status, error: ${err:0:120}"
+         "ai_model=$model -> verdict $id $fqdn: ai_model=$got, ai_status=$status, error: ${err:0:120}"
     else
       ok E2 "$([ "$got" = "$model" ] && [ "$status" = ok ] && echo 1 || echo 0)" \
-         "ai_model=$model -> verdict ai_model=$got, ai_status=$status ${err:+(error: ${err:0:120})}"
+         "ai_model=$model -> verdict $id $fqdn: ai_model=$got, ai_status=$status ${err:+(error: ${err:0:120})}"
     fi
   done
-  fi
 fi
 
 echo "$([ $failed = 0 ] && echo PASS || echo FAIL): $failed failed check(s)"
