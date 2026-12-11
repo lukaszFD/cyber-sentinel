@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — long-term facts (data warehouse) — POSTGRES
+-- Version: 2.7.0 (#75: fact_verdict.proposed_score and prompt_sha256)
 -- Version: 2.7.0 (#74: cyber_sentinel_dw — daily facts that survive the
 --               3-month partition retention and verdict resets)
 -- ============================================
@@ -94,6 +95,10 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.fact_verdict (
     recon_prompt_version   VARCHAR(20),
     loaded_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- #75: the model's score before clamping, and the prompt template hash
+-- (joins dim_prompt.sha256). Added after the first release of this table.
+ALTER TABLE cyber_sentinel_dw.fact_verdict ADD COLUMN IF NOT EXISTS proposed_score INT;
+ALTER TABLE cyber_sentinel_dw.fact_verdict ADD COLUMN IF NOT EXISTS prompt_sha256  CHAR(64);
 CREATE INDEX IF NOT EXISTS idx_dw_fact_verdict_day    ON cyber_sentinel_dw.fact_verdict (day);
 CREATE INDEX IF NOT EXISTS idx_dw_fact_verdict_prompt ON cyber_sentinel_dw.fact_verdict (prompt_version, day);
 
@@ -183,12 +188,12 @@ BEGIN
     -- Verdicts analysed on that day, with the latest finished Deep Recon.
     INSERT INTO cyber_sentinel_dw.fact_verdict AS f (
         analysis_result_id, day, analyzed_at, fqdn, observable_ip, vt_malicious,
-        rule_score, final_score, threat_label, ai_status, ai_model, prompt_version, ai_error,
-        historical_match_count, recon_finished_at, recon_page_status, recon_supports_verdict,
+        rule_score, final_score, proposed_score, threat_label, ai_status, ai_model, prompt_version,
+        prompt_sha256, ai_error, historical_match_count, recon_finished_at, recon_page_status, recon_supports_verdict,
         recon_confidence, recon_proposed_score, recon_ai_status, recon_ai_model, recon_prompt_version)
     SELECT va.analysis_result_id, p_day, va.analyzed_at AT TIME ZONE 'UTC', va.fqdn, va.observable_ip,
-           va.vt_malicious, va.rule_score, va.final_score, ar.threat_label, va.ai_status, va.ai_model,
-           va.prompt_version, left(va.ai_error, 1000), COALESCE(cardinality(va.historical_match_ids), 0),
+           va.vt_malicious, va.rule_score, va.final_score, va.proposed_score, ar.threat_label, va.ai_status,
+           va.ai_model, va.prompt_version, va.prompt_sha256, left(va.ai_error, 1000), COALESCE(cardinality(va.historical_match_ids), 0),
            dr.finished_at AT TIME ZONE 'UTC', dr.page_status, dr.supports_verdict, dr.confidence,
            dr.proposed_score, dr.ai_status, dr.ai_model, dr.prompt_version
       FROM cyber_sentinel_ai.verdict_audit va
@@ -202,6 +207,7 @@ BEGIN
         day = EXCLUDED.day, analyzed_at = EXCLUDED.analyzed_at, fqdn = EXCLUDED.fqdn,
         observable_ip = EXCLUDED.observable_ip, vt_malicious = EXCLUDED.vt_malicious,
         rule_score = EXCLUDED.rule_score, final_score = EXCLUDED.final_score,
+        proposed_score = EXCLUDED.proposed_score, prompt_sha256 = EXCLUDED.prompt_sha256,
         threat_label = EXCLUDED.threat_label, ai_status = EXCLUDED.ai_status,
         ai_model = EXCLUDED.ai_model, prompt_version = EXCLUDED.prompt_version,
         ai_error = EXCLUDED.ai_error, historical_match_count = EXCLUDED.historical_match_count,

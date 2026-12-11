@@ -1043,10 +1043,17 @@ def _suggest_version(conn, base):
 
 
 def _get_prompt(conn, version):
-    row = conn.execute("SELECT * FROM prompt_templates WHERE version = %s", (version,)).fetchone()
+    row = conn.execute("SELECT *, prompt_use_count('main', version) AS uses "
+                       "FROM prompt_templates WHERE version = %s", (version,)).fetchone()
     if row is None:
         abort(404, f"Prompt version '{version}' does not exist.")
     return row
+
+
+# A version used by verdicts is part of the audit trail (#75): its text is
+# locked and it cannot be deleted; the guard triggers enforce the same rule.
+USED_PROMPT_MSG = ("Version {v} was used by {n} verdict(s) — its text is locked and it cannot be deleted. "
+                   "Copy it to a new version to make changes.")
 
 
 @app.route("/prompts")
@@ -1055,7 +1062,8 @@ def prompts_page():
     with db(readonly=True) as conn:
         rows = conn.execute(
             "SELECT version, is_active, notes, created_at, length(system_prompt) AS chars, "
-            "array_length(string_to_array(system_prompt, E'\\n'), 1) AS lines "
+            "array_length(string_to_array(system_prompt, E'\\n'), 1) AS lines, "
+            "prompt_use_count('main', version) AS uses "
             "FROM prompt_templates ORDER BY is_active DESC, created_at DESC, version DESC").fetchall()
     return render_template("prompts.html", rows=rows)
 
@@ -1115,8 +1123,11 @@ def prompt_edit(version):
         try:
             with db(readonly=(action == "preview")) as conn:
                 row = _get_prompt(conn, version)
-                if row["is_active"]:
-                    text = row["system_prompt"]  # active text is read-only
+                if row["uses"] and not row["is_active"] and action == "save" and text != row["system_prompt"]:
+                    # refuse the whole save: nothing is written, the edits stay in the form
+                    raise ValueError(USED_PROMPT_MSG.format(v=version, n=row["uses"]))
+                if row["is_active"] or row["uses"]:
+                    text = row["system_prompt"]  # active or used text is read-only (the note can change)
                 if action == "preview":
                     preview = _render_prompt(conn, text)
                 else:
@@ -1184,9 +1195,13 @@ def prompt_activate(version):
 def prompt_delete(version):
     try:
         with db() as conn:
-            _get_prompt(conn, version)
+            row = _get_prompt(conn, version)
+            if row["uses"]:
+                raise ValueError(USED_PROMPT_MSG.format(v=version, n=row["uses"]))
             conn.execute("DELETE FROM prompt_templates WHERE version = %s", (version,))
         flash(f"Deleted version {version}.", "ok")
+    except ValueError as exc:
+        flash(str(exc), "error")
     except psycopg.Error as exc:
         flash(f"Database error: {db_error(exc)}", "error")
     return redirect(url_for("prompts_page"))
@@ -1762,6 +1777,9 @@ def recon_prompt_page():
                     flash(f"Active recon prompt: {version}. The Deep Recon workflow uses it from its next run.", "ok")
                 elif action == "delete":
                     _get_recon_prompt(conn, version)
+                    uses = conn.execute("SELECT prompt_use_count('recon', %s) AS n", (version,)).fetchone()["n"]
+                    if uses:
+                        raise ValueError(USED_PROMPT_MSG.format(v=version, n=uses))
                     conn.execute("DELETE FROM recon_prompt_templates WHERE version = %s", (version,))
                     flash(f"Deleted recon prompt version {version}.", "ok")
                 else:
@@ -1779,7 +1797,8 @@ def recon_prompt_page():
 
     with db(readonly=True) as conn:
         rows = conn.execute(
-            "SELECT version, is_active, notes, created_at, length(system_prompt) AS chars "
+            "SELECT version, is_active, notes, created_at, length(system_prompt) AS chars, "
+            "prompt_use_count('recon', version) AS uses "
             "FROM recon_prompt_templates ORDER BY is_active DESC, created_at DESC, version DESC").fetchall()
         active = conn.execute("SELECT * FROM recon_prompt_templates WHERE is_active").fetchone()
         shown = _get_recon_prompt(conn, request.args["v"]) if request.args.get("v") else active
@@ -2007,6 +2026,9 @@ def blocklist_prompt_page():
                     flash(f"Active blocklist prompt: {version}. The Blocklist Candidates workflow uses it from its next run.", "ok")
                 elif action == "delete":
                     _get_blocklist_prompt(conn, version)
+                    uses = conn.execute("SELECT prompt_use_count('blocklist', %s) AS n", (version,)).fetchone()["n"]
+                    if uses:
+                        raise ValueError(USED_PROMPT_MSG.format(v=version, n=uses))
                     conn.execute("DELETE FROM blocklist_prompt_templates WHERE version = %s", (version,))
                     flash(f"Deleted blocklist prompt version {version}.", "ok")
                 else:
@@ -2024,7 +2046,8 @@ def blocklist_prompt_page():
 
     with db(readonly=True) as conn:
         rows = conn.execute(
-            "SELECT version, is_active, notes, created_at, length(system_prompt) AS chars "
+            "SELECT version, is_active, notes, created_at, length(system_prompt) AS chars, "
+            "prompt_use_count('blocklist', version) AS uses "
             "FROM blocklist_prompt_templates ORDER BY is_active DESC, created_at DESC, version DESC").fetchall()
         active = conn.execute("SELECT * FROM blocklist_prompt_templates WHERE is_active").fetchone()
         shown = _get_blocklist_prompt(conn, request.args["v"]) if request.args.get("v") else active
