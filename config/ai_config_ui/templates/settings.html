@@ -32,8 +32,11 @@
             <div class="setting-key">{{ r.help.label }}</div>
           </div>
           <div class="setting-input">
-            <input type="hidden" name="o__{{ r.key }}" value="{{ r.value|num }}">
-            {% if r.help.switch %}
+            <input type="hidden" name="o__{{ r.key }}" value="{{ r.text_value if r.help.text else r.value|num }}">
+            {% if r.help.text %}
+              <input class="text mono" name="v__{{ r.key }}" value="{{ r.text_value }}" type="text"
+                     pattern="{{ r.help.pattern | replace('^', '') | replace('$', '') }}" required spellcheck="false">
+            {% elif r.help.switch %}
               <select name="v__{{ r.key }}">
                 <option value="1" {{ 'selected' if r.value == 1 }}>On</option>
                 <option value="0" {{ 'selected' if r.value == 0 }}>Off</option>
@@ -42,13 +45,13 @@
               <input class="num" name="v__{{ r.key }}" value="{{ r.value|num }}" inputmode="numeric"
                      type="number" min="{{ r.help.min }}" max="{{ r.help.max }}" step="{{ 1 if r.help.integer else 'any' }}">
             {% endif %}
-            <div class="muted small">{% if not r.help.switch %}range {{ r.help.min }}–{{ r.help.max }} · {% endif %}changed {{ r.updated_at|dt }}</div>
+            <div class="muted small">{% if r.help.text %}Gemini model id · {% elif not r.help.switch %}range {{ r.help.min }}–{{ r.help.max }} · {% endif %}changed {{ r.updated_at|dt }}</div>
           </div>
         </div>
         <p>{{ r.help.what }}</p>
         <div class="effects">
-          <div><span class="tag">{{ 'On' if r.help.switch else 'Higher value' }}</span> {{ r.help['raise'] }}</div>
-          <div><span class="tag">{{ 'Off' if r.help.switch else 'Lower value' }}</span> {{ r.help['lower'] }}</div>
+          <div><span class="tag">{{ 'On' if r.help.switch else ('Larger model' if r.help.text else 'Higher value') }}</span> {{ r.help['raise'] }}</div>
+          <div><span class="tag">{{ 'Off' if r.help.switch else ('Smaller model' if r.help.text else 'Lower value') }}</span> {{ r.help['lower'] }}</div>
         </div>
       </div>
     {% endfor %}

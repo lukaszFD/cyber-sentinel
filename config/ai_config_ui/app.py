@@ -134,6 +134,8 @@ DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-
 # be numeric. Every key currently in db_ai_pipeline.sql is cast to INT by
 # its consumers, so all known keys are integer-only.
 # "switch": True renders an On/Off selector instead of a number field.
+# "text": True marks a text setting (ai_settings.text_value, e.g. ai_model):
+# a text field checked against "pattern" instead of a number.
 SETTING_HELP = {
     "allowlist_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 1, "switch": True,
@@ -274,6 +276,15 @@ SETTING_HELP = {
                 "Gemini; verdicts, e-mails and Pi-hole blocking keep working. The kill switch of the AI inventory.",
         "raise": "On — the AI reviews suspicious domains (domain names leave the house, see AI Inventory).",
         "lower": "Off — rule-based verdicts only; no data goes to Gemini.",
+    },
+    "ai_model": {
+        "text": True, "pattern": r"^gemini-[a-z0-9][a-z0-9.\-]{0,58}$", "stage": 4,
+        "label": "AI model (Google Gemini)",
+        "what": "The Gemini model that answers in every AI step: the AI analyst here, Deep Recon and the "
+                "blocklist classifier. The same name is recorded with each verdict, so the history always shows "
+                "which model gave it. Use a model id from Google AI Studio, e.g. gemini-3.1-flash-lite.",
+        "raise": "A larger model (e.g. a Pro one) — more careful answers, slower, uses more of the paid or free quota.",
+        "lower": "A smaller model (e.g. a Flash-Lite one) — faster and cheaper, simpler explanations.",
     },
     "ai_max_deviation": {
         "min": 0, "max": 4, "integer": True, "stage": 4,
@@ -847,7 +858,7 @@ def dashboard():
             "FROM prompt_templates WHERE is_active").fetchone()
         prompt_count = conn.execute("SELECT count(*) AS n FROM prompt_templates").fetchone()["n"]
         settings = conn.execute(
-            "SELECT key, value FROM ai_settings WHERE category = 'pipeline' ORDER BY key").fetchall()
+            "SELECT key, value, text_value FROM ai_settings WHERE category = 'pipeline' ORDER BY key").fetchall()
         allow_stats = conn.execute(
             "SELECT source, is_active, count(*) AS n FROM domain_allowlist "
             "GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
@@ -907,10 +918,11 @@ def settings_page():
     if request.method == "POST":
         try:
             with db() as conn:
-                rows = conn.execute("SELECT key, value FROM ai_settings FOR UPDATE").fetchall()
-                current = {r["key"]: r["value"] for r in rows}
+                rows = conn.execute("SELECT key, value, text_value FROM ai_settings FOR UPDATE").fetchall()
+                current = {r["key"]: r["value"] for r in rows if r["text_value"] is None}
+                texts = {r["key"]: r["text_value"] for r in rows if r["text_value"] is not None}
                 merged = dict(current)
-                changed, errors = {}, []
+                changed, changed_text, errors = {}, {}, []
                 for key, cur_val in current.items():
                     raw = request.form.get(f"v__{key}")
                     if raw is None:
@@ -931,13 +943,33 @@ def settings_page():
                                           f"(now {fmt_num(cur_val)}) — reload the page")
                         changed[key] = new_val
                         merged[key] = new_val
+                # Text settings (e.g. ai_model): checked against the key's pattern.
+                for key, cur_txt in texts.items():
+                    raw = request.form.get(f"v__{key}")
+                    if raw is None:
+                        continue
+                    raw = raw.strip()
+                    if raw == cur_txt:
+                        continue
+                    pattern = SETTING_HELP.get(key, {}).get("pattern")
+                    if not raw or (pattern and not re.fullmatch(pattern, raw)):
+                        errors.append(f"{setting_label(key)}: '{raw}' is not a valid value")
+                        continue
+                    if request.form.get(f"o__{key}", "") != cur_txt:
+                        errors.append(f"{setting_label(key)}: changed by someone else in the meantime "
+                                      f"(now {cur_txt}) — reload the page")
+                    changed_text[key] = raw
                 errors += _validate_settings(merged)
                 if errors:
                     raise ValueError("\n".join(errors))
                 for key, val in changed.items():
                     conn.execute("UPDATE ai_settings SET value = %s WHERE key = %s", (val, key))
-            if changed:
-                flash("Saved: " + ", ".join(f"{setting_label(k)} = {fmt_num(v)}" for k, v in changed.items()), "ok")
+                for key, val in changed_text.items():
+                    conn.execute("UPDATE ai_settings SET text_value = %s WHERE key = %s", (val, key))
+            saved = [f"{setting_label(k)} = {fmt_num(v)}" for k, v in changed.items()] \
+                + [f"{setting_label(k)} = {v}" for k, v in changed_text.items()]
+            if saved:
+                flash("Saved: " + ", ".join(saved), "ok")
             else:
                 flash("No changes.", "info")
         except ValueError as exc:
@@ -949,7 +981,7 @@ def settings_page():
 
     with db(readonly=True) as conn:
         rows = conn.execute(
-            "SELECT key, value, category, description, updated_at FROM ai_settings "
+            "SELECT key, value, text_value, category, description, updated_at FROM ai_settings "
             "ORDER BY key").fetchall()
         vt_budget = vt_budget_row(conn)
         blocks = []
