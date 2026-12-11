@@ -148,8 +148,8 @@ UPDATE cyber_sentinel_ai.ai_settings SET text_value = 'gemini-probe-144' WHERE k
 SELECT text_value FROM cyber_sentinel_ai.ai_settings WHERE key = 'ai_model'; ROLLBACK;" | grep -v '^\(BEGIN\|SET\|UPDATE\|ROLLBACK\)' | tail -1)
 ok M5 "$([ "$r" = gemini-probe-144 ] && echo 1 || echo 0)" "ai_config_editor UPDATE text_value -> ${r}"
 
-r=$(q "BEGIN; UPDATE cyber_sentinel_ai.ai_settings SET text_value = 'models/x' WHERE key = 'ai_model'; ROLLBACK;" | tail -1)
-ok M6 "$(grep -q 'ai_settings_ai_model_format' <<<"$r" && echo 1 || echo 0)" "ai_model = 'models/x' -> ${r:0:120}"
+r=$(q "BEGIN; UPDATE cyber_sentinel_ai.ai_settings SET text_value = 'models/x' WHERE key = 'ai_model'; ROLLBACK;" | grep -m1 'ERROR\|UPDATE')
+ok M6 "$(grep -q 'ai_settings_ai_model_format' <<<"$r" && echo 1 || echo 0)" "ai_model = 'models/x' -> ${r:0:140}"
 
 if [ "$MODE" = "--e2e" ]; then
   echo "-- e2e (alt model $ALT)"
