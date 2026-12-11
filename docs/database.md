@@ -89,7 +89,7 @@ erDiagram
 
 | Object | What it does |
 |---|---|
-| `ai_settings` | Every threshold and switch the workflows read: VirusTotal budget and gate, scoring limits, AI deviation, cache, email and Pi-hole thresholds, urlscan.io search, Shodan, Deep Recon (`recon_*`). |
+| `ai_settings` | Every threshold and switch the workflows read: VirusTotal budget and gate, scoring limits, AI deviation, cache, email and Pi-hole thresholds, urlscan.io search, Shodan, Deep Recon (`recon_*`). A row holds a number (`value`) or a text (`text_value`), never both; the only text setting is `ai_model`, the Gemini chat model of all AI workflows (#144). |
 | `prompt_templates` | Versioned system prompt for the AI agent. Exactly one version is active. |
 | `recon_prompt_templates` | Versioned system prompt for the Deep Recon analyst. Exactly one version is active. |
 | `trusted_infrastructure` | Big providers (by AS owner or domain) whose low-detection noise is ignored and whose score is capped. |
@@ -137,6 +137,7 @@ erDiagram
 | `compute_threat_score()` | Deterministic 1–5 score from VirusTotal, ThreatFox and URLhaus results, with a step-by-step trace. |
 | `is_allowlisted()` | Allow-list check; the most specific rule wins. |
 | `setting()` | Reads one value from `ai_settings`; fails on a missing key. |
+| `setting_text()` | Reads one text value (`ai_model`) from `ai_settings`; fails on a missing key. |
 | `sp_sync_domain_allowlist()` | Applies the weekly Tranco list as a delta; aborts if the list is suspiciously short. |
 | `claim_next_observable()` | Returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
 | `api_call_result()` | Fills in the HTTP status of the main workflow's VirusTotal claim. |

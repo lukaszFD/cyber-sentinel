@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.5 (ai_settings: UPDATE(text_value) for the AI model setting, #144)
 -- Version: 1.4 (Sandbox page: read-only access to cyber_sentinel_sandbox)
 -- ============================================
 -- Runs AFTER db_ai_pipeline.sql, as the `postgres` superuser, connected to
@@ -13,7 +14,7 @@
 --   drives the n8n AI pipeline, nothing else.
 --
 -- WHAT THE ROLE CAN DO (everything else is denied by default):
---   cyber_sentinel_ai.ai_settings              SELECT, UPDATE(value) only
+--   cyber_sentinel_ai.ai_settings              SELECT, UPDATE(value, text_value) only
 --   cyber_sentinel_ai.prompt_templates         SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.trusted_infrastructure   SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist_exclusions SELECT, INSERT, UPDATE, DELETE
@@ -516,7 +517,7 @@ WITH CASCADED CHECK OPTION;
 -- later stay invisible to it until granted here on purpose.
 
 GRANT SELECT                  ON cyber_sentinel_ai.ai_settings                 TO "{{ ai_config_db_user }}";
-GRANT UPDATE (value)          ON cyber_sentinel_ai.ai_settings                 TO "{{ ai_config_db_user }}";
+GRANT UPDATE (value, text_value) ON cyber_sentinel_ai.ai_settings              TO "{{ ai_config_db_user }}";
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.prompt_templates            TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.trusted_infrastructure      TO "{{ ai_config_db_user }}";
