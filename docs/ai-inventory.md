@@ -31,6 +31,10 @@ An environment can run a newer version activated in the UI. The active version o
 
 Rules for versions: one change per version; `notes` holds the hypothesis; a version is never edited after it has been used; rollback means activating the previous version.
 
+A version that produced verdicts is locked ([#75](https://github.com/lukaszFD/cyber-sentinel/issues/75)): its text cannot be changed and it cannot be deleted, active or not; only the note stays editable. "Used" means referenced by `verdict_audit`, `deep_recon` or `blocklist_classifications`, or by the long-term facts in `cyber_sentinel_dw.fact_verdict`, so the lock survives a verdict reset and the 3-month retention. The AI Config UI shows *used · N* and offers *Copy to new version*; guard triggers in the database enforce the same rule.
+
+Each main verdict records `prompt_sha256`, the hash of the template text it was given (the same hash as `cyber_sentinel_dw.dim_prompt`), and `proposed_score`, the model's own score before the workflow clamps it to `ai_max_deviation`.
+
 ## What the AI may do
 
 | May | May not |

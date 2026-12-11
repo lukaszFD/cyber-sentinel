@@ -14,7 +14,7 @@
   {% for r in rows %}
     <tr class="{{ 'row-active' if r.is_active }}">
       <td class="mono"><a href="{{ url_for('recon_prompt_page', v=r.version) }}">{{ r.version }}</a></td>
-      <td>{% if r.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}</td>
+      <td>{% if r.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}{% if r.uses %} <span class="tag" title="Used by {{ r.uses }} verdict(s): text locked, cannot be deleted">used · {{ r.uses }}</span>{% endif %}</td>
       <td>{{ r.notes or '' }}</td>
       <td class="muted small nowrap">{{ r.chars }} chars</td>
       <td class="nowrap muted small">{{ r.created_at|dt }}</td>
@@ -26,12 +26,14 @@
           <input type="hidden" name="version" value="{{ r.version }}">
           <button class="btn small primary" type="submit">Activate</button>
         </form>
+        {% if not r.uses %}
         <form method="post" data-confirm="Delete recon prompt {{ r.version }}? The text stays in the change log.">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="version" value="{{ r.version }}">
           <button class="btn small danger" type="submit">Delete</button>
         </form>
+        {% endif %}
         {% endif %}
       </td>
     </tr>

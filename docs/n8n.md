@@ -116,7 +116,7 @@ The agent explains the rule score and may change it only for a reason visible in
 - cited past verdicts are kept only if they exist;
 - evidence from the internet is treated as data; the prompt forbids following instructions found in it.
 
-Every verdict is recorded in `verdict_audit`: rule score, final score, deviation reason, model and prompt version. Successful verdicts are embedded and added to `verdict_vectors`, so the next analysis can find them.
+Every verdict is recorded in `verdict_audit`: rule score, final score, the model's `proposed_score` before the clamp, deviation reason, model, prompt version and `prompt_sha256` (hash of the template text, computed by *Load AI configuration*, #75). Successful verdicts are embedded and added to `verdict_vectors`, so the next analysis can find them.
 
 ## Actions
 
