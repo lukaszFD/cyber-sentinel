@@ -56,6 +56,7 @@
       - { name: "ai_pipeline",  src: "db_ai_pipeline.sql" }
       - { name: "blocklists",   src: "db_blocklists.sql" }
       - { name: "sandbox",      src: "db_sandbox.sql" }
+      - { name: "dw",           src: "db_dw.sql" }
 
   tasks:
     # ============================================================
@@ -176,6 +177,18 @@
           retries: 10
           delay: 10
 
+        # Long-term facts (#74). Reads every schema above, so it runs last;
+        # schedules pg_cron job dw_load_recent (02:30 UTC).
+        - name: "[04.3.1.8] Execute long-term facts script (db_dw.sql)"
+          ansible.builtin.shell:
+            cmd: |
+              echo "--- DW Execution Date: $(date) ---" >> {{ postgres_init_log }}
+              docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_dw_rendered.sql >> {{ postgres_init_log }} 2>&1
+          register: pg_dw_result
+          until: (pg_dw_result.rc | default(-1)) == 0
+          retries: 10
+          delay: 10
+
       always:
         - name: "[04.3.1.5] Remove rendered SQL scripts (contain cleartext password)"
           ansible.builtin.file:
@@ -184,6 +197,30 @@
           loop: "{{ postgres_scripts }}"
           loop_control:
             label: "{{ item.name }}"
+
+    # One-time backfill of the long-term facts (#74): the last 95 completed
+    # days, only while cyber_sentinel_dw.etl_log has no successful day yet
+    # (first deploy). Later days come from the nightly pg_cron job. A day
+    # that fails is logged in etl_log and fails this task.
+    - name: "[04.3.1.9] Backfill long-term facts (first deploy only)"
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          q() { docker exec -i postgres_db psql -U postgres -d cyber_intelligence -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
+          if [ "$(q "SELECT count(*) FROM cyber_sentinel_dw.etl_log WHERE job = 'load_day' AND status = 'ok'")" != 0 ]; then
+            echo "SKIPPED: already loaded"; exit 0
+          fi
+          echo "--- DW backfill: $(date) ---" >> {{ postgres_init_log }}
+          out=$(q "SELECT status, count(*) FROM cyber_sentinel_dw.load_recent(95) GROUP BY status ORDER BY status")
+          echo "$out" | tee -a {{ postgres_init_log }}
+          echo "BACKFILLED"
+          if echo "$out" | grep -q '^error|'; then
+            q "SELECT day, error FROM cyber_sentinel_dw.etl_log WHERE status = 'error' ORDER BY id DESC LIMIT 5" >&2
+            exit 1
+          fi
+        executable: /bin/bash
+      register: pg_dw_backfill
+      changed_when: "'BACKFILLED' in pg_dw_backfill.stdout"
 
     # ============================================================
     # SECTION 2 — Verification
