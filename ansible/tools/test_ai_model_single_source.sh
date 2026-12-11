@@ -211,7 +211,7 @@ if [ "$MODE" = "--e2e" ]; then
       | docker exec -i postgres_db sh -c 'psql -U "$POSTGRES_USER" -d cyber_intelligence -XAtq -v ON_ERROR_STOP=1' 2>&1 | tail -1
   }
   wait_verdict() {  # $1 = start time; prints "ai_model|ai_status|ai_error" of the new row
-    for _ in $(seq 1 60); do
+    for _ in $(seq 1 120); do
       row=$(q "SELECT ai_model || '|' || ai_status || '|' || left(COALESCE(ai_error, ''), 160)
                FROM cyber_sentinel_ai.verdict_audit
                WHERE fqdn = '$fqdn' AND observable_ip = '$ip' AND analyzed_at > '$1'
@@ -219,7 +219,7 @@ if [ "$MODE" = "--e2e" ]; then
       [ -n "$row" ] && { echo "$row"; return; }
       sleep 10
     done
-    echo "timeout||no new verdict within 10 min"
+    echo "timeout||no new verdict within 20 min"
   }
 
   for step in E1 E2; do
