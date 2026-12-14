@@ -910,9 +910,122 @@ def dashboard():
         changes = conn.execute(
             "SELECT changed_at, actor, table_name, operation, row_key "
             "FROM config_change_log ORDER BY changed_at DESC, id DESC LIMIT 10").fetchall()
+        ov = _overview(conn, active)
     return render_template("dashboard.html", active=active, prompt_count=prompt_count,
                            settings=settings, allow_stats=allow_stats, last_sync=last_sync,
-                           trusted=trusted, changes=changes)
+                           trusted=trusted, changes=changes, ov=ov)
+
+
+def _readable(conn, rel):
+    return conn.execute("SELECT to_regclass(%s) IS NOT NULL AND has_table_privilege(%s, 'SELECT') AS ok",
+                        (rel, rel)).fetchone()["ok"]
+
+
+def _ago(td):
+    """timedelta -> '3 h 5 min' (plain words for the tiles)."""
+    if td is None:
+        return None
+    mins = int(td.total_seconds() // 60)
+    if mins < 1:
+        return "under a minute"
+    if mins < 60:
+        return f"{mins} min"
+    if mins < 48 * 60:
+        return f"{mins // 60} h {mins % 60} min"
+    return f"{mins // 1440} days"
+
+
+def _overview(conn, active_prompt):
+    """Status tiles, 'needs your attention' and latest verdicts for the Overview (#161).
+    Read-only; every source is optional so an older database still renders."""
+    ov = {"tiles": {}, "attention": [], "latest": []}
+    t = ov["tiles"]
+    vals = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"])
+            for r in conn.execute("SELECT key, value, text_value FROM ai_settings").fetchall()}
+
+    # Main workflow: age of the newest verdict (naive UTC in verdict_audit).
+    if _readable(conn, "cyber_sentinel_ai.v_verdicts_ui"):
+        r = conn.execute(
+            "SELECT (now() AT TIME ZONE 'UTC') - max(analyzed_at) AS age, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days') AS n7, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days' "
+            "                 AND ai_status = 'failed') AS failed7, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days' "
+            "                 AND final_score >= %s) AS mail7 "
+            "FROM v_verdicts_ui", (vals.get("email_min_score") or 99,)).fetchone()
+        stale = r["age"] is None or r["age"].total_seconds() > 24 * 3600
+        t["workflow"] = {"state": "stale" if stale else "ok", "age": _ago(r["age"])}
+        t["verdicts"] = {"n": r["n7"], "failed": r["failed7"], "mailed": r["mail7"],
+                         "email_on": bool(vals.get("email_enabled", 1))}
+        rows = conn.execute(
+            "SELECT analysis_result_id, analyzed_at AT TIME ZONE 'UTC' AS at_tz, fqdn, rule_score, final_score, "
+            "score_delta, ai_status, recon_status, recon_proposed_score "
+            "FROM v_verdicts_ui ORDER BY analyzed_at DESC, analysis_result_id DESC LIMIT 5").fetchall()
+        blocked = set()
+        if rows and _readable(conn, "cyber_sentinel_ai.pihole_block_log"):
+            blocked = {b["analysis_result_id"] for b in conn.execute(
+                "SELECT analysis_result_id FROM pihole_block_log WHERE status IN ('blocked', 'already_blocked') "
+                "AND analysis_result_id = ANY(%s)", ([r["analysis_result_id"] for r in rows],)).fetchall()}
+        for r in rows:
+            what = []
+            if r["ai_status"] == "skipped":
+                what.append("Rule score only")
+            elif r["ai_status"] == "failed":
+                what.append("AI error · rule score kept")
+            if vals.get("email_enabled", 1) and r["final_score"] is not None \
+                    and r["final_score"] >= (vals.get("email_min_score") or 99):
+                what.append("E-mail threshold reached")
+            if r["analysis_result_id"] in blocked:
+                what.append("Blocked in Pi-hole")
+            if r["recon_status"]:
+                what.append(f"Deep recon {r['recon_status']}")
+            r["what"] = " · ".join(what) or "Recorded"
+            ov["latest"].append(r)
+
+    vt = vt_budget_row(conn)
+    if vt:
+        pct = min(100, round(100 * vt["used_today"] / vt["daily_limit"])) if vt["daily_limit"] else 0
+        t["vt"] = {"used": vt["used_today"], "limit": vt["daily_limit"], "pct": pct,
+                   "paused": vt["remaining_today"] <= vt["reserve"]}
+
+    if _readable(conn, "cyber_sentinel_dw.etl_log"):
+        last_ok = conn.execute("SELECT max(day) AS d FROM cyber_sentinel_dw.etl_log "
+                               "WHERE job = 'load_day' AND status = 'ok'").fetchone()["d"]
+        newest = conn.execute("SELECT status, day, error, finished_at FROM cyber_sentinel_dw.etl_log "
+                              "WHERE job = 'load_day' ORDER BY finished_at DESC, id DESC LIMIT 1").fetchone()
+        behind = conn.execute("SELECT %s::date < (now() AT TIME ZONE 'Europe/Warsaw')::date - 2 AS b",
+                              (last_ok,)).fetchone()["b"] if last_ok else True
+        state = "error" if newest and newest["status"] == "error" else ("behind" if behind else "ok")
+        t["dw"] = {"state": state, "day": last_ok, "error": newest["error"] if newest else None}
+        if state == "error":
+            ov["attention"].append({"id": "dw", "title": "Nightly load of the long-term facts failed",
+                                    "text": f"day {newest['day']}: {(newest['error'] or '')[:160]}",
+                                    "href": None, "link": None})
+        elif state == "behind":
+            ov["attention"].append({"id": "dw", "title": "Long-term facts are behind",
+                                    "text": f"last loaded day {last_ok or 'none'} — is pg_cron job dw_load_recent running?",
+                                    "href": None, "link": None})
+
+    for msg in _dependency_checks(vals)[0]:
+        ov["attention"].append({"id": "settings", "title": "Settings conflict", "text": msg,
+                                "href": url_for("settings_page"), "link": "Fix in Pipeline settings"})
+    if not active_prompt:
+        ov["attention"].append({"id": "prompt", "title": "No active prompt", "text": "the AI step will fail.",
+                                "href": url_for("prompts_page"), "link": "Open Prompts"})
+    if _readable(conn, "cyber_sentinel_ai.blocklist_entries"):
+        n = conn.execute("SELECT count(*) AS n FROM blocklist_entries WHERE status = 'candidate'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "blocklists", "title": "Domains to review for your blocklists",
+                                    "text": f"{n} candidate{'s' if n != 1 else ''} waiting.",
+                                    "href": url_for("blocklists_page", status="candidate"), "link": "Open Blocklists"})
+    if _readable(conn, "cyber_sentinel_ai.deep_recon"):
+        n = conn.execute("SELECT count(*) AS n FROM deep_recon WHERE score_changed "
+                         "AND started_at >= LOCALTIMESTAMP - interval '7 days'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "recon", "title": "Deep recon disagrees with a verdict",
+                                    "text": f"{n} in the last 7 days — nothing is changed automatically.",
+                                    "href": url_for("recon_page", status="changed"), "link": "Open Deep recon"})
+    return ov
 
 
 # ============================================================

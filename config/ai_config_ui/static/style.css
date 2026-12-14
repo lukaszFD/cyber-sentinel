@@ -253,3 +253,24 @@ form.filters .actions { margin: 0; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
 section table.kv td { text-align: left; }
 td.bad { color: var(--danger); }
+
+/* Overview (#161): status tiles, needs your attention */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius);
+        padding: .9rem 1rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.tile.warn { border-left-color: var(--warn); }
+.tile.bad { border-left-color: var(--danger); }
+.tile-label { color: var(--muted); font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.tile-value { font-size: 1.45rem; font-weight: 700; }
+.tile-value small { font-size: .95rem; color: var(--muted); font-weight: 500; }
+.tile-sub { color: var(--muted); font-size: .85rem; }
+progress.bar { appearance: none; -webkit-appearance: none; width: 100%; height: 6px; border: 0; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+progress.bar::-webkit-progress-bar { background: var(--panel-2); }
+progress.bar::-webkit-progress-value { background: var(--accent); }
+progress.bar::-moz-progress-bar { background: var(--accent); }
+.tile.warn progress.bar::-webkit-progress-value { background: var(--warn); }
+.tile.warn progress.bar::-moz-progress-bar { background: var(--warn); }
+.attention-item { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+                  padding: .6rem .8rem; margin-top: .5rem; border-radius: 6px; background: var(--panel-2); border-left: 3px solid var(--warn); }
+.attention-item a { white-space: nowrap; }
+.section-title { margin-top: 2rem; }
