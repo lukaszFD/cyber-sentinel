@@ -7,8 +7,9 @@
 #
 #   pass 1 (clean DB):  db_deployment.sql → db_partitioning_retention.sql
 #                       → db_ai_pipeline.sql → db_blocklists.sql
-#                       → db_sandbox.sql (04.3) → db_ai_config_editor.sql (04.5)
-#   pass 2 (same DB):   all six again, same order
+#                       → db_sandbox.sql → db_dw.sql (04.3)
+#                       → db_ai_config_editor.sql (04.5)
+#   pass 2 (same DB):   all seven again, same order
 #
 # after each pass the checks 04.3 [04.3.2.1] and 04.5 [04.5.1.4] run too.
 # Any SQL error fails the test (psql -v ON_ERROR_STOP=1); timing is printed
@@ -53,6 +54,7 @@ SCRIPTS = [
     ("04.3", "db_ai_pipeline.sql"),
     ("04.3", "db_blocklists.sql"),
     ("04.3", "db_sandbox.sql"),
+    ("04.3", "db_dw.sql"),
     ("04.5", "db_ai_config_editor.sql"),
 ]
 

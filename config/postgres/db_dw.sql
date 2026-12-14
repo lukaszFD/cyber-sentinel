@@ -1,0 +1,313 @@
+-- ============================================
+-- Cyber Sentinel — long-term facts (data warehouse) — POSTGRES
+-- Version: 2.7.0 (#74: cyber_sentinel_dw — daily facts that survive the
+--               3-month partition retention and verdict resets)
+-- ============================================
+-- Runs LAST in playbook 04.3 (after db_sandbox.sql), as the `postgres`
+-- superuser, connected to `cyber_intelligence`. Rendered by Ansible —
+-- {{ postgres_user }} is the n8n app role. Fully idempotent — safe to re-run.
+--
+-- WHY:
+--   dns_queries, threat_indicators and api_call_log keep 3 months
+--   (db_partitioning_retention.sql) and .db/reset_ai_verdicts.sql deletes
+--   verdicts. Prompt evaluation and trends need longer history, so a small
+--   copy of the facts lives here: no partitions, no retention, NOT listed in
+--   cyber_sentinel.partitioned_tables(), no foreign keys to source tables.
+--   This data cannot be rebuilt once the source partitions are dropped —
+--   it must be in the PostgreSQL backup (#63).
+--
+-- DAY BOUNDARY:
+--   Every fact table uses the calendar day in Europe/Warsaw. The source
+--   columns are UTC: dns_queries.timestamp and verdict_audit.analyzed_at
+--   are TIMESTAMP without zone written in UTC (the server runs in Etc/UTC),
+--   api_call_log.called_at is TIMESTAMPTZ. load_day(d) turns the Warsaw day
+--   d into a UTC range (winter: 23:00–23:00 UTC, summer: 22:00–22:00 UTC).
+--   Provider quotas (VirusTotal) reset at 00:00 UTC, so a fact_api_daily day
+--   is not the same window as a quota day.
+--
+-- PRIVACY:
+--   fact_dns_daily holds counts only — no domain names, no client IPs.
+--   fact_verdict keeps the domain and IP of each verdict (a suspicious
+--   observable, not browsing history), never the evidence JSON.
+--
+-- OBJECTS:
+--   dim_prompt        prompt texts by (family, version, sha256) — an in-place
+--                     edit of a version shows up as a second sha256
+--   fact_verdict      one slim row per verdict + the latest finished Deep Recon
+--   fact_dns_daily    DNS query counts per day, query_type, record_type
+--                     ('*' rows = whole day, distinct counts are not additive)
+--   fact_api_daily    outgoing API calls per day, provider, caller, outcome
+--   etl_log           one row per loaded day / prompt snapshot
+--   snapshot_prompts()   copy the three prompt tables into dim_prompt
+--   load_day(date)       reload one Warsaw day (aggregates: DELETE + INSERT,
+--                        verdicts: UPSERT — never deleted here)
+--   load_recent(int)     the last N completed days, each on its own (one bad
+--                        day is logged and does not stop the others)
+--   pg_cron job dw_load_recent   02:30 UTC daily, load_recent(8): the 8-day
+--                        window picks up Deep Recon results that finish late
+--   Backfill: playbook 04.3 [04.3.1.9] runs load_recent(95) once, while
+--   etl_log has no successful load yet.
+-- ============================================
+
+CREATE SCHEMA IF NOT EXISTS cyber_sentinel_dw AUTHORIZATION postgres;
+
+-- ============================================
+-- SECTION 1: TABLES
+-- ============================================
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.dim_prompt (
+    family        VARCHAR(20) NOT NULL CHECK (family IN ('main', 'recon', 'blocklist')),
+    version       VARCHAR(20) NOT NULL,
+    sha256        CHAR(64)    NOT NULL,
+    system_prompt TEXT        NOT NULL,
+    notes         TEXT,
+    was_active    BOOLEAN     NOT NULL DEFAULT FALSE,   -- seen as the active version at least once
+    first_seen    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (family, version, sha256)
+);
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.fact_verdict (
+    analysis_result_id     INT PRIMARY KEY,             -- cyber_sentinel.ai_analysis_results.id (no FK)
+    day                    DATE        NOT NULL,        -- Warsaw day of analyzed_at
+    analyzed_at            TIMESTAMPTZ NOT NULL,
+    fqdn                   TEXT        NOT NULL,
+    observable_ip          VARCHAR(45),
+    vt_malicious           INT,
+    rule_score             INT         NOT NULL,
+    final_score            INT         NOT NULL,
+    score_changed_by_ai    BOOLEAN GENERATED ALWAYS AS (final_score <> rule_score) STORED,
+    threat_label           VARCHAR(50),
+    ai_status              VARCHAR(20) NOT NULL,
+    ai_model               VARCHAR(100),
+    prompt_version         VARCHAR(20),
+    ai_error               TEXT,
+    historical_match_count INT         NOT NULL DEFAULT 0,
+    -- latest finished Deep Recon of this verdict (status = 'done')
+    recon_finished_at      TIMESTAMPTZ,
+    recon_page_status      VARCHAR(20),
+    recon_supports_verdict VARCHAR(20),
+    recon_confidence       VARCHAR(10),
+    recon_proposed_score   INT,
+    recon_ai_status        VARCHAR(20),
+    recon_ai_model         VARCHAR(100),
+    recon_prompt_version   VARCHAR(20),
+    loaded_at              TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_dw_fact_verdict_day    ON cyber_sentinel_dw.fact_verdict (day);
+CREATE INDEX IF NOT EXISTS idx_dw_fact_verdict_prompt ON cyber_sentinel_dw.fact_verdict (prompt_version, day);
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.fact_dns_daily (
+    day              DATE        NOT NULL,
+    query_type       VARCHAR(10) NOT NULL,              -- '*' = all
+    record_type      VARCHAR(10) NOT NULL,              -- '*' = all, '-' = none
+    queries          BIGINT      NOT NULL,
+    distinct_domains BIGINT      NOT NULL,
+    distinct_clients BIGINT      NOT NULL,
+    loaded_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (day, query_type, record_type)
+);
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.fact_api_daily (
+    day       DATE        NOT NULL,
+    provider  VARCHAR(20) NOT NULL,
+    caller    VARCHAR(30) NOT NULL,
+    outcome   VARCHAR(12) NOT NULL,
+    calls     BIGINT      NOT NULL,
+    loaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (day, provider, caller, outcome)
+);
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.etl_log (
+    id          BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    job         VARCHAR(20) NOT NULL CHECK (job IN ('load_day', 'snapshot_prompts')),
+    day         DATE,
+    status      VARCHAR(10) NOT NULL CHECK (status IN ('ok', 'error')),
+    row_counts  JSONB,
+    error       TEXT,
+    started_at  TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS idx_dw_etl_log_day ON cyber_sentinel_dw.etl_log (job, day, finished_at DESC);
+
+-- ============================================
+-- SECTION 2: LOAD FUNCTIONS
+-- ============================================
+
+CREATE OR REPLACE FUNCTION cyber_sentinel_dw.snapshot_prompts()
+RETURNS INT
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_started TIMESTAMPTZ := clock_timestamp();
+    v_rows    INT := 0;
+    v_n       INT;
+    v_src     RECORD;
+BEGIN
+    FOR v_src IN
+        SELECT * FROM (VALUES ('main',      'cyber_sentinel_ai.prompt_templates'),
+                              ('recon',     'cyber_sentinel_ai.recon_prompt_templates'),
+                              ('blocklist', 'cyber_sentinel_ai.blocklist_prompt_templates')) s(family, tbl)
+        WHERE to_regclass(s.tbl) IS NOT NULL
+    LOOP
+        EXECUTE format(
+            'INSERT INTO cyber_sentinel_dw.dim_prompt AS d (family, version, sha256, system_prompt, notes, was_active)
+             SELECT %L, version, encode(sha256(convert_to(system_prompt, ''UTF8'')), ''hex''), system_prompt, notes, is_active
+               FROM %s
+             ON CONFLICT (family, version, sha256) DO UPDATE
+                SET last_seen = now(), notes = EXCLUDED.notes,
+                    was_active = d.was_active OR EXCLUDED.was_active',
+            v_src.family, v_src.tbl);
+        GET DIAGNOSTICS v_n = ROW_COUNT;
+        v_rows := v_rows + v_n;
+    END LOOP;
+    INSERT INTO cyber_sentinel_dw.etl_log (job, status, row_counts, started_at)
+    VALUES ('snapshot_prompts', 'ok', jsonb_build_object('prompts', v_rows), v_started);
+    RETURN v_rows;
+END
+$$;
+
+-- Reloads one Warsaw day. Aggregates are replaced; verdict facts are upserted
+-- and never deleted, so a reset verdict keeps its fact row.
+CREATE OR REPLACE FUNCTION cyber_sentinel_dw.load_day(p_day DATE)
+RETURNS JSONB
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_started TIMESTAMPTZ := clock_timestamp();
+    v_lo_tz   TIMESTAMPTZ := p_day::timestamp AT TIME ZONE 'Europe/Warsaw';
+    v_hi_tz   TIMESTAMPTZ := (p_day + 1)::timestamp AT TIME ZONE 'Europe/Warsaw';
+    v_lo_utc  TIMESTAMP   := v_lo_tz AT TIME ZONE 'UTC';     -- for TIMESTAMP columns written in UTC
+    v_hi_utc  TIMESTAMP   := v_hi_tz AT TIME ZONE 'UTC';
+    v_verdicts INT; v_dns INT; v_api INT;
+    v_counts  JSONB;
+BEGIN
+    -- Verdicts analysed on that day, with the latest finished Deep Recon.
+    INSERT INTO cyber_sentinel_dw.fact_verdict AS f (
+        analysis_result_id, day, analyzed_at, fqdn, observable_ip, vt_malicious,
+        rule_score, final_score, threat_label, ai_status, ai_model, prompt_version, ai_error,
+        historical_match_count, recon_finished_at, recon_page_status, recon_supports_verdict,
+        recon_confidence, recon_proposed_score, recon_ai_status, recon_ai_model, recon_prompt_version)
+    SELECT va.analysis_result_id, p_day, va.analyzed_at AT TIME ZONE 'UTC', va.fqdn, va.observable_ip,
+           va.vt_malicious, va.rule_score, va.final_score, ar.threat_label, va.ai_status, va.ai_model,
+           va.prompt_version, left(va.ai_error, 1000), COALESCE(cardinality(va.historical_match_ids), 0),
+           dr.finished_at AT TIME ZONE 'UTC', dr.page_status, dr.supports_verdict, dr.confidence,
+           dr.proposed_score, dr.ai_status, dr.ai_model, dr.prompt_version
+      FROM cyber_sentinel_ai.verdict_audit va
+      LEFT JOIN cyber_sentinel.ai_analysis_results ar ON ar.id = va.analysis_result_id
+      LEFT JOIN LATERAL (
+            SELECT d.* FROM cyber_sentinel_ai.deep_recon d
+             WHERE d.analysis_result_id = va.analysis_result_id AND d.status = 'done'
+             ORDER BY d.finished_at DESC NULLS LAST, d.id DESC LIMIT 1) dr ON TRUE
+     WHERE va.analyzed_at >= v_lo_utc AND va.analyzed_at < v_hi_utc
+    ON CONFLICT (analysis_result_id) DO UPDATE SET
+        day = EXCLUDED.day, analyzed_at = EXCLUDED.analyzed_at, fqdn = EXCLUDED.fqdn,
+        observable_ip = EXCLUDED.observable_ip, vt_malicious = EXCLUDED.vt_malicious,
+        rule_score = EXCLUDED.rule_score, final_score = EXCLUDED.final_score,
+        threat_label = EXCLUDED.threat_label, ai_status = EXCLUDED.ai_status,
+        ai_model = EXCLUDED.ai_model, prompt_version = EXCLUDED.prompt_version,
+        ai_error = EXCLUDED.ai_error, historical_match_count = EXCLUDED.historical_match_count,
+        recon_finished_at = EXCLUDED.recon_finished_at, recon_page_status = EXCLUDED.recon_page_status,
+        recon_supports_verdict = EXCLUDED.recon_supports_verdict, recon_confidence = EXCLUDED.recon_confidence,
+        recon_proposed_score = EXCLUDED.recon_proposed_score, recon_ai_status = EXCLUDED.recon_ai_status,
+        recon_ai_model = EXCLUDED.recon_ai_model, recon_prompt_version = EXCLUDED.recon_prompt_version,
+        loaded_at = now();
+    GET DIAGNOSTICS v_verdicts = ROW_COUNT;
+
+    -- DNS counts only (no names, no client IPs). Grouping sets add the
+    -- whole-day '*' rows, because distinct counts cannot be summed.
+    DELETE FROM cyber_sentinel_dw.fact_dns_daily WHERE day = p_day;
+    INSERT INTO cyber_sentinel_dw.fact_dns_daily (day, query_type, record_type, queries, distinct_domains, distinct_clients)
+    SELECT p_day,
+           CASE WHEN GROUPING(query_type) = 1 THEN '*' ELSE query_type END,
+           CASE WHEN GROUPING(record_type) = 1 THEN '*' ELSE COALESCE(record_type, '-') END,
+           count(*), count(DISTINCT domain), count(DISTINCT source_ip)
+      FROM cyber_sentinel.dns_queries
+     WHERE timestamp >= v_lo_utc AND timestamp < v_hi_utc
+     GROUP BY GROUPING SETS ((query_type, record_type), ());
+    GET DIAGNOSTICS v_dns = ROW_COUNT;
+    -- Safety net: an empty day must still have its '*' row with zeros, so a
+    -- dead collector shows up as 0 queries (#145), not as a missing day.
+    IF NOT EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_dns_daily WHERE day = p_day AND query_type = '*') THEN
+        INSERT INTO cyber_sentinel_dw.fact_dns_daily (day, query_type, record_type, queries, distinct_domains, distinct_clients)
+        VALUES (p_day, '*', '*', 0, 0, 0);
+        v_dns := v_dns + 1;
+    END IF;
+
+    DELETE FROM cyber_sentinel_dw.fact_api_daily WHERE day = p_day;
+    INSERT INTO cyber_sentinel_dw.fact_api_daily (day, provider, caller, outcome, calls)
+    SELECT p_day, provider, caller, outcome, count(*)
+      FROM cyber_sentinel_ai.api_call_log
+     WHERE called_at >= v_lo_tz AND called_at < v_hi_tz
+     GROUP BY provider, caller, outcome;
+    GET DIAGNOSTICS v_api = ROW_COUNT;
+
+    v_counts := jsonb_build_object('verdicts', v_verdicts, 'dns_rows', v_dns, 'api_rows', v_api);
+    INSERT INTO cyber_sentinel_dw.etl_log (job, day, status, row_counts, started_at)
+    VALUES ('load_day', p_day, 'ok', v_counts, v_started);
+    RETURN v_counts;
+END
+$$;
+
+-- The last p_days COMPLETED Warsaw days (today is never loaded half-done).
+-- Each day runs in its own sub-transaction: a failing day is rolled back,
+-- logged with status 'error' and the loop goes on.
+CREATE OR REPLACE FUNCTION cyber_sentinel_dw.load_recent(p_days INT DEFAULT 8)
+RETURNS TABLE (day DATE, status TEXT, detail TEXT)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_today   DATE := (now() AT TIME ZONE 'Europe/Warsaw')::date;
+    v_day     DATE;
+    v_started TIMESTAMPTZ;
+    v_counts  JSONB;
+BEGIN
+    IF p_days IS NULL OR p_days < 1 OR p_days > 400 THEN
+        RAISE EXCEPTION 'load_recent: p_days must be 1..400, got %', p_days;
+    END IF;
+    PERFORM cyber_sentinel_dw.snapshot_prompts();
+    FOR v_day IN SELECT generate_series(v_today - p_days, v_today - 1, interval '1 day')::date LOOP
+        v_started := clock_timestamp();
+        BEGIN
+            v_counts := cyber_sentinel_dw.load_day(v_day);
+            day := v_day; status := 'ok'; detail := v_counts::text;
+        EXCEPTION WHEN OTHERS THEN
+            INSERT INTO cyber_sentinel_dw.etl_log (job, day, status, error, started_at)
+            VALUES ('load_day', v_day, 'error', SQLSTATE || ': ' || SQLERRM, v_started);
+            day := v_day; status := 'error'; detail := SQLERRM;
+        END;
+        RETURN NEXT;
+    END LOOP;
+END
+$$;
+
+-- Loads are run by postgres (pg_cron, playbook 04.3) only.
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_dw.snapshot_prompts() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_dw.load_day(DATE)     FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_dw.load_recent(INT)   FROM PUBLIC;
+
+-- ============================================
+-- SECTION 3: SCHEDULE (pg_cron upserts by job name — safe to re-run)
+-- ============================================
+SELECT cron.schedule(
+               'dw_load_recent',
+               '30 2 * * *',
+               'SELECT count(*) FROM cyber_sentinel_dw.load_recent(8);'
+       );
+
+-- ============================================
+-- SECTION 4: READ ACCESS
+-- ============================================
+-- n8n app role: read-only (alerts from the DW, #145). The AI Config UI role
+-- is granted in db_ai_config_editor.sql (playbook 04.5).
+GRANT USAGE ON SCHEMA cyber_sentinel_dw TO "{{ postgres_user }}";
+GRANT SELECT ON ALL TABLES IN SCHEMA cyber_sentinel_dw TO "{{ postgres_user }}";
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA cyber_sentinel_dw FROM "{{ postgres_user }}";
+
+-- ============================================
+-- VERIFICATION (run manually)
+-- ============================================
+-- SELECT * FROM cyber_sentinel_dw.load_recent(8);
+-- SELECT job, day, status, row_counts, error, finished_at FROM cyber_sentinel_dw.etl_log ORDER BY id DESC LIMIT 20;
+-- SELECT day, queries, distinct_domains, distinct_clients FROM cyber_sentinel_dw.fact_dns_daily
+--  WHERE query_type = '*' ORDER BY day DESC LIMIT 14;
+-- SELECT prompt_version, count(*), avg(final_score), count(*) FILTER (WHERE score_changed_by_ai)
+--   FROM cyber_sentinel_dw.fact_verdict GROUP BY 1 ORDER BY 1;
+-- ============================================
