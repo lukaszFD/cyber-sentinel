@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Settings{% endblock %}
+{% block title %}Pipeline settings{% endblock %}
 {% block content %}
 {% macro setting_row(r) %}
       <div class="setting" data-key="{{ r.key }}"{% if r.help.depends %} data-depends-on="{{ r.help.depends }}"{% endif %}>
@@ -32,8 +32,61 @@
       </div>
 {% endmacro %}
 
-<h1>AI pipeline settings</h1>
-<p class="muted">These values decide how strictly the system judges the domains your network visits and what it does about them. A saved change applies from the next check — nothing has to be restarted. Use the <a href="{{ url_for('simulator_page') }}">Simulator</a> to see the effect of a change before real traffic hits it.</p>
+{% macro vt_scale(sc) %}
+<div class="vt-scale-box">
+  <div class="scale-head muted small"><span>VirusTotal detections (of about 90 engines)</span><span data-scale-levels>LOW 1–{{ sc.low }} · MEDIUM {{ sc.low + 1 }}–{{ sc.medium }} · HIGH {{ sc.medium + 1 }}+</span></div>
+  <svg class="vt-scale" data-low="{{ sc.low }}" data-medium="{{ sc.medium }}" data-gate="{{ sc.gate }}" data-pihole="{{ sc.pihole if sc.pihole is not none else '' }}" data-max="{{ sc.max }}"
+       viewBox="0 0 100 26" preserveAspectRatio="none" role="img" aria-label="LOW up to {{ sc.low }}, MEDIUM up to {{ sc.medium }}, AI from {{ sc.gate }}{% if sc.pihole is not none %}, Pi-hole from {{ sc.pihole }}{% endif %} detections">
+    <rect class="lvl-low" x="0" y="10" height="8" width="{{ sc.x_low }}"></rect>
+    <rect class="lvl-med" x="{{ sc.x_low }}" y="10" height="8" width="{{ sc.x_medium - sc.x_low }}"></rect>
+    <rect class="lvl-high" x="{{ sc.x_medium }}" y="10" height="8" width="{{ 100 - sc.x_medium }}"></rect>
+    <line class="mk-gate" x1="{{ sc.x_gate }}" x2="{{ sc.x_gate }}" y1="4" y2="24"></line>
+    <line class="mk-pihole" x1="{{ sc.x_pihole if sc.x_pihole is not none else -10 }}" x2="{{ sc.x_pihole if sc.x_pihole is not none else -10 }}" y1="4" y2="24"></line>
+  </svg>
+  <div class="scale-legend small"><span class="lg-gate">AI + e-mail from <strong data-scale-gate>{{ sc.gate }}</strong></span>
+    <span class="lg-pihole">Pi-hole blocks from <strong data-scale-pihole>{{ sc.pihole if sc.pihole is not none else 'off' }}</strong></span>
+    <span class="muted">scale 0–<span data-scale-max>{{ sc.max }}</span>+</span></div>
+</div>
+{% endmacro %}
+
+<header class="page-head">
+  <div>
+    <h1>Pipeline settings</h1>
+    <p class="muted">What happens to a domain your network visits — pick a step to change it. A saved change applies from the next check. Try it first in the <a href="{{ url_for('simulator_page') }}">Simulator</a>.</p>
+  </div>
+  <div class="save-box">
+    <span class="muted small" data-save-status>No unsaved changes</span>
+    <button class="btn primary" type="submit" form="settings-form">Review and save</button>
+  </div>
+</header>
+
+{% if fixes %}
+<section class="card conflict-banner" data-conflict-banner aria-label="Conflict">
+  <div>
+    <strong data-fix-title>{{ fixes.title }}</strong>
+    <p class="muted" data-fix-text>{{ fixes.text }}</p>
+  </div>
+  <div class="fix-buttons">
+    {% for f in fixes.fixes %}
+      <button class="btn" type="submit" form="settings-form" name="quickfix" value="{{ f.id }}" data-fix='{{ f.set|tojson }}'>{{ f.label }}</button>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card pipeline" aria-label="Pipeline">
+  <h2>The path of a domain</h2>
+  <div class="step-cards">
+    {% for c in cards %}
+    <a class="step-card status-{{ c.status }}" href="#stage-{{ c.n }}" data-step="{{ c.n }}" data-status="{{ c.status }}">
+      <span class="step-num">{{ c.n }} · {{ c.short }}</span>
+      <span class="step-value">{{ c.value }}</span>
+      <span class="step-meaning">{{ c.meaning }}</span>
+      <span class="step-status">{{ c.status }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
 
 <section class="card path-summary" id="path-summary">
   <h2>What the pipeline does with these values</h2>
@@ -49,52 +102,57 @@
   <p class="muted small">Updated while you edit. Settings that belong to a switch are hidden while the switch is Off; rarely changed values are under <em>Advanced</em> in each step.</p>
 </section>
 
-<section class="card pipeline">
-  <h2>How a domain is checked</h2>
-  <ol class="pipeline-steps">
-    {% for n, st in stages.items() %}
-      <li><a href="#stage-{{ n }}"><strong>{{ st.title }}</strong></a><span class="muted small">{{ st.intro }}</span></li>
-    {% endfor %}
-  </ol>
-</section>
-
 <form method="post" id="settings-form" data-check-url="{{ url_for('settings_check') }}">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  {% set card_by_n = {} %}{% for c in cards %}{% set _ = card_by_n.update({c.n: c}) %}{% endfor %}
   {% for n, st in stages.items() if st.rows %}
-  <section class="card" id="stage-{{ n }}">
-    <h2>Step {{ n }} · {{ st.title }}</h2>
-    <p class="muted small">{{ st.intro }}</p>
-    {% if n == 2 and vt_budget %}
-      <p class="small">VirusTotal today: <strong class="mono">{{ vt_budget.used_today }} / {{ vt_budget.daily_limit }}</strong> used
-        · {{ vt_budget.remaining_today }} left, {{ vt_budget.reserve }} of them kept for later
-        · resets {{ vt_budget.resets_local|dt }}
-        {% if vt_budget.remaining_today <= vt_budget.reserve %} · <span class="tag warn">paused</span> checks resume as the reserve shrinks toward the reset{% endif %}</p>
-    {% endif %}
-    {% for r in st.rows if not r.help.advanced %}{{ setting_row(r) }}{% endfor %}
-    {% set adv = st.rows | selectattr('help.advanced') | list %}
-    {% if adv %}
-    <details class="advanced">
-      <summary>Advanced · {{ adv | length }} rarely changed value{{ 's' if adv | length > 1 }}</summary>
-      {% for r in adv %}{{ setting_row(r) }}{% endfor %}
-    </details>
-    {% endif %}
-    {% if n == 6 %}
-      <h3>Recently blocked</h3>
-      {% if blocks %}
-      <table class="list compact">
-        <thead><tr><th>When</th><th>Domain</th><th>Detections</th><th>Result</th></tr></thead>
-        <tbody>
-        {% for b in blocks %}
-          <tr><td class="small nowrap">{{ b.created_at|dt }}</td><td class="mono">{{ b.fqdn }}</td><td class="mono small">{{ b.vt_malicious }}</td>
-            <td><span class="tag {{ 'ok' if b.status == 'blocked' else ('bad' if b.status == 'error' else '') }}" title="{{ b.message or '' }}">{{ {'blocked': 'blocked', 'already_blocked': 'already blocked', 'error': 'failed'}[b.status] }}</span></td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
-      {% else %}<p class="muted small">Nothing blocked yet.</p>{% endif %}
-    {% endif %}
-    {% if n == 7 %}
-      <p class="small"><a href="{{ url_for('recon_page') }}">Deep recon results →</a> · <a href="{{ url_for('recon_prompt_page') }}">Recon analyst prompt →</a></p>
-    {% endif %}
+  {% set c = card_by_n[n] %}
+  <section class="card step-editor" id="stage-{{ n }}" data-stage="{{ n }}">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step {{ n }}</span>
+        <h2>{{ st.title }}</h2>
+        <p class="muted small">{{ st.intro }}</p>
+        {% if n in (2, 3, 6) %}{{ vt_scale(scale) }}{% endif %}
+        {% if n == 2 and vt_budget %}
+          <p class="small">VirusTotal today: <strong class="mono">{{ vt_budget.used_today }} / {{ vt_budget.daily_limit }}</strong> used
+            · {{ vt_budget.remaining_today }} left, {{ vt_budget.reserve }} of them kept for later
+            · resets {{ vt_budget.resets_local|dt }}
+            {% if vt_budget.remaining_today <= vt_budget.reserve %} · <span class="tag warn">paused</span> checks resume as the reserve shrinks toward the reset{% endif %}</p>
+        {% endif %}
+        {% for r in st.rows if not r.help.advanced %}{{ setting_row(r) }}{% endfor %}
+        {% set adv = st.rows | selectattr('help.advanced') | list %}
+        {% if adv %}
+        <details class="advanced">
+          <summary>Advanced · {{ adv | length }} rarely changed value{{ 's' if adv | length > 1 }}</summary>
+          {% for r in adv %}{{ setting_row(r) }}{% endfor %}
+        </details>
+        {% endif %}
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          {% for l in c.links %}<a class="chip" href="#stage-{{ l.n }}" data-chip-step="{{ l.n }}">{{ l.short }} · <span data-chip-value>{{ l.value }}</span></a>{% endfor %}
+        </div>
+        {% if n == 6 %}
+          <h3>Recently blocked</h3>
+          {% if blocks %}
+          <table class="list compact">
+            <thead><tr><th>When</th><th>Domain</th><th>Result</th></tr></thead>
+            <tbody>
+            {% for b in blocks[:8] %}
+              <tr><td class="small nowrap">{{ b.created_at|dt }}</td><td class="mono small">{{ b.fqdn }}</td>
+                <td><span class="tag {{ 'ok' if b.status == 'blocked' else ('bad' if b.status == 'error' else '') }}" title="{{ b.message or '' }} · {{ b.vt_malicious }} detections">{{ {'blocked': 'blocked', 'already_blocked': 'already', 'error': 'failed'}[b.status] }}</span></td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% else %}<p class="muted small">Nothing blocked yet.</p>{% endif %}
+        {% endif %}
+        {% if n == 7 %}
+          <p class="small"><a href="{{ url_for('recon_page') }}">Deep recon results →</a><br><a href="{{ url_for('recon_prompt_page') }}">Recon analyst prompt →</a></p>
+        {% endif %}
+      </aside>
+    </div>
   </section>
   {% endfor %}
 

@@ -678,6 +678,8 @@ def fmt_num(value):
         if value == value.to_integral_value():
             return str(int(value))
         return format(value.normalize(), "f")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
     return str(value)
 
 
@@ -1161,7 +1163,83 @@ def _path_summary(v):
     return {"steps": lines, "notes": notes}
 
 
-def _settings_from_form(conn, lock=False):
+# Pipeline settings as the path of a domain (#162).
+STEP_SHORT = {1: "Pick", 2: "VirusTotal", 3: "Scoring", 4: "AI analyst", 5: "E-mail", 6: "Pi-hole",
+              7: "Deep recon", 8: "Own blocklists", 9: "API limits", 10: "Sandbox"}
+STEP_MASTER = {4: "ai_enabled", 6: "pihole_block_enabled", 7: "recon_enabled",
+               8: "blocklist_publish_enabled", 10: "sandbox_scan_enabled"}
+STEP_LINKS = {1: [2], 2: [3, 4, 6, 9], 3: [2, 4], 4: [3, 5, 7], 5: [2, 4, 7], 6: [2, 5, 8],
+              7: [5, 9, 10], 8: [6], 9: [2, 7, 10], 10: [7, 9]}
+
+
+def _step_values(v):
+    """Key value of each step in a few words, from the (proposed) settings."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    n, on = fmt_num, (lambda k: g(k, 1) == 1)
+    model = str(v.get("ai_model") or "Gemini").replace("gemini-", "")
+    return {
+        1: f"re-check after {n(g('cache_ttl_days'))} days",
+        2: f"{n(g('vt_daily_limit'))} / day · AI from {n(g('vt_gate_min_malicious'))}",
+        3: f"LOW ≤ {n(g('vt_low_max'))} · MEDIUM ≤ {n(g('vt_medium_max'))}",
+        4: f"{model} · ±{n(g('ai_max_deviation'))}" if on("ai_enabled") else "Off — rule score only",
+        5: f"score ≥ {n(g('email_min_score'))}",
+        6: f"≥ {n(g('pihole_block_min_vt_malicious'))} detections" if on("pihole_block_enabled") else "Off",
+        7: (f"score ≥ {n(g('recon_min_score'))} · {n(g('recon_daily_limit'))} scans a day"
+            if on("recon_enabled") else "Off"),
+        8: f"publish {'on' if on('blocklist_publish_enabled') else 'off'} · AI {'on' if on('blocklist_ai_enabled') else 'off'}",
+        9: f"warn at {n(g('api_alert_threshold_pct'))}% · stop after {n(g('failure_guard_threshold'))} fails",
+        10: ((f"{n(g('sandbox_urlscan_daily_limit'))} page scans a day" if on("sandbox_urlscan_enabled")
+              else "abuse.ch only") if on("sandbox_scan_enabled") else "Off"),
+    }
+
+
+def _step_cards(v):
+    """The 10 steps as cards: number, name, key value, one sentence, status on / off / conflict."""
+    errors = _dependency_checks(v, with_keys=True)[0]
+    bad = {SETTING_HELP[k]["stage"] for _, keys in errors for k in keys if k in SETTING_HELP}
+    values = _step_values(v)
+    cards = []
+    for n, (title, intro) in PIPELINE_STEPS.items():
+        master = STEP_MASTER.get(n)
+        off = master is not None and float(v.get(master) if v.get(master) is not None else 1) != 1
+        status = "conflict" if n in bad else ("off" if off else "on")
+        cards.append({"n": n, "short": STEP_SHORT[n], "title": title, "value": values[n],
+                      "meaning": intro.split(". ")[0].rstrip(".") + ".", "status": status,
+                      "links": [{"n": m, "short": STEP_SHORT[m], "value": values[m]} for m in STEP_LINKS[n]]})
+    return cards
+
+
+def _vt_scale(v):
+    """Numbers for the VirusTotal scale: levels, AI gate, Pi-hole threshold (None when blocking is off)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    low, med, gate = g("vt_low_max"), g("vt_medium_max"), g("vt_gate_min_malicious")
+    pihole = g("pihole_block_min_vt_malicious") if g("pihole_block_enabled") == 1 else None
+    top = max(20.0, med + 5, gate + 3, (pihole or 0) + 3)
+    top = float(-(-int(top) // 5) * 5)
+    pct = lambda x: round(100 * x / top, 2)
+    return {"low": int(low), "medium": int(med), "gate": int(gate),
+            "pihole": int(pihole) if pihole is not None else None, "max": int(top),
+            "x_low": pct(low), "x_medium": pct(med), "x_gate": pct(gate),
+            "x_pihole": pct(pihole) if pihole is not None else None}
+
+
+def _quick_fixes(v):
+    """For the Pi-hole / AI gate conflict: banner text and two one-click fixes (key -> new value)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    gate, pmin = g("vt_gate_min_malicious"), g("pihole_block_min_vt_malicious")
+    if not (g("pihole_block_enabled") == 1 and pmin < gate):
+        return None
+    n = fmt_num
+    return {"title": f"Domains with {n(pmin)}–{n(gate - 1)} detections are blocked silently",
+            "text": f"Pi-hole blocks from {n(pmin)} detections, but the AI and the e-mail start at {n(gate)}. "
+                    f"Those domains get no verdict and no alert.",
+            "fixes": [{"id": "block_from_gate", "label": f"Block from {n(gate)} instead",
+                       "set": {"pihole_block_min_vt_malicious": n(gate)}},
+                      {"id": "ai_from_block", "label": f"Let the AI look from {n(pmin)}",
+                       "set": {"vt_gate_min_malicious": n(pmin)}}]}
+
+
+def _settings_from_form(conn, lock=False, overrides=None):
     """Reads the posted form against the current rows. Returns a dict with the
     changes, the full proposed set, errors, warnings and the new warnings."""
     rows = conn.execute("SELECT key, value, text_value FROM ai_settings" + (" FOR UPDATE" if lock else "")).fetchall()
@@ -1169,8 +1247,9 @@ def _settings_from_form(conn, lock=False):
     texts = {r["key"]: r["text_value"] for r in rows if r["text_value"] is not None}
     merged, merged_text = dict(current), dict(texts)
     changed, changed_text, errors = {}, {}, []
+    overrides = overrides or {}
     for key, cur_val in current.items():
-        raw = request.form.get(f"v__{key}")
+        raw = overrides.get(key, request.form.get(f"v__{key}"))
         if raw is None:
             continue
         raw = raw.strip().replace(",", ".")
@@ -1221,7 +1300,9 @@ def _settings_from_form(conn, lock=False):
         + [{"key": k, "label": setting_label(k), "old": texts[k], "new": val} for k, val in changed_text.items()]
     return {"changed": changed, "changed_text": changed_text, "diff": diff, "errors": errors,
             "warnings": warnings, "new_warnings": [w for w in warnings if w not in old_warnings],
-            "summary": _path_summary({**merged, **merged_text})}
+            "summary": _path_summary({**merged, **merged_text}),
+            "steps": _step_cards({**merged, **merged_text}), "scale": _vt_scale(merged),
+            "fixes": _quick_fixes(merged)}
 
 
 @app.route("/settings/check", methods=["POST"])
@@ -1230,7 +1311,8 @@ def settings_check():
     """Live check for the Settings page: nothing is saved."""
     with db(readonly=True) as conn:
         r = _settings_from_form(conn)
-    return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary")})
+    return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary",
+                                      "steps", "scale", "fixes")})
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -1239,7 +1321,17 @@ def settings_page():
     if request.method == "POST":
         try:
             with db() as conn:
-                r = _settings_from_form(conn, lock=True)
+                overrides = None
+                if request.form.get("quickfix"):
+                    # A quick fix without JavaScript: the fix's values, then the same checks and save.
+                    cur = {x["key"]: x["value"] for x in conn.execute(
+                        "SELECT key, value FROM ai_settings WHERE text_value IS NULL").fetchall()}
+                    qf = _quick_fixes(cur)
+                    fix = next((f for f in (qf or {}).get("fixes", []) if f["id"] == request.form["quickfix"]), None)
+                    if fix is None:
+                        raise ValueError("That quick fix no longer applies — reload the page.")
+                    overrides = fix["set"]
+                r = _settings_from_form(conn, lock=True, overrides=overrides)
                 if r["errors"]:
                     raise ValueError("\n".join(r["errors"]))
                 if r["new_warnings"] and request.form.get("ack_warnings") != "1":
@@ -1287,7 +1379,8 @@ def settings_page():
     errors, warnings = _dependency_checks(values)
     warnings = ["Existing conflict, please fix: " + e for e in errors] + warnings
     return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget,
-                           summary=_path_summary(values), warnings=warnings)
+                           summary=_path_summary(values), warnings=warnings, cards=_step_cards(values),
+                           scale=_vt_scale(values), fixes=_quick_fixes(values))
 
 
 # ============================================================
