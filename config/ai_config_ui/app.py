@@ -950,16 +950,23 @@ for _k, _h in SETTING_HELP.items():
     _h["advanced"] = _k in ADVANCED
 
 
-def _dependency_checks(v):
-    """v: {key: number or text} — the full proposed set. Returns (errors, warnings)."""
+# Keys a hard dependency error is about: a conflict that already exists only
+# blocks a save that touches one of them (it must be fixed, not kept); other
+# saves go through and the conflict is shown as a warning.
+PIHOLE_GATE_KEYS = ("pihole_block_enabled", "pihole_block_min_vt_malicious", "vt_gate_min_malicious")
+
+
+def _dependency_checks(v, with_keys=False):
+    """v: {key: number or text} — the full proposed set. Returns (errors, warnings);
+    with_keys=True gives each error as (message, keys it is about)."""
     g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
     on = lambda k: g(k) == 1
     errors, warnings = [], []
     gate, pmin = g("vt_gate_min_malicious"), g("pihole_block_min_vt_malicious")
     if on("pihole_block_enabled") and "pihole_block_min_vt_malicious" in v and pmin < gate:
-        errors.append(f"'{setting_label('pihole_block_min_vt_malicious')}' ({fmt_num(pmin)}) must not be lower than "
+        errors.append((f"'{setting_label('pihole_block_min_vt_malicious')}' ({fmt_num(pmin)}) must not be lower than "
                       f"'{setting_label('vt_gate_min_malicious')}' ({fmt_num(gate)}) — Pi-hole would block domains "
-                      f"that never get a verdict from the AI and never get an e-mail")
+                      f"that never get a verdict from the AI and never get an e-mail", PIHOLE_GATE_KEYS))
     if on("ai_enabled") and "vt_low_max" in v and gate <= g("vt_low_max"):
         warnings.append(f"The AI also analyses LOW-level domains ({fmt_num(gate)} detections or more, LOW ends at "
                         f"{fmt_num(g('vt_low_max'))}): many more Gemini requests, mostly about noise")
@@ -975,7 +982,7 @@ def _dependency_checks(v):
     if on("recon_enabled") and not on("recon_email_enabled") and on("recon_email_on_downgrade"):
         warnings.append(f"'{setting_label('recon_email_on_downgrade')}' has no effect while "
                         f"'{setting_label('recon_email_enabled')}' is Off")
-    return errors, warnings
+    return (errors if with_keys else [m for m, _ in errors]), warnings
 
 
 def _path_summary(v):
@@ -1046,9 +1053,16 @@ def _settings_from_form(conn, lock=False):
         changed_text[key] = raw
         merged_text[key] = raw
     errors += _validate_settings(merged)
-    dep_errors, warnings = _dependency_checks({**merged, **merged_text})
-    _, old_warnings = _dependency_checks({**current, **texts})
-    errors += dep_errors
+    dep_errors, warnings = _dependency_checks({**merged, **merged_text}, with_keys=True)
+    old_errors, old_warnings = _dependency_checks({**current, **texts})
+    touched = set(changed) | set(changed_text)
+    for msg, keys in dep_errors:
+        if msg in old_errors and not touched & set(keys):
+            # Existing conflict, save does not touch it: allowed, shown as a warning.
+            warnings.append("Existing conflict, please fix: " + msg)
+            old_warnings.append("Existing conflict, please fix: " + msg)
+        else:
+            errors.append(msg)
     diff = [{"key": k, "label": setting_label(k), "old": fmt_num(current[k]), "new": fmt_num(val)}
             for k, val in changed.items()] \
         + [{"key": k, "label": setting_label(k), "old": texts[k], "new": val} for k, val in changed_text.items()]
@@ -1117,7 +1131,8 @@ def settings_page():
         r["help"] = SETTING_HELP.get(r["key"])
         (stages[r["help"]["stage"]]["rows"] if r["help"] else other).append(r)
     values = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"]) for r in rows}
-    _, warnings = _dependency_checks(values)
+    errors, warnings = _dependency_checks(values)
+    warnings = ["Existing conflict, please fix: " + e for e in errors] + warnings
     return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget,
                            summary=_path_summary(values), warnings=warnings)
 
