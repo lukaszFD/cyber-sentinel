@@ -34,6 +34,7 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 ### AI Config UI
 
 - **Settings, step 4 — AI model (Google Gemini)**: a text field for `ai_model`, checked against `gemini-…` model ids; a wrong value is refused with a message and the database refuses it as well. Saved values apply from the next workflow run. The Overview shows the model next to the other pipeline settings.
+- **Settings — dependencies** ([#77](https://github.com/lukaszFD/cyber-sentinel/issues/77)): a live summary at the top shows the path a domain takes with the current values (VirusTotal gate → AI → e-mail threshold → Pi-hole blocking → Deep Recon). Settings that belong to a switch are hidden while it is Off; rarely changed values are under *Advanced* in each step. The page asks the server on every edit (`POST /settings/check`, the same rules as the save), and the first *Save* shows the list of changes. Hard errors stop the save: the Pi-hole block threshold may no longer be lower than the AI gate (it used to block domains that never got an AI verdict or an e-mail), plus the existing VirusTotal budget and level rules. Odd but working combinations — gate at or below the LOW level, Deep Recon + sandbox urlscan.io scans above the shared daily limit, a switch with no effect — are warnings: a new warning needs *I understand the warnings* before saving.
 - **Prompts (main, Deep Recon, blocklist)**: a version that produced verdicts shows *used · N*. Its text is read-only and it has no Delete button; saving a new text or deleting it is refused with "Copy it to a new version". The note stays editable. The same rule holds after a verdict reset, because the long-term facts remember the version.
 
 ### SQL
@@ -45,7 +46,7 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 
 ### Tests
 
-New acceptance tests in `ansible/tools/`: `test_ai_model_single_source.sh` (static + `--e2e` with real Gemini verdicts), `test_dw_long_term_facts.sh` (+ `--cron`, a real pg_cron run), `test_audit_attribution.sh` (+ `--e2e`; the UI check uses Flask's test client against the real database). The CI SQL migration test runs `db_dw.sql` too.
+New acceptance tests in `ansible/tools/`: `test_settings_dependencies.sh` (Flask test client against the real database, values restored), `test_ai_model_single_source.sh` (static + `--e2e` with real Gemini verdicts), `test_dw_long_term_facts.sh` (+ `--cron`, a real pg_cron run), `test_audit_attribution.sh` (+ `--e2e`; the UI check uses Flask's test client against the real database). The CI SQL migration test runs `db_dw.sql` too.
 
 ### Upgrading from v2.6.2
 

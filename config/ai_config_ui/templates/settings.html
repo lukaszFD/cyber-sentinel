@@ -1,32 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<h1>AI pipeline settings</h1>
-<p class="muted">These values decide how strictly the system judges the domains your network visits and what it does about them. A saved change applies from the next check — nothing has to be restarted. Use the <a href="{{ url_for('simulator_page') }}">Simulator</a> to see the effect of a change before real traffic hits it.</p>
-
-<section class="card pipeline">
-  <h2>How a domain is checked</h2>
-  <ol class="pipeline-steps">
-    {% for n, st in stages.items() %}
-      <li><a href="#stage-{{ n }}"><strong>{{ st.title }}</strong></a><span class="muted small">{{ st.intro }}</span></li>
-    {% endfor %}
-  </ol>
-</section>
-
-<form method="post">
-  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-  {% for n, st in stages.items() if st.rows %}
-  <section class="card" id="stage-{{ n }}">
-    <h2>Step {{ n }} · {{ st.title }}</h2>
-    <p class="muted small">{{ st.intro }}</p>
-    {% if n == 2 and vt_budget %}
-      <p class="small">VirusTotal today: <strong class="mono">{{ vt_budget.used_today }} / {{ vt_budget.daily_limit }}</strong> used
-        · {{ vt_budget.remaining_today }} left, {{ vt_budget.reserve }} of them kept for later
-        · resets {{ vt_budget.resets_local|dt }}
-        {% if vt_budget.remaining_today <= vt_budget.reserve %} · <span class="tag warn">paused</span> checks resume as the reserve shrinks toward the reset{% endif %}</p>
-    {% endif %}
-    {% for r in st.rows %}
-      <div class="setting">
+{% macro setting_row(r) %}
+      <div class="setting" data-key="{{ r.key }}"{% if r.help.depends %} data-depends-on="{{ r.help.depends }}"{% endif %}>
         <div class="setting-head">
           <div>
             <div class="setting-key">{{ r.help.label }}</div>
@@ -54,7 +30,54 @@
           <div><span class="tag">{{ 'Off' if r.help.switch else ('Smaller model' if r.help.text else 'Lower value') }}</span> {{ r.help['lower'] }}</div>
         </div>
       </div>
+{% endmacro %}
+
+<h1>AI pipeline settings</h1>
+<p class="muted">These values decide how strictly the system judges the domains your network visits and what it does about them. A saved change applies from the next check — nothing has to be restarted. Use the <a href="{{ url_for('simulator_page') }}">Simulator</a> to see the effect of a change before real traffic hits it.</p>
+
+<section class="card path-summary" id="path-summary">
+  <h2>What the pipeline does with these values</h2>
+  <ol class="path-steps" data-summary-steps>
+    {% for line in summary.steps %}<li>{{ line }}</li>{% endfor %}
+  </ol>
+  <ul class="muted small" data-summary-notes>
+    {% for line in summary.notes %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  <ul class="warnings" data-summary-warnings>
+    {% for w in warnings %}<li><span class="tag warn">warning</span> {{ w }}</li>{% endfor %}
+  </ul>
+  <p class="muted small">Updated while you edit. Settings that belong to a switch are hidden while the switch is Off; rarely changed values are under <em>Advanced</em> in each step.</p>
+</section>
+
+<section class="card pipeline">
+  <h2>How a domain is checked</h2>
+  <ol class="pipeline-steps">
+    {% for n, st in stages.items() %}
+      <li><a href="#stage-{{ n }}"><strong>{{ st.title }}</strong></a><span class="muted small">{{ st.intro }}</span></li>
     {% endfor %}
+  </ol>
+</section>
+
+<form method="post" id="settings-form" data-check-url="{{ url_for('settings_check') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  {% for n, st in stages.items() if st.rows %}
+  <section class="card" id="stage-{{ n }}">
+    <h2>Step {{ n }} · {{ st.title }}</h2>
+    <p class="muted small">{{ st.intro }}</p>
+    {% if n == 2 and vt_budget %}
+      <p class="small">VirusTotal today: <strong class="mono">{{ vt_budget.used_today }} / {{ vt_budget.daily_limit }}</strong> used
+        · {{ vt_budget.remaining_today }} left, {{ vt_budget.reserve }} of them kept for later
+        · resets {{ vt_budget.resets_local|dt }}
+        {% if vt_budget.remaining_today <= vt_budget.reserve %} · <span class="tag warn">paused</span> checks resume as the reserve shrinks toward the reset{% endif %}</p>
+    {% endif %}
+    {% for r in st.rows if not r.help.advanced %}{{ setting_row(r) }}{% endfor %}
+    {% set adv = st.rows | selectattr('help.advanced') | list %}
+    {% if adv %}
+    <details class="advanced">
+      <summary>Advanced · {{ adv | length }} rarely changed value{{ 's' if adv | length > 1 }}</summary>
+      {% for r in adv %}{{ setting_row(r) }}{% endfor %}
+    </details>
+    {% endif %}
     {% if n == 6 %}
       <h3>Recently blocked</h3>
       {% if blocks %}
@@ -93,7 +116,15 @@
   </section>
   {% endif %}
 
+  <section class="card review" id="settings-review" hidden>
+    <h2>Check before saving</h2>
+    <ul class="errors" data-review-errors></ul>
+    <table class="list compact"><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody data-review-diff></tbody></table>
+    <ul class="warnings" data-review-warnings></ul>
+  </section>
+
   <div class="actions sticky">
+    <label class="ack small" data-ack><input type="checkbox" name="ack_warnings" value="1"> I understand the warnings</label>
     <button class="btn primary" type="submit">Save changes</button>
     <a class="btn ghost" href="{{ url_for('settings_page') }}">Discard</a>
     <a class="btn ghost" href="{{ url_for('simulator_page') }}">Test in the simulator →</a>
