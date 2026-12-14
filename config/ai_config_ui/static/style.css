@@ -74,6 +74,7 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 input[readonly], textarea[readonly] { opacity: .8; cursor: default; }
 input.num { width: 7rem; font-family: var(--mono); }
+input.text.mono { width: 16rem; font-family: var(--mono); }
 input.wide { width: 100%; }
 .inline-input { width: 100%; min-width: 10rem; }
 .form-row { display: flex; gap: .8rem; align-items: flex-end; flex-wrap: wrap; }

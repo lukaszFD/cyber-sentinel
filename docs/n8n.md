@@ -112,6 +112,7 @@ The agent explains the rule score and may change it only for a reason visible in
 - the final score stays within `ai_max_deviation` of the rule score, whatever the model proposes;
 - if the agent fails or returns invalid output, the rule score is stored with `ai_status = failed` — nothing is lost;
 - with `ai_enabled = 0` (AI Config UI, stage 4) the AI is not called at all: observables past the VirusTotal gate get the rule score as their verdict (`ai_status = skipped`, `ai_error` = `AI switched off (ai_enabled = 0)`), nothing is sent to Gemini, and e-mail and Pi-hole blocking work as usual (#117);
+- the Gemini model is `ai_settings.ai_model` (AI Config UI, stage 4): the *Google Gemini Chat Model* node calls `models/` + that name and *Parse AI Agent output* writes the same name to `verdict_audit.ai_model`; Deep Recon and Blocklist Candidates use the same setting (#144);
 - cited past verdicts are kept only if they exist;
 - evidence from the internet is treated as data; the prompt forbids following instructions found in it.
 

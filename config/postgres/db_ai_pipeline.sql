@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 2.6.3 (Section 2b: ai_settings.text_value and the ai_model key —
+--               one Gemini model name for all AI workflows and their audit, #144)
 -- Version: 2.6.2 (ai_enabled: rule-only verdicts without calling Gemini, #117)
 -- Version: 2.6.1 (Section 9: recon_email_on_downgrade — a lowered Deep Recon
 --               score is no longer e-mailed by default, #66)
@@ -30,6 +32,7 @@
 --   verdict_vectors         vector memory, in the exact format of the n8n
 --                           "Postgres PGVector Store" node
 --   setting()               read one value from ai_settings
+--   setting_text()          read one text value (e.g. ai_model) from ai_settings
 --   compute_threat_score()  deterministic scoring rules (steps 1-5)
 --   domain_allowlist        popular domains (Tranco top N + manual) that
 --                           are never sent to VirusTotal
@@ -108,6 +111,61 @@ BEGIN
 SELECT value INTO v FROM cyber_sentinel_ai.ai_settings WHERE key = p_key;
 IF v IS NULL THEN
         RAISE EXCEPTION 'cyber_sentinel_ai.ai_settings key "%" is missing', p_key;
+END IF;
+RETURN v;
+END
+$$;
+
+-- ============================================
+-- SECTION 2b: TEXT SETTINGS — AI MODEL (#144)
+-- ============================================
+-- A setting holds either a number (value) or a text (text_value), never
+-- both. ai_model is the Gemini chat model of every AI step (main workflow,
+-- Deep Recon, Blocklist Candidates): the n8n "Google Gemini Chat Model"
+-- nodes call 'models/' || ai_model and the same name is written to
+-- verdict_audit / deep_recon / blocklist_classifications.ai_model, so the
+-- audit trail always names the model that answered. Changed in the AI
+-- config UI (Settings, step 4) or with:
+--   UPDATE cyber_sentinel_ai.ai_settings SET text_value = 'gemini-…' WHERE key = 'ai_model';
+-- The embedding model of the vector memory (Section 6) is not this setting.
+
+ALTER TABLE cyber_sentinel_ai.ai_settings ADD COLUMN IF NOT EXISTS text_value TEXT;
+ALTER TABLE cyber_sentinel_ai.ai_settings ALTER COLUMN value DROP NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'cyber_sentinel_ai.ai_settings'::regclass
+                      AND conname = 'ai_settings_one_value') THEN
+        ALTER TABLE cyber_sentinel_ai.ai_settings
+            ADD CONSTRAINT ai_settings_one_value CHECK ((value IS NULL) <> (text_value IS NULL));
+    END IF;
+    -- n8n builds the model path from this text: Gemini model ids only.
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'cyber_sentinel_ai.ai_settings'::regclass
+                      AND conname = 'ai_settings_ai_model_format') THEN
+        ALTER TABLE cyber_sentinel_ai.ai_settings
+            ADD CONSTRAINT ai_settings_ai_model_format
+            CHECK (key <> 'ai_model' OR text_value ~ '^gemini-[a-z0-9][a-z0-9.-]{0,58}$');
+    END IF;
+END
+$$;
+
+INSERT INTO cyber_sentinel_ai.ai_settings (key, value, text_value, category, description) VALUES
+    ('ai_model', NULL, 'gemini-3.1-flash-lite', 'pipeline',
+     'Gemini chat model used by the AI Agent, Deep Recon and Blocklist Candidates, and recorded as ai_model in their audit rows (#144)')
+    ON CONFLICT (key) DO NOTHING;
+
+-- Text counterpart of setting(): fails loudly on a missing key or a numeric one.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.setting_text(p_key TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+v TEXT;
+BEGIN
+SELECT text_value INTO v FROM cyber_sentinel_ai.ai_settings WHERE key = p_key;
+IF v IS NULL THEN
+        RAISE EXCEPTION 'cyber_sentinel_ai.ai_settings text key "%" is missing', p_key;
 END IF;
 RETURN v;
 END

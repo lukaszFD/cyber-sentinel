@@ -10,12 +10,12 @@ One owner: the maintainer of this repository, who runs every environment (dev, U
 
 | Use | Model | Where | Settings |
 |---|---|---|---|
-| Main verdict (AI Agent) | Google Gemini `gemini-3.1-flash-lite` | *Automated Domain & IP Reputation Guard*, node *Google Gemini Chat Model* | temperature 0.2, at most 2048 output tokens, at most 5 agent iterations, structured output |
-| Deep Recon analyst | `gemini-3.1-flash-lite` | *Deep Recon*, node *Recon analyst* | structured output, no tools |
-| Blocklist classifier | `gemini-3.1-flash-lite` | *Blocklist Candidates*, node *Blocklist classifier* | structured output, no tools |
+| Main verdict (AI Agent) | Google Gemini, setting `ai_model` (default `gemini-3.1-flash-lite`) | *Automated Domain & IP Reputation Guard*, node *Google Gemini Chat Model* | temperature 0.2, at most 2048 output tokens, at most 5 agent iterations, structured output |
+| Deep Recon analyst | setting `ai_model` | *Deep Recon*, node *Recon analyst* | structured output, no tools |
+| Blocklist classifier | setting `ai_model` | *Blocklist Candidates*, node *Blocklist classifier* | structured output, no tools |
 | Vector memory | Gemini embeddings (node default model, 3072 dimensions) | *Automated Domain & IP Reputation Guard*, *Embeddings Google Gemini* nodes | `cyber_sentinel_ai.verdict_vectors` (`vector(3072)`). Changing the embedding model means emptying this table. |
 
-The model name is set in each of the three workflows. Keeping a single source for it is an open item in [#72](https://github.com/lukaszFD/cyber-sentinel/issues/72).
+The chat model has one source: `ai_settings.ai_model`, edited in the AI Config UI (Settings, step 4 *AI model*). All three workflows call `models/` + that name, and the same name is stored as `ai_model` in `verdict_audit`, `deep_recon` and `blocklist_classifications`, so every verdict records the model that gave it ([#144](https://github.com/lukaszFD/cyber-sentinel/issues/144)). The database accepts only Gemini model ids (`gemini-…`). The embedding model of the vector memory is separate and stays the node default.
 
 ## Prompts
 
