@@ -49,6 +49,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    session, url_for)
+from flask import g as flask_g
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
@@ -747,6 +748,45 @@ def csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+# Side menu (#160): (group, [(endpoint, label, endpoint prefixes that mark it active)]).
+NAV_GROUPS = [
+    ("Monitor", [("dashboard", "Overview", ()),
+                 ("verdicts_page", "Verdicts", ("verdict",)),
+                 ("recon_page", "Deep recon", ("recon_",)),
+                 ("api_usage_page", "API usage", ()),
+                 ("audit_page", "Change log", ())]),
+    ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
+                   ("prompts_page", "Prompts", ("prompt",)),
+                   ("threat_levels_page", "Threat scale", ())]),
+    ("Lists", [("allowlist_page", "Allow-list", ()),
+               ("trusted_page", "Trusted infra", ()),
+               ("blocklists_page", "Blocklists", ("blocklist",))]),
+    ("Tools", [("simulator_page", "Simulator", ()),
+               ("sandbox_page", "Sandbox", ())]),
+]
+
+
+def nav_active(ep, prefixes):
+    cur = request.endpoint or ""
+    return cur == ep or any(cur.startswith(p) for p in prefixes)
+
+
+def settings_conflict_count():
+    """Number of hard dependency conflicts in the saved settings (#77), for the menu badge."""
+    if "nav_conflicts" not in flask_g:
+        try:
+            with db(readonly=True) as conn:
+                rows = conn.execute("SELECT key, value, text_value FROM ai_settings").fetchall()
+            values = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"]) for r in rows}
+            flask_g.nav_conflicts = len(_dependency_checks(values)[0])
+        except Exception:  # the menu must never break a page
+            flask_g.nav_conflicts = 0
+    return flask_g.nav_conflicts
+
+
+app.jinja_env.globals.update(NAV_GROUPS=NAV_GROUPS, nav_active=nav_active,
+                             settings_conflict_count=settings_conflict_count)
 app.jinja_env.filters["num"] = fmt_num
 app.jinja_env.filters["dt"] = lambda v: v.strftime("%Y-%m-%d %H:%M") if v else "—"
 
