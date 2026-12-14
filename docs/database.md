@@ -116,6 +116,7 @@ erDiagram
 | `ops_settings` | Text settings Failure Guard needs while Vault may be down (e-mail sender and recipient). Written by playbook 04.3. |
 | `workflow_failure_alerts` | Workflows Failure Guard stopped: failures, first failure, failed node, error. |
 | `verdict_audit` | Per verdict: rule score, final score, the model's `proposed_score` before the clamp, what the agent changed and why, model, prompt version and `prompt_sha256` (hash of the template text), evidence. Also the "already analysed" cache. |
+| `v_verdicts_ui` | One row per verdict for the AI Config UI's Verdicts page: audit, stored verdict text and the latest Deep Recon. The UI role reads verdicts only through this view (#76). |
 | `verdict_vectors` | Vector memory of past verdicts (3072-dim Gemini embeddings) searched by the agent's `historical_verdicts` tool. |
 | `pihole_block_log` | Every automatic Pi-hole block attempt and its result. |
 | `v_pending_recon` | Deep Recon queue: verdicts with score ≥ `recon_min_score` from the last `recon_lookback_days`, without a recent recon of the same domain. Empty while `recon_enabled = 0`. |

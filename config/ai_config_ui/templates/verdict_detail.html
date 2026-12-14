@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Verdict {{ v.analysis_result_id }}{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1><span class="mono">{{ v.fqdn }}</span> <span class="muted small">{{ v.observable_ip }}</span></h1>
+  <div class="row-actions"><a class="btn ghost" href="{{ url_for('verdicts_page') }}">← All verdicts</a></div>
+</div>
+
+<section class="card">
+  <table class="kv">
+    <tr><th>Verdict</th><td class="mono">#{{ v.analysis_result_id }} · {{ v.analyzed_at|dt }}</td></tr>
+    <tr><th>Score</th><td>rule <strong>{{ v.rule_score }}</strong> → final <strong>{{ v.final_score }}</strong>
+      {% if v.proposed_score is not none %} · the model proposed {{ v.proposed_score }}{% if v.proposed_score != v.final_score %} <span class="tag">limited by ai_max_deviation</span>{% endif %}{% endif %}
+      {% if v.threat_label %} · {{ v.threat_label }}{% endif %}</td></tr>
+    <tr><th>VirusTotal</th><td class="mono">{{ v.vt_malicious if v.vt_malicious is not none else '—' }} malicious</td></tr>
+    <tr><th>AI</th><td><span class="tag {{ 'ok' if v.ai_status == 'ok' else ('bad' if v.ai_status == 'failed' else '') }}">{{ v.ai_status }}</span>
+      {{ v.ai_model or '' }} · prompt {{ v.prompt_version or '—' }}{% if v.prompt_sha256 %} <span class="mono small muted" title="sha256 of the prompt template">{{ v.prompt_sha256[:12] }}…</span>{% endif %}</td></tr>
+    {% if v.ai_error %}<tr><th>AI error</th><td class="bad">{{ v.ai_error }}</td></tr>{% endif %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>AI answer</h2>
+  <h3>Summary</h3><p>{{ v.summary_en or '—' }}</p>
+  {% if v.analysis_pl %}<h3>Analysis (Polish)</h3><p>{{ v.analysis_pl }}</p>{% endif %}
+  {% if v.primary_evidence %}<h3>Primary evidence</h3><p>{{ v.primary_evidence }}</p>{% endif %}
+  {% if v.supporting_context %}<h3>Supporting context</h3><p>{{ v.supporting_context }}</p>{% endif %}
+  {% if v.deviation_reason %}<h3>Why the score changed</h3><p>{{ v.deviation_reason }}</p>{% endif %}
+  {% if cited %}<h3>Cited past verdicts</h3>
+    <ul>{% for c in cited %}<li><a href="{{ url_for('verdict_detail', result_id=c.analysis_result_id) }}">#{{ c.analysis_result_id }} {{ c.fqdn }}</a> (score {{ c.final_score }})</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Rules and evidence</h2>
+  <details><summary>Rule trace</summary><pre class="preview">{{ rule_trace }}</pre></details>
+  {% for source, text in evidence.items() %}
+    <details><summary>Evidence · {{ source }}</summary><pre class="preview">{{ text }}</pre></details>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Deep Recon</h2>
+  {% if v.recon_id %}
+    <p><span class="tag">{{ v.recon_status }}</span> {{ v.recon_supports_verdict or '' }}{% if v.recon_confidence %} ({{ v.recon_confidence }} confidence){% endif %}
+      {% if v.recon_proposed_score %} · proposed score {{ v.recon_proposed_score }}{% endif %}
+      {% if v.recon_page_status %} · page {{ v.recon_page_status }}{% endif %}
+      {% if v.recon_prompt_version %} · recon prompt {{ v.recon_prompt_version }}{% endif %}</p>
+    {% if v.recon_summary_en %}<p>{{ v.recon_summary_en }}</p>{% endif %}
+    {% if v.recon_report_url %}<p class="small"><a href="{{ v.recon_report_url }}" rel="noopener noreferrer" target="_blank">urlscan.io report</a></p>{% endif %}
+    <p class="small"><a href="{{ url_for('recon_page') }}">All Deep Recon results →</a></p>
+  {% else %}<p class="muted">No Deep Recon for this verdict.</p>{% endif %}
+</section>
+{% endblock %}

@@ -232,3 +232,11 @@ ul.warnings li, ul.errors li { margin: .25rem 0; }
 .review { border-left: 4px solid var(--accent, #2b6cb0); }
 .actions .ack { display: inline-flex; gap: .35rem; align-items: center; margin-right: .75rem; }
 .actions .ack[hidden] { display: none; }
+
+/* Verdicts (#76) */
+form.filters { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-end; }
+form.filters label { display: flex; flex-direction: column; font-size: .85rem; }
+form.filters .actions { margin: 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
+section table.kv td { text-align: left; }
+td.bad { color: var(--danger); }

@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.8 (SELECT on v_verdicts_ui for the Verdicts page, #76)
 -- Version: 1.7 (prompt versions used by verdicts are locked; prompt_use_count(), #75)
 -- Version: 1.6 (read-only cyber_sentinel_dw — long-term facts, #74)
 -- Version: 1.5 (ai_settings: UPDATE(text_value) for the AI model setting, #144)
@@ -64,6 +65,7 @@
 --                                              and n8n)
 --   cyber_sentinel_dw.dim_prompt / fact_verdict / fact_dns_daily /
 --   fact_api_daily / etl_log                   SELECT (long-term facts, #74)
+--   cyber_sentinel_ai.v_verdicts_ui            SELECT (Verdicts page, #76)
 --
 --   ai_settings has no INSERT/DELETE on purpose: every key is read by
 --   cyber_sentinel_ai.setting(), which RAISES on a missing key — deleting
@@ -622,6 +624,9 @@ GRANT SELECT ON cyber_sentinel_ai.pihole_block_log          TO "{{ ai_config_db_
 -- rows removed only through recon_requeue() (SECURITY DEFINER).
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.recon_prompt_templates TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.deep_recon      TO "{{ ai_config_db_user }}";
+-- Verdicts page (#76): read-only, through the view only — no privilege on
+-- verdict_audit / ai_analysis_results themselves.
+GRANT SELECT ON cyber_sentinel_ai.v_verdicts_ui   TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.v_pending_recon TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.recon_requeue(BIGINT) TO "{{ ai_config_db_user }}";
 -- VirusTotal budget status (Settings, step 2).

@@ -1870,6 +1870,149 @@ def recon_page():
                            stuck_minutes=RECON_STUCK_MINUTES)
 
 
+# ============================================================
+# Routes — verdicts (#76)
+# ============================================================
+# Read-only through cyber_sentinel_ai.v_verdicts_ui (the UI role has no
+# privilege on the verdict tables). Long-range stats add the long-term
+# facts (cyber_sentinel_dw.fact_verdict, #74) to the verdicts not loaded yet.
+
+VERDICT_STATUSES = ("ok", "failed", "skipped")
+VERDICT_CSV_COLUMNS = ("analysis_result_id", "analyzed_at", "fqdn", "observable_ip", "vt_malicious", "rule_score",
+                       "final_score", "proposed_score", "ai_status", "ai_model", "prompt_version", "prompt_sha256",
+                       "threat_label", "deviation_reason", "ai_error", "recon_supports_verdict",
+                       "recon_proposed_score")
+
+# The same normalised columns for the source view and the long-term facts,
+# so one filter applies to both. at_tz = analyzed_at as timestamptz.
+_VERDICT_SRC = ("SELECT v.*, v.analyzed_at AT TIME ZONE 'UTC' AS at_tz, "
+                "cardinality(v.historical_match_ids) AS history_cited FROM v_verdicts_ui v")
+_VERDICT_BASE = (
+    "SELECT f.analysis_result_id, f.analyzed_at AS at_tz, f.fqdn, f.vt_malicious, f.rule_score, f.final_score, "
+    "f.proposed_score, f.ai_status, f.ai_model, f.prompt_version, f.historical_match_count AS history_cited, "
+    "NULL::text AS primary_evidence, f.ai_error FROM cyber_sentinel_dw.fact_verdict f "
+    "UNION ALL "
+    "SELECT v.analysis_result_id, v.analyzed_at AT TIME ZONE 'UTC', v.fqdn, v.vt_malicious, v.rule_score, "
+    "v.final_score, v.proposed_score, v.ai_status, v.ai_model, v.prompt_version, cardinality(v.historical_match_ids), "
+    "v.primary_evidence, v.ai_error FROM v_verdicts_ui v "
+    "WHERE NOT EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_verdict f WHERE f.analysis_result_id = v.analysis_result_id)")
+
+
+def _verdict_filters():
+    """Filters from the query string -> (dict for the form, WHERE sql, params)."""
+    a = request.args
+    f = {k: (a.get(k) or "").strip() for k in ("date_from", "date_to", "ai_status", "final_score", "changed",
+                                               "ai_model", "prompt_version", "domain")}
+    where, params = [], []
+    for key, op in (("date_from", ">="), ("date_to", "<=")):
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", f[key]):
+            where.append(f"(at_tz AT TIME ZONE 'Europe/Warsaw')::date {op} %s::date")
+            params.append(f[key])
+        else:
+            f[key] = ""
+    if f["ai_status"] in VERDICT_STATUSES:
+        where.append("ai_status = %s"); params.append(f["ai_status"])
+    else:
+        f["ai_status"] = ""
+    if f["final_score"] in {"1", "2", "3", "4", "5"}:
+        where.append("final_score = %s"); params.append(int(f["final_score"]))
+    else:
+        f["final_score"] = ""
+    if f["changed"] == "1":
+        where.append("final_score <> rule_score")
+    elif f["changed"] == "0":
+        where.append("final_score = rule_score")
+    else:
+        f["changed"] = ""
+    for key in ("ai_model", "prompt_version"):
+        if f[key]:
+            where.append(f"{key} = %s"); params.append(f[key][:100])
+    if f["domain"]:
+        where.append("fqdn ILIKE %s"); params.append("%" + f["domain"][:200].replace("%", r"\%").replace("_", r"\_") + "%")
+    return f, (" WHERE " + " AND ".join(where)) if where else "", params
+
+
+def _verdict_stats(conn, where, params):
+    base = f"WITH b AS ({_VERDICT_BASE}) SELECT * FROM b{where}"
+    per_version = conn.execute(
+        f"WITH x AS ({base}) SELECT COALESCE(prompt_version, '—') AS prompt_version, count(*) AS runs, "
+        "count(*) FILTER (WHERE ai_status = 'failed') AS failed, "
+        "count(*) FILTER (WHERE final_score > rule_score) AS raised, "
+        "count(*) FILTER (WHERE final_score < rule_score) AS lowered, "
+        "round(avg(final_score), 2) AS avg_score, "
+        "count(*) FILTER (WHERE history_cited > 0) AS history, "
+        "count(*) FILTER (WHERE proposed_score IS NOT NULL AND proposed_score <> final_score) AS beyond_limit, "
+        "count(*) FILTER (WHERE ai_status = 'ok' AND primary_evidence IS NOT NULL AND vt_malicious IS NOT NULL "
+        "                 AND position(vt_malicious::text IN primary_evidence) = 0) AS vt_not_cited, "
+        "min(at_tz) AS first_at, max(at_tz) AS last_at "
+        "FROM x GROUP BY 1 ORDER BY max(at_tz) DESC NULLS LAST", params).fetchall()
+    per_day = conn.execute(
+        f"WITH x AS ({base}) SELECT (at_tz AT TIME ZONE 'Europe/Warsaw')::date AS day, "
+        "count(*) FILTER (WHERE ai_status = 'ok') AS ok, count(*) FILTER (WHERE ai_status = 'failed') AS failed, "
+        "count(*) FILTER (WHERE ai_status = 'skipped') AS skipped FROM x "
+        "GROUP BY 1 ORDER BY 1 DESC LIMIT 30", params).fetchall()
+    scores = {r["final_score"]: r["n"] for r in conn.execute(
+        f"WITH x AS ({base}) SELECT final_score, count(*) AS n FROM x GROUP BY 1", params).fetchall()}
+    errors = conn.execute(
+        f"WITH x AS ({base}) SELECT left(ai_error, 120) AS error, count(*) AS n FROM x "
+        "WHERE ai_error IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5", params).fetchall()
+    return {"per_version": per_version, "per_day": per_day, "scores": scores, "errors": errors}
+
+
+@app.route("/verdicts")
+@login_required
+def verdicts_page():
+    f, where, params = _verdict_filters()
+    limit = 500 if request.args.get("limit") == "500" else 50
+    with db(readonly=True) as conn:
+        rows = conn.execute(f"WITH s AS ({_VERDICT_SRC}) SELECT * FROM s{where} "
+                            f"ORDER BY analyzed_at DESC, analysis_result_id DESC LIMIT {limit}", params).fetchall()
+        options = conn.execute(
+            "SELECT array_agg(DISTINCT ai_model) FILTER (WHERE ai_model IS NOT NULL) AS models, "
+            "array_agg(DISTINCT prompt_version) FILTER (WHERE prompt_version IS NOT NULL) AS versions "
+            "FROM v_verdicts_ui").fetchone()
+        stats = _verdict_stats(conn, where, params)
+    query = {k: v for k, v in f.items() if v}
+    return render_template("verdicts.html", rows=rows, f=f, limit=limit, stats=stats, query=query,
+                           models=sorted(options["models"] or []), versions=sorted(options["versions"] or []),
+                           statuses=VERDICT_STATUSES)
+
+
+@app.route("/verdicts.csv")
+@login_required
+def verdicts_csv():
+    import csv
+    import io
+    f, where, params = _verdict_filters()
+    with db(readonly=True) as conn:
+        rows = conn.execute(f"WITH s AS ({_VERDICT_SRC}) SELECT * FROM s{where} "
+                            "ORDER BY analyzed_at DESC, analysis_result_id DESC LIMIT 5000", params).fetchall()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(VERDICT_CSV_COLUMNS)
+    for r in rows:
+        # Spreadsheet formula injection: text cells never start with = + - @.
+        w.writerow([("'" + str(r[c])) if isinstance(r[c], str) and r[c][:1] in "=+-@" else
+                    ("" if r[c] is None else r[c]) for c in VERDICT_CSV_COLUMNS])
+    return app.response_class(buf.getvalue(), mimetype="text/csv",
+                              headers={"Content-Disposition": "attachment; filename=verdicts.csv"})
+
+
+@app.route("/verdicts/<int:result_id>")
+@login_required
+def verdict_detail(result_id):
+    with db(readonly=True) as conn:
+        v = conn.execute("SELECT * FROM v_verdicts_ui WHERE analysis_result_id = %s", (result_id,)).fetchone()
+        if v is None:
+            abort(404, f"Verdict {result_id} does not exist (or was reset).")
+        cited = conn.execute("SELECT analysis_result_id, fqdn, final_score FROM v_verdicts_ui "
+                             "WHERE analysis_result_id = ANY(%s)", (v["historical_match_ids"] or [],)).fetchall()
+    pretty = lambda x: json.dumps(x, indent=2, ensure_ascii=False, default=str) if x is not None else ""
+    evidence = {k: pretty(val) for k, val in (v["evidence"] or {}).items()} if isinstance(v["evidence"], dict) else {}
+    return render_template("verdict_detail.html", v=v, cited=cited, rule_trace=pretty(v["rule_trace"]),
+                           evidence=evidence)
+
+
 def _get_recon_prompt(conn, version):
     row = conn.execute("SELECT * FROM recon_prompt_templates WHERE version = %s", (version,)).fetchone()
     if row is None:

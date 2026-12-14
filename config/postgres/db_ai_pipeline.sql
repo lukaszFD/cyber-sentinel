@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 2.7.0 (Section 11: v_verdicts_ui — read-only verdicts for the AI Config UI, #76)
 -- Version: 2.7.0 (Section 5b: verdict_audit.proposed_score and prompt_sha256,
 --               index for the used-prompt-version lock, #75)
 -- Version: 2.6.3 (Section 2b: ai_settings.text_value and the ai_model key —
@@ -1591,6 +1592,56 @@ CREATE INDEX IF NOT EXISTS idx_workflow_failure_alerts_at
 
 GRANT SELECT          ON cyber_sentinel_ai.ops_settings            TO "{{ postgres_user }}";
 GRANT SELECT, INSERT  ON cyber_sentinel_ai.workflow_failure_alerts TO "{{ postgres_user }}";
+
+-- ============================================
+-- SECTION 11: VERDICTS FOR THE AI CONFIG UI (#76)
+-- ============================================
+-- One row per verdict: the AI audit, the stored verdict text and the
+-- latest Deep Recon of it. The AI Config UI reads verdicts only through
+-- this view (SELECT, granted in db_ai_config_editor.sql) and has no
+-- privilege on the verdict tables themselves. The view runs with its
+-- owner's (postgres) rights.
+CREATE OR REPLACE VIEW cyber_sentinel_ai.v_verdicts_ui AS
+SELECT va.analysis_result_id,
+       va.analyzed_at,
+       va.fqdn,
+       va.observable_ip,
+       va.vt_malicious,
+       va.rule_score,
+       va.final_score,
+       va.proposed_score,
+       (va.final_score - va.rule_score)          AS score_delta,
+       va.ai_status,
+       va.ai_model,
+       va.prompt_version,
+       va.prompt_sha256,
+       va.deviation_reason,
+       va.primary_evidence,
+       va.supporting_context,
+       va.historical_match_ids,
+       va.rule_trace,
+       va.evidence,
+       va.ai_error,
+       ar.threat_label,
+       ar.verdict_summary_en                     AS summary_en,
+       ar.analysis_pl,
+       dr.id                                     AS recon_id,
+       dr.status                                 AS recon_status,
+       dr.supports_verdict                       AS recon_supports_verdict,
+       dr.confidence                             AS recon_confidence,
+       dr.proposed_score                         AS recon_proposed_score,
+       dr.page_status                            AS recon_page_status,
+       dr.report_url                             AS recon_report_url,
+       dr.summary_en                             AS recon_summary_en,
+       dr.prompt_version                         AS recon_prompt_version,
+       dr.finished_at                            AS recon_finished_at
+  FROM cyber_sentinel_ai.verdict_audit va
+  LEFT JOIN cyber_sentinel.ai_analysis_results ar ON ar.id = va.analysis_result_id
+  LEFT JOIN LATERAL (
+        SELECT d.* FROM cyber_sentinel_ai.deep_recon d
+         WHERE d.analysis_result_id = va.analysis_result_id
+         ORDER BY (d.status = 'done') DESC, d.finished_at DESC NULLS LAST, d.id DESC
+         LIMIT 1) dr ON TRUE;
 
 -- ============================================
 -- VERIFICATION (run manually)
