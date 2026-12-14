@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Verdicts{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Verdicts</h1>
+  <div class="row-actions">
+    <a class="btn ghost" href="{{ url_for('verdicts_csv', **query) }}">Export CSV</a>
+  </div>
+</div>
+<p class="muted">What the AI decided for each domain past the VirusTotal gate (and rule-only verdicts), newest first. Read-only. Stats below cover the same filter and the long-term history (verdicts reset since are still counted).</p>
+
+<form method="get" class="card filters">
+  <label>From <input type="date" name="date_from" value="{{ f.date_from }}"></label>
+  <label>To <input type="date" name="date_to" value="{{ f.date_to }}"></label>
+  <label>AI status
+    <select name="ai_status"><option value="">any</option>
+      {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.ai_status == s }}>{{ s }}</option>{% endfor %}
+    </select></label>
+  <label>Final score
+    <select name="final_score"><option value="">any</option>
+      {% for n in range(1, 6) %}<option value="{{ n }}" {{ 'selected' if f.final_score == n|string }}>{{ n }}</option>{% endfor %}
+    </select></label>
+  <label>AI changed the score
+    <select name="changed"><option value="">any</option>
+      <option value="1" {{ 'selected' if f.changed == '1' }}>yes</option>
+      <option value="0" {{ 'selected' if f.changed == '0' }}>no</option>
+    </select></label>
+  <label>Model
+    <select name="ai_model"><option value="">any</option>
+      {% for m in models %}<option value="{{ m }}" {{ 'selected' if f.ai_model == m }}>{{ m }}</option>{% endfor %}
+    </select></label>
+  <label>Prompt version
+    <select name="prompt_version"><option value="">any</option>
+      {% for p in versions %}<option value="{{ p }}" {{ 'selected' if f.prompt_version == p }}>{{ p }}</option>{% endfor %}
+    </select></label>
+  <label>Domain <input name="domain" value="{{ f.domain }}" placeholder="part of the name"></label>
+  <div class="actions">
+    <button class="btn primary" type="submit">Filter</button>
+    <a class="btn ghost" href="{{ url_for('verdicts_page') }}">Clear</a>
+  </div>
+</form>
+
+<section class="card">
+  <h2>Last {{ rows|length }} verdict{{ 's' if rows|length != 1 }}{% if rows|length == limit %} (limit {{ limit }}{% if limit == 50 %} · <a href="{{ url_for('verdicts_page', limit=500, **query) }}">show 500</a>{% endif %}){% endif %}</h2>
+  {% if rows %}
+  <table class="list compact">
+    <thead><tr><th>When</th><th>Domain</th><th>IP</th><th>VT</th><th>Rule → final</th><th>Model wanted</th><th>AI</th><th>Model · prompt</th><th>Deep Recon</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr data-verdict-id="{{ r.analysis_result_id }}">
+        <td class="small nowrap"><a href="{{ url_for('verdict_detail', result_id=r.analysis_result_id) }}">{{ r.analyzed_at|dt }}</a></td>
+        <td class="mono"><a href="{{ url_for('verdict_detail', result_id=r.analysis_result_id) }}">{{ r.fqdn }}</a></td>
+        <td class="mono small">{{ r.observable_ip }}</td>
+        <td class="mono small">{{ r.vt_malicious if r.vt_malicious is not none else '—' }}</td>
+        <td class="mono">{{ r.rule_score }} → <strong>{{ r.final_score }}</strong>{% if r.score_delta > 0 %} <span class="tag warn">raised</span>{% elif r.score_delta < 0 %} <span class="tag ok">lowered</span>{% endif %}</td>
+        <td class="mono small">{{ r.proposed_score if r.proposed_score is not none else '—' }}{% if r.proposed_score is not none and r.proposed_score != r.final_score %} <span class="tag" title="The model wanted more than ai_max_deviation allows">limited</span>{% endif %}</td>
+        <td><span class="tag {{ 'ok' if r.ai_status == 'ok' else ('bad' if r.ai_status == 'failed' else '') }}">{{ r.ai_status }}</span></td>
+        <td class="small">{{ r.ai_model or '—' }} · {{ r.prompt_version or '—' }}</td>
+        <td class="small">{% if r.recon_id %}{{ r.recon_supports_verdict or r.recon_status }}{% if r.recon_proposed_score %} ({{ r.recon_proposed_score }}){% endif %}{% else %}—{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No verdict matches the filter.</p>{% endif %}
+</section>
+
+<section class="card" id="stats">
+  <h2>Per prompt version</h2>
+  <p class="muted small"><em>Limited</em> = the model proposed a score beyond <code>ai_max_deviation</code>. <em>VT not cited</em> = the primary evidence does not mention the VirusTotal count (a crude grounding check, recent verdicts only — the long-term facts keep no evidence text).</p>
+  {% if stats.per_version %}
+  <table class="list compact">
+    <thead><tr><th>Prompt</th><th>Runs</th><th>Failed</th><th>Raised</th><th>Lowered</th><th>Avg score</th><th>History cited</th><th>Limited</th><th>VT not cited</th><th>First – last</th></tr></thead>
+    <tbody>
+    {% for p in stats.per_version %}
+      <tr data-stats-version="{{ p.prompt_version }}"><th class="mono">{{ p.prompt_version }}</th>
+        <td>{{ p.runs }}</td><td>{{ p.failed }}</td><td>{{ p.raised }}</td><td>{{ p.lowered }}</td>
+        <td>{{ p.avg_score }}</td><td>{{ p.history }}</td><td>{{ p.beyond_limit }}</td><td>{{ p.vt_not_cited }}</td>
+        <td class="small nowrap">{{ p.first_at|dt }} – {{ p.last_at|dt }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No data.</p>{% endif %}
+
+  <div class="grid-2">
+    <div>
+      <h3>Per day (last 30 days with verdicts)</h3>
+      <table class="list compact"><thead><tr><th>Day</th><th>ok</th><th>failed</th><th>skipped</th></tr></thead>
+        <tbody>{% for d in stats.per_day %}<tr><td class="nowrap">{{ d.day }}</td><td>{{ d.ok }}</td><td>{{ d.failed }}</td><td>{{ d.skipped }}</td></tr>{% endfor %}</tbody></table>
+    </div>
+    <div>
+      <h3>Final score</h3>
+      <table class="list compact"><thead><tr><th>Score</th><th>Verdicts</th></tr></thead>
+        <tbody>{% for n in range(1, 6) %}<tr><td>{{ n }}</td><td>{{ stats.scores.get(n, 0) }}</td></tr>{% endfor %}</tbody></table>
+      <h3>Top AI errors</h3>
+      {% if stats.errors %}<ul class="small">{% for e in stats.errors %}<li><span class="mono">{{ e.n }}×</span> {{ e.error }}</li>{% endfor %}</ul>
+      {% else %}<p class="muted small">None.</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
