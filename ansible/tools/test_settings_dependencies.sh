@@ -25,8 +25,12 @@
 #       POST: /settings/check lists all three in the diff, one save stores them
 #   S6  page: path summary, rows of dependent settings marked with their
 #       master switch, Advanced sections
+#   S7  an EXISTING conflict (block threshold below the gate, as in the
+#       defaults 5 < 10) does not block saving an unrelated value; the page
+#       shows it as "Existing conflict"; a save that changes the Pi-hole
+#       threshold but keeps the conflict is refused
 #
-# Baseline (before #77): S1, S2, S4, S5, S6 FAIL; S3 PASS. After: all PASS.
+# Baseline (before #77): S1, S2, S4, S5, S6 FAIL; S3, S7 PASS. After: all PASS.
 # ============================================================
 set -uo pipefail
 
@@ -146,6 +150,30 @@ try:
     parts = {"summary": 'id="path-summary"' in g, "depends": 'data-depends-on="ai_enabled"' in g,
              "advanced": 'class="advanced"' in g}
     ok("S6", all(parts.values()), f"page parts {parts}")
+
+    # S7: existing conflict does not block unrelated saves
+    with m.app.test_request_context(), m.db() as conn:
+        conn.execute("UPDATE ai_settings SET value = 1 WHERE key = 'pihole_block_enabled'")
+        conn.execute("UPDATE ai_settings SET value = %s WHERE key = 'pihole_block_min_vt_malicious'", (max(1, gate - 1),))
+    state = snap()
+    def form2(changes):
+        f = {"_csrf": "t77"}
+        for k, (v, t) in state.items():
+            cur = t if t is not None else m.fmt_num(v)
+            f["o__" + k] = cur
+            f["v__" + k] = str(changes.get(k, cur))
+        return f
+    ttl = int(num("cache_ttl_days"))
+    c.post("/settings", data=form2({"cache_ttl_days": ttl + 1 if ttl < 365 else ttl - 1}), follow_redirects=True)
+    after = snap()
+    unrelated_saved = after["cache_ttl_days"] != state["cache_ttl_days"]
+    shown = "Existing conflict" in c.get("/settings").get_data(as_text=True)
+    state = after
+    c.post("/settings", data=form2({"pihole_block_min_vt_malicious": max(1, gate - 2)}), follow_redirects=True)
+    kept_refused = snap()["pihole_block_min_vt_malicious"] == state["pihole_block_min_vt_malicious"]
+    restore()
+    ok("S7", unrelated_saved and shown and kept_refused,
+       f"existing conflict: unrelated save {unrelated_saved}, shown {shown}, threshold change keeping it refused {kept_refused}")
 finally:
     restore()
     left = changed_keys()
