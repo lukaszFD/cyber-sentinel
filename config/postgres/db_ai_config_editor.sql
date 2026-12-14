@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.7 (prompt versions used by verdicts are locked; prompt_use_count(), #75)
 -- Version: 1.6 (read-only cyber_sentinel_dw — long-term facts, #74)
 -- Version: 1.5 (ai_settings: UPDATE(text_value) for the AI model setting, #144)
 -- Version: 1.4 (Sandbox page: read-only access to cyber_sentinel_sandbox)
@@ -281,20 +282,80 @@ CREATE TRIGGER trg_ai_settings_touch
 --    UPDATEs in one transaction: old one off, new one on. The existing
 --    partial unique index already blocks two active rows; this deferred
 --    trigger blocks ZERO active rows.
+-- 3. A version that produced verdicts (#75) is part of the audit trail:
+--    its text cannot be edited and it cannot be deleted, active or not —
+--    only `notes` stays editable. "Used" = referenced by verdict_audit /
+--    deep_recon / blocklist_classifications or by the long-term facts in
+--    cyber_sentinel_dw.fact_verdict (so a version stays locked after a
+--    verdict reset or the 3-month retention).
+
+-- How many rows used a prompt version. SECURITY DEFINER: the editor role
+-- has no SELECT on the verdict tables; it only learns a count.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.prompt_use_count(p_family TEXT, p_version TEXT)
+RETURNS BIGINT
+LANGUAGE plpgsql STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_n  BIGINT := 0;
+    v_dw BIGINT := 0;
+BEGIN
+    IF p_family = 'main' THEN
+        SELECT count(*) INTO v_n FROM cyber_sentinel_ai.verdict_audit WHERE prompt_version = p_version;
+        IF to_regclass('cyber_sentinel_dw.fact_verdict') IS NOT NULL THEN
+            EXECUTE 'SELECT count(*) FROM cyber_sentinel_dw.fact_verdict f
+                      WHERE f.prompt_version = $1
+                        AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.verdict_audit va
+                                         WHERE va.analysis_result_id = f.analysis_result_id)'
+               INTO v_dw USING p_version;
+        END IF;
+    ELSIF p_family = 'recon' THEN
+        SELECT count(*) INTO v_n FROM cyber_sentinel_ai.deep_recon WHERE prompt_version = p_version;
+        IF to_regclass('cyber_sentinel_dw.fact_verdict') IS NOT NULL THEN
+            EXECUTE 'SELECT count(*) FROM cyber_sentinel_dw.fact_verdict f
+                      WHERE f.recon_prompt_version = $1
+                        AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.deep_recon d
+                                         WHERE d.analysis_result_id = f.analysis_result_id)'
+               INTO v_dw USING p_version;
+        END IF;
+    ELSIF p_family = 'blocklist' THEN
+        IF to_regclass('cyber_sentinel_ai.blocklist_classifications') IS NOT NULL THEN
+            EXECUTE 'SELECT count(*) FROM cyber_sentinel_ai.blocklist_classifications WHERE prompt_version = $1'
+               INTO v_n USING p_version;
+        END IF;
+    ELSE
+        RAISE EXCEPTION 'prompt_use_count: unknown family %', p_family;
+    END IF;
+    RETURN v_n + v_dw;
+END
+$$;
 
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.trg_prompt_guard()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    v_used BIGINT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         IF OLD.is_active THEN
             RAISE EXCEPTION 'Prompt version % is active and cannot be deleted - activate another version first', OLD.version;
+        END IF;
+        v_used := cyber_sentinel_ai.prompt_use_count('main', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Prompt version % was used by % verdict(s) and cannot be deleted - it is part of the audit trail', OLD.version, v_used;
         END IF;
         RETURN OLD;
     END IF;
 
     IF OLD.is_active AND NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
         RAISE EXCEPTION 'Prompt version % is active - its text cannot be edited; create a new version instead', OLD.version;
+    END IF;
+    IF NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
+        v_used := cyber_sentinel_ai.prompt_use_count('main', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Prompt version % was used by % verdict(s) - its text is locked; copy it to a new version', OLD.version, v_used;
+        END IF;
     END IF;
     IF NEW.version IS DISTINCT FROM OLD.version THEN
         RAISE EXCEPTION 'Prompt version names cannot be renamed (verdict_audit.prompt_version references them)';
@@ -389,16 +450,28 @@ CREATE CONSTRAINT TRIGGER trg_threat_levels_malicious
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.trg_recon_prompt_guard()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    v_used BIGINT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         IF OLD.is_active THEN
             RAISE EXCEPTION 'Recon prompt version % is active and cannot be deleted - activate another version first', OLD.version;
+        END IF;
+        v_used := cyber_sentinel_ai.prompt_use_count('recon', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Recon prompt version % was used by % verdict(s) and cannot be deleted - it is part of the audit trail', OLD.version, v_used;
         END IF;
         RETURN OLD;
     END IF;
 
     IF OLD.is_active AND NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
         RAISE EXCEPTION 'Recon prompt version % is active - its text cannot be edited; create a new version instead', OLD.version;
+    END IF;
+    IF NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
+        v_used := cyber_sentinel_ai.prompt_use_count('recon', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Recon prompt version % was used by % verdict(s) - its text is locked; copy it to a new version', OLD.version, v_used;
+        END IF;
     END IF;
     IF NEW.version IS DISTINCT FROM OLD.version THEN
         RAISE EXCEPTION 'Recon prompt versions cannot be renamed (deep_recon.prompt_version references them)';
@@ -447,16 +520,28 @@ CREATE CONSTRAINT TRIGGER trg_recon_prompt_one_active
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.trg_blocklist_prompt_guard()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    v_used BIGINT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         IF OLD.is_active THEN
             RAISE EXCEPTION 'Blocklist prompt version % is active and cannot be deleted - activate another version first', OLD.version;
+        END IF;
+        v_used := cyber_sentinel_ai.prompt_use_count('blocklist', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Blocklist prompt version % was used by % verdict(s) and cannot be deleted - it is part of the audit trail', OLD.version, v_used;
         END IF;
         RETURN OLD;
     END IF;
 
     IF OLD.is_active AND NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
         RAISE EXCEPTION 'Blocklist prompt version % is active - its text cannot be edited; create a new version instead', OLD.version;
+    END IF;
+    IF NEW.system_prompt IS DISTINCT FROM OLD.system_prompt THEN
+        v_used := cyber_sentinel_ai.prompt_use_count('blocklist', OLD.version);
+        IF v_used > 0 THEN
+            RAISE EXCEPTION 'Blocklist prompt version % was used by % verdict(s) - its text is locked; copy it to a new version', OLD.version, v_used;
+        END IF;
     END IF;
     IF NEW.version IS DISTINCT FROM OLD.version THEN
         RAISE EXCEPTION 'Blocklist prompt versions cannot be renamed (blocklist_classifications.prompt_version references them)';
@@ -585,6 +670,9 @@ GRANT SELECT ON cyber_sentinel_sandbox.url_events, cyber_sentinel_sandbox.dns_qu
 -- has no access to cyber_sentinel.dns_queries. The load functions stay
 -- postgres-only (EXECUTE revoked from PUBLIC in db_dw.sql).
 GRANT USAGE ON SCHEMA cyber_sentinel_dw TO "{{ ai_config_db_user }}";
+-- Used-version lock (#75): the UI shows "used by N verdicts" from this count.
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.prompt_use_count(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.prompt_use_count(TEXT, TEXT) TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
                 cyber_sentinel_dw.fact_dns_daily, cyber_sentinel_dw.fact_api_daily,
                 cyber_sentinel_dw.etl_log

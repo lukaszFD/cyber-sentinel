@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — Own blocklists (sentinel-blocklists) — POSTGRES
+-- Version: 1.3 (index on blocklist_classifications.prompt_version, #75)
 -- Version: 1.2 (malicious list header mentions browser sandbox hits, v2.5.1)
 -- Version: 1.1 (source 'sandbox': browser sandbox hits on the malicious list;
 --               v_blocklist_ai_queue: MATERIALIZED, checks once per domain)
@@ -114,6 +115,9 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.blocklist_classifications (
 );
 CREATE INDEX IF NOT EXISTS idx_blocklist_classifications_at
     ON cyber_sentinel_ai.blocklist_classifications (classified_at DESC);
+-- Used-version lock of blocklist prompts (#75, db_ai_config_editor.sql).
+CREATE INDEX IF NOT EXISTS idx_blocklist_classifications_prompt
+    ON cyber_sentinel_ai.blocklist_classifications (prompt_version);
 
 -- ============================================
 -- SECTION 4: LIST ENTRIES

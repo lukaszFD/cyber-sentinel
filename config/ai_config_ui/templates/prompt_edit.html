@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Prompt {{ row.version }}{% endblock %}
 {% block content %}
+{% set locked = row.is_active or row.uses %}
 <div class="head-row">
   <h1>Prompt <span class="mono">{{ row.version }}</span>
-    {% if row.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}</h1>
+    {% if row.is_active %}<span class="tag ok">ACTIVE</span>{% else %}<span class="tag">draft</span>{% endif %}{% if row.uses %} <span class="tag">used · {{ row.uses }}</span>{% endif %}</h1>
   <div class="row-actions">
     <a class="btn ghost" href="{{ url_for('prompt_diff', version=row.version) }}">Compare</a>
     <a class="btn ghost" href="{{ url_for('prompt_new', **{'from': row.version}) }}">Copy to new version</a>
@@ -18,8 +19,9 @@
   <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
   <label>Note<input name="notes" value="{{ row.notes or '' }}" maxlength="500"></label>
   <label>Text (system prompt)
-    {% if row.is_active %}<span class="muted small"> — read-only, n8n is using this version right now. Copy it to make changes.</span>{% endif %}
-    <textarea name="system_prompt" class="prompt" spellcheck="false" data-counter {{ 'readonly' if row.is_active }}>{{ row.system_prompt }}</textarea>
+    {% if row.is_active %}<span class="muted small"> — read-only, n8n is using this version right now. Copy it to make changes.</span>
+    {% elif row.uses %}<span class="muted small"> — read-only, {{ row.uses }} verdict(s) were made with this text (audit trail). Copy it to a new version to make changes.</span>{% endif %}
+    <textarea name="system_prompt" class="prompt" spellcheck="false" data-counter {{ 'readonly' if locked }}>{{ row.system_prompt }}</textarea>
   </label>
   <div class="counter muted small"></div>
   <div class="help-box small">
@@ -31,7 +33,7 @@
     The output field names in the prompt (verdict_label, summary_en, analysis_pl, proposed_score, deviation_reason, historical_match_ids, ...) must match the workflow's structured-output schema — renaming them breaks verdict parsing.
   </div>
   <div class="actions">
-    <button class="btn primary" type="submit" name="action" value="save">{{ 'Save note' if row.is_active else 'Save draft' }}</button>
+    <button class="btn primary" type="submit" name="action" value="save">{{ 'Save note' if locked else 'Save draft' }}</button>
     <button class="btn ghost" type="submit" name="action" value="preview">Preview with values filled in</button>
     <a class="btn ghost" href="{{ url_for('prompts_page') }}">← All versions</a>
   </div>
