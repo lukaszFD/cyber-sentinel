@@ -220,3 +220,15 @@ ol.path li.path-muted { opacity: .75; }
 /* Deep recon — detail row under each result */
 tr.detail-row td { border-top: 0; padding-top: 0; }
 tr.detail-row details > p { margin: .4rem 0; }
+
+/* Settings (#77): path summary, dependent rows, Advanced, review before save */
+.setting.is-hidden { display: none; }
+details.advanced { margin-top: .75rem; border-top: 1px dashed var(--line, #ccc); padding-top: .5rem; }
+details.advanced > summary { cursor: pointer; color: var(--muted, #777); font-size: .9rem; }
+.path-summary .path-steps { margin: .25rem 0 .5rem 1.25rem; }
+.path-summary .path-steps li { margin: .15rem 0; }
+ul.warnings, ul.errors { list-style: none; padding-left: 0; margin: .5rem 0; }
+ul.warnings li, ul.errors li { margin: .25rem 0; }
+.review { border-left: 4px solid var(--accent, #2b6cb0); }
+.actions .ack { display: inline-flex; gap: .35rem; align-items: center; margin-right: .75rem; }
+.actions .ack[hidden] { display: none; }

@@ -47,7 +47,7 @@ from urllib.parse import urlparse
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from flask import (Flask, abort, flash, redirect, render_template, request,
+from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
@@ -912,56 +912,174 @@ def _validate_settings(values):
     return errors
 
 
+# ------------------------------------------------------------
+# Settings dependencies (#77). Settings feed one n8n flow; some
+# combinations stop it or route around it. One rule set, used by the save
+# and by the live check of the page (POST /settings/check), so the
+# browser never has its own copy of the rules.
+#   errors   — the pipeline stops or is bypassed: the save is refused
+#   warnings — odd but working: saving needs "I understand" for NEW ones
+# ------------------------------------------------------------
+
+# A row is shown only while its master switch is On (inputs stay in the
+# form, so a hidden value is saved unchanged).
+DEPENDS_ON = {
+    "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
+    "pihole_block_min_vt_malicious": "pihole_block_enabled",
+    "urlscan_search_days": "urlscan_search_enabled",
+    "recon_min_score": "recon_enabled", "recon_lookback_days": "recon_enabled",
+    "recon_reuse_days": "recon_enabled", "recon_daily_limit": "recon_enabled",
+    "recon_max_deviation": "recon_enabled", "recon_private_scans": "recon_enabled",
+    "recon_email_enabled": "recon_enabled", "recon_email_on_downgrade": "recon_email_enabled",
+    "blocklist_ai_batch_size": "blocklist_ai_enabled", "blocklist_ai_daily_limit": "blocklist_ai_enabled",
+    "blocklist_ai_min_confidence": "blocklist_ai_enabled",
+    "sandbox_urlscan_enabled": "sandbox_scan_enabled", "sandbox_urlscan_daily_limit": "sandbox_urlscan_enabled",
+    "sandbox_scan_batch_size": "sandbox_scan_enabled", "sandbox_recheck_days": "sandbox_scan_enabled",
+    "sandbox_alert_enabled": "sandbox_scan_enabled",
+}
+# Rarely changed values: collapsed "Advanced" part of their step.
+ADVANCED = {
+    "vt_per_minute_limit", "vt_reserve_per_hour", "vt_big_player_noise_max", "tf_active_days",
+    "tf_active_vt_min", "recon_lookback_days", "recon_reuse_days", "recon_private_scans",
+    "blocklist_ai_batch_size", "blocklist_lookback_days", "blocklist_malicious_ttl_days",
+    "api_daily_limit_gemini", "api_daily_limit_urlscan", "api_daily_limit_shodan", "api_daily_limit_abusech",
+    "failure_guard_threshold", "sandbox_session_gap_minutes", "sandbox_recheck_days", "sandbox_scan_batch_size",
+}
+for _k, _h in SETTING_HELP.items():
+    _h["depends"] = DEPENDS_ON.get(_k)
+    _h["advanced"] = _k in ADVANCED
+
+
+def _dependency_checks(v):
+    """v: {key: number or text} — the full proposed set. Returns (errors, warnings)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    on = lambda k: g(k) == 1
+    errors, warnings = [], []
+    gate, pmin = g("vt_gate_min_malicious"), g("pihole_block_min_vt_malicious")
+    if on("pihole_block_enabled") and "pihole_block_min_vt_malicious" in v and pmin < gate:
+        errors.append(f"'{setting_label('pihole_block_min_vt_malicious')}' ({fmt_num(pmin)}) must not be lower than "
+                      f"'{setting_label('vt_gate_min_malicious')}' ({fmt_num(gate)}) — Pi-hole would block domains "
+                      f"that never get a verdict from the AI and never get an e-mail")
+    if on("ai_enabled") and "vt_low_max" in v and gate <= g("vt_low_max"):
+        warnings.append(f"The AI also analyses LOW-level domains ({fmt_num(gate)} detections or more, LOW ends at "
+                        f"{fmt_num(g('vt_low_max'))}): many more Gemini requests, mostly about noise")
+    limit = g("api_daily_limit_urlscan")
+    recon = g("recon_daily_limit") if on("recon_enabled") else 0
+    sandbox = g("sandbox_urlscan_daily_limit") if on("sandbox_scan_enabled") and on("sandbox_urlscan_enabled") else 0
+    if limit > 0 and recon + sandbox > limit:
+        warnings.append(f"urlscan.io: Deep Recon ({fmt_num(recon)}) + sandbox ({fmt_num(sandbox)}) new scans a day "
+                        f"exceed the shared daily limit ({fmt_num(limit)}), before the main workflow's searches")
+    if on("sandbox_scan_enabled") and on("sandbox_urlscan_enabled") and "sandbox_urlscan_daily_limit" in v \
+            and g("sandbox_urlscan_daily_limit") == 0:
+        warnings.append(f"'{setting_label('sandbox_urlscan_enabled')}' is On but its daily limit is 0 — no scan will run")
+    if on("recon_enabled") and not on("recon_email_enabled") and on("recon_email_on_downgrade"):
+        warnings.append(f"'{setting_label('recon_email_on_downgrade')}' has no effect while "
+                        f"'{setting_label('recon_email_enabled')}' is Off")
+    return errors, warnings
+
+
+def _path_summary(v):
+    """The decision chain of the main workflow as short lines (live summary)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    n = fmt_num
+    gate, med = g("vt_gate_min_malicious"), g("vt_medium_max")
+    lines = [f"VirusTotal ≥ {n(gate)} detections → "
+             + (f"AI analyst ({v.get('ai_model') or 'Gemini'}, may move the rule score by ±{n(g('ai_max_deviation'))})"
+                if g("ai_enabled", 1) == 1 else "rule score only (AI off, nothing sent to Gemini)"),
+             f"E-mail when the final score is ≥ {n(g('email_min_score'))} (only domains past the AI gate)",
+             (f"Pi-hole blocks at ≥ {n(g('pihole_block_min_vt_malicious'))} detections"
+              if g("pihole_block_enabled") == 1 else "Pi-hole blocking off"),
+             (f"Deep Recon re-checks final scores ≥ {n(g('recon_min_score'))}"
+              if g("recon_enabled") == 1 else "Deep Recon off")]
+    notes = []
+    if gate > med:
+        notes.append(f"Only the HIGH VirusTotal level (more than {n(med)} detections) reaches the AI and e-mail.")
+    if g("ai_enabled", 1) == 1 and g("ai_max_deviation") > 0:
+        lo = g("email_min_score") - g("ai_max_deviation")
+        if lo < g("email_min_score"):
+            notes.append(f"The AI can lift a rule score of {n(max(1, lo))} to the e-mail threshold, or lower one below it.")
+    return {"steps": lines, "notes": notes}
+
+
+def _settings_from_form(conn, lock=False):
+    """Reads the posted form against the current rows. Returns a dict with the
+    changes, the full proposed set, errors, warnings and the new warnings."""
+    rows = conn.execute("SELECT key, value, text_value FROM ai_settings" + (" FOR UPDATE" if lock else "")).fetchall()
+    current = {r["key"]: r["value"] for r in rows if r["text_value"] is None}
+    texts = {r["key"]: r["text_value"] for r in rows if r["text_value"] is not None}
+    merged, merged_text = dict(current), dict(texts)
+    changed, changed_text, errors = {}, {}, []
+    for key, cur_val in current.items():
+        raw = request.form.get(f"v__{key}")
+        if raw is None:
+            continue
+        raw = raw.strip().replace(",", ".")
+        try:
+            new_val = Decimal(raw)
+        except InvalidOperation:
+            errors.append(f"{setting_label(key)}: '{raw}' is not a number")
+            continue
+        if not new_val.is_finite():
+            errors.append(f"{setting_label(key)}: invalid value")
+            continue
+        if new_val != cur_val:
+            if request.form.get(f"o__{key}", "") != fmt_num(cur_val):
+                errors.append(f"{setting_label(key)}: changed by someone else in the meantime "
+                              f"(now {fmt_num(cur_val)}) — reload the page")
+            changed[key] = new_val
+            merged[key] = new_val
+    # Text settings (e.g. ai_model): checked against the key's pattern.
+    for key, cur_txt in texts.items():
+        raw = request.form.get(f"v__{key}")
+        if raw is None:
+            continue
+        raw = raw.strip()
+        if raw == cur_txt:
+            continue
+        pattern = SETTING_HELP.get(key, {}).get("pattern")
+        if not raw or (pattern and not re.fullmatch(pattern, raw)):
+            errors.append(f"{setting_label(key)}: '{raw}' is not a valid value")
+            continue
+        if request.form.get(f"o__{key}", "") != cur_txt:
+            errors.append(f"{setting_label(key)}: changed by someone else in the meantime "
+                          f"(now {cur_txt}) — reload the page")
+        changed_text[key] = raw
+        merged_text[key] = raw
+    errors += _validate_settings(merged)
+    dep_errors, warnings = _dependency_checks({**merged, **merged_text})
+    _, old_warnings = _dependency_checks({**current, **texts})
+    errors += dep_errors
+    diff = [{"key": k, "label": setting_label(k), "old": fmt_num(current[k]), "new": fmt_num(val)}
+            for k, val in changed.items()] \
+        + [{"key": k, "label": setting_label(k), "old": texts[k], "new": val} for k, val in changed_text.items()]
+    return {"changed": changed, "changed_text": changed_text, "diff": diff, "errors": errors,
+            "warnings": warnings, "new_warnings": [w for w in warnings if w not in old_warnings],
+            "summary": _path_summary({**merged, **merged_text})}
+
+
+@app.route("/settings/check", methods=["POST"])
+@login_required
+def settings_check():
+    """Live check for the Settings page: nothing is saved."""
+    with db(readonly=True) as conn:
+        r = _settings_from_form(conn)
+    return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary")})
+
+
 @app.route("/settings", methods=["GET", "POST"])
 @login_required
 def settings_page():
     if request.method == "POST":
         try:
             with db() as conn:
-                rows = conn.execute("SELECT key, value, text_value FROM ai_settings FOR UPDATE").fetchall()
-                current = {r["key"]: r["value"] for r in rows if r["text_value"] is None}
-                texts = {r["key"]: r["text_value"] for r in rows if r["text_value"] is not None}
-                merged = dict(current)
-                changed, changed_text, errors = {}, {}, []
-                for key, cur_val in current.items():
-                    raw = request.form.get(f"v__{key}")
-                    if raw is None:
-                        continue
-                    raw = raw.strip().replace(",", ".")
-                    try:
-                        new_val = Decimal(raw)
-                    except InvalidOperation:
-                        errors.append(f"{setting_label(key)}: '{raw}' is not a number")
-                        continue
-                    if not new_val.is_finite():
-                        errors.append(f"{setting_label(key)}: invalid value")
-                        continue
-                    if new_val != cur_val:
-                        original = request.form.get(f"o__{key}", "")
-                        if original != fmt_num(cur_val):
-                            errors.append(f"{setting_label(key)}: changed by someone else in the meantime "
-                                          f"(now {fmt_num(cur_val)}) — reload the page")
-                        changed[key] = new_val
-                        merged[key] = new_val
-                # Text settings (e.g. ai_model): checked against the key's pattern.
-                for key, cur_txt in texts.items():
-                    raw = request.form.get(f"v__{key}")
-                    if raw is None:
-                        continue
-                    raw = raw.strip()
-                    if raw == cur_txt:
-                        continue
-                    pattern = SETTING_HELP.get(key, {}).get("pattern")
-                    if not raw or (pattern and not re.fullmatch(pattern, raw)):
-                        errors.append(f"{setting_label(key)}: '{raw}' is not a valid value")
-                        continue
-                    if request.form.get(f"o__{key}", "") != cur_txt:
-                        errors.append(f"{setting_label(key)}: changed by someone else in the meantime "
-                                      f"(now {cur_txt}) — reload the page")
-                    changed_text[key] = raw
-                errors += _validate_settings(merged)
-                if errors:
-                    raise ValueError("\n".join(errors))
+                r = _settings_from_form(conn, lock=True)
+                if r["errors"]:
+                    raise ValueError("\n".join(r["errors"]))
+                if r["new_warnings"] and request.form.get("ack_warnings") != "1":
+                    raise ValueError("\n".join(["Not saved — please confirm these warnings "
+                                                 "('I understand the warnings') and save again:"]
+                                                + r["new_warnings"]))
+                changed, changed_text = r["changed"], r["changed_text"]
                 for key, val in changed.items():
                     conn.execute("UPDATE ai_settings SET value = %s WHERE key = %s", (val, key))
                 for key, val in changed_text.items():
@@ -998,7 +1116,10 @@ def settings_page():
     for r in sorted(rows, key=lambda r: order.get(r["key"], len(order))):
         r["help"] = SETTING_HELP.get(r["key"])
         (stages[r["help"]["stage"]]["rows"] if r["help"] else other).append(r)
-    return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget)
+    values = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"]) for r in rows}
+    _, warnings = _dependency_checks(values)
+    return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget,
+                           summary=_path_summary(values), warnings=warnings)
 
 
 # ============================================================
