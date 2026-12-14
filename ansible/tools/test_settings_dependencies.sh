@@ -51,7 +51,7 @@ with c.session_transaction() as s:
     s["csrf"] = "t77"
 
 def snap():
-    with m.db(readonly=True) as conn:
+    with m.app.test_request_context(), m.db(readonly=True) as conn:
         return {r["key"]: (r["value"], r["text_value"])
                 for r in conn.execute("SELECT key, value, text_value FROM ai_settings")}
 
@@ -77,7 +77,7 @@ def form(changes, ack=False):
 
 def restore():
     now = snap()
-    with m.db() as conn:
+    with m.app.test_request_context(), m.db() as conn:
         for k, (v, t) in orig.items():
             if now.get(k) != (v, t):
                 if t is not None:
