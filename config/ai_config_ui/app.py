@@ -46,6 +46,8 @@ from urllib.parse import urlparse
 
 import psycopg
 from psycopg.rows import dict_row
+
+import link_reduce
 from psycopg.types.json import Jsonb
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    session, url_for)
@@ -565,6 +567,31 @@ SETTING_HELP = {
         "what": "1 = one e-mail when abuse.ch or urlscan.io reports something the sandbox opened or downloaded.",
         "raise": "1 — e-mail on.",
         "lower": "0 — hits only on the Sandbox page.",
+    },
+    "adhoc_scan_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10,
+        "label": "Check links pasted on the Sandbox page",
+        "what": "1 = a link pasted on the Sandbox page is checked by VirusTotal, URLhaus, ThreatFox and urlscan.io "
+                "(n8n Adhoc Link Scan, every minute). Only scheme, host and path leave the stack; nothing in the "
+                "stack opens the link.",
+        "raise": "1 — link checks on.",
+        "lower": "0 — the form refuses new checks; earlier results stay visible.",
+    },
+    "adhoc_scan_daily_limit": {
+        "min": 1, "max": 50, "integer": True, "stage": 10,
+        "label": "Link checks per day",
+        "what": "At most this many links a UTC day. Each one costs two VirusTotal requests from the main "
+                "pipeline's daily budget and one private urlscan.io scan when you ask for it.",
+        "raise": "More checks a day; less VirusTotal budget left for your network's domains.",
+        "lower": "Keeps the VirusTotal budget for the main pipeline.",
+    },
+    "adhoc_vt_hit_min": {
+        "min": 1, "max": 50, "integer": True, "stage": 10,
+        "label": "Link is a hit from (VirusTotal engines)",
+        "what": "A checked link counts as a hit when at least this many VirusTotal engines flag the URL or its "
+                "domain as malicious; fewer make it suspicious. A URLhaus or ThreatFox listing is always a hit.",
+        "raise": "Fewer links marked as hits; single noisy engines are ignored.",
+        "lower": "More links marked as hits, also on weak evidence.",
     },
 }
 
@@ -1090,6 +1117,7 @@ DEPENDS_ON = {
     "sandbox_urlscan_enabled": "sandbox_scan_enabled", "sandbox_urlscan_daily_limit": "sandbox_urlscan_enabled",
     "sandbox_scan_batch_size": "sandbox_scan_enabled", "sandbox_recheck_days": "sandbox_scan_enabled",
     "sandbox_alert_enabled": "sandbox_scan_enabled",
+    "adhoc_scan_daily_limit": "adhoc_scan_enabled", "adhoc_vt_hit_min": "adhoc_scan_enabled",
 }
 # Rarely changed values: collapsed "Advanced" part of their step.
 ADVANCED = {
@@ -2666,7 +2694,8 @@ def api_usage_page():
 # ============================================================
 
 SANDBOX_REPORT_PREFIXES = ("https://urlscan.io/", "https://threatfox.abuse.ch/", "https://urlhaus.abuse.ch/",
-                           "https://bazaar.abuse.ch/")
+                           "https://bazaar.abuse.ch/", "https://www.virustotal.com/gui/")
+ADHOC_PROVIDERS = {"virustotal": "VirusTotal", "urlhaus": "URLhaus", "threatfox": "ThreatFox", "urlscan": "urlscan.io"}
 SANDBOX_VERDICTS = ["", "hit", "clean", "error", "pending", "trusted"]
 
 
@@ -2678,10 +2707,49 @@ def _sandbox_report_link(url):
 app.jinja_env.filters["sandbox_report_link"] = _sandbox_report_link
 
 
-@app.route("/sandbox")
+def _adhoc_post():
+    """Ad-hoc link scan (#171): preview or request. The pasted link is never
+    stored, logged, flashed or sent back: only its reduced form leaves this
+    function. Returns (preview, redirect)."""
+    action = request.form.get("action")
+    if action == "preview":
+        try:
+            url, host, removed = link_reduce.reduce_link(request.form.get("link", ""))
+        except link_reduce.LinkError as exc:
+            flash(str(exc), "error")
+            return None, redirect(url_for("sandbox_page") + "#adhoc")
+        return {"url": url, "host": host, "removed": removed}, None
+    if action != "submit":
+        abort(400)
+    # The hidden field comes back from the browser: reduce it again, so a
+    # tampered or hand-made request cannot store or send more than the preview.
+    try:
+        url, _host, removed = link_reduce.reduce_link(request.form.get("reduced", ""))
+    except link_reduce.LinkError as exc:
+        flash(str(exc), "error")
+        return None, redirect(url_for("sandbox_page") + "#adhoc")
+    try:
+        with db() as conn:
+            new_id = conn.execute(
+                "SELECT cyber_sentinel_sandbox.adhoc_scan_request(%s, %s, %s, %s) AS id",
+                (url, removed, request.form.get("urlscan") == "1", session.get("user"))).fetchone()["id"]
+        flash(f"Link check #{new_id} queued: {url}. The result appears below within a few minutes.", "ok")
+    except psycopg.Error as exc:
+        diag = getattr(exc, "diag", None)
+        flash(diag.message_primary if diag is not None and diag.message_primary
+              and "check constraint" not in diag.message_primary else "The link could not be queued.", "error")
+    return None, redirect(url_for("sandbox_page") + "#adhoc")
+
+
+@app.route("/sandbox", methods=["GET", "POST"])
 @login_required
 def sandbox_page():
-    """Sessions, events of one session, observables and their CTI checks."""
+    """Ad-hoc link checks; sessions, events of one session, observables and their CTI checks."""
+    preview = None
+    if request.method == "POST":
+        preview, resp = _adhoc_post()
+        if resp is not None:
+            return resp
     verdict = request.args.get("verdict", "")
     if verdict not in SANDBOX_VERDICTS:
         verdict = ""
@@ -2707,7 +2775,18 @@ def sandbox_page():
             "SELECT source, updated_at AT TIME ZONE 'Europe/Warsaw' AS at FROM cyber_sentinel_sandbox.ingest_state "
             "ORDER BY source").fetchall()
         enabled = {r["key"]: r["value"] for r in conn.execute(
-            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'sandbox_')").fetchall()}
+            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'sandbox_') OR starts_with(key, 'adhoc_')"
+        ).fetchall()}
+        adhoc, adhoc_today = None, 0
+        if conn.execute("SELECT to_regclass('cyber_sentinel_sandbox.adhoc_scans') IS NOT NULL "
+                        "AND has_table_privilege('cyber_sentinel_sandbox.adhoc_scans', 'SELECT') AS ok").fetchone()["ok"]:
+            adhoc = conn.execute(
+                "SELECT *, requested_at AT TIME ZONE 'Europe/Warsaw' AS at, "
+                "       finished_at AT TIME ZONE 'Europe/Warsaw' AS done_at "
+                "FROM cyber_sentinel_sandbox.adhoc_scans ORDER BY requested_at DESC LIMIT 20").fetchall()
+            adhoc_today = conn.execute(
+                "SELECT count(*) AS n FROM cyber_sentinel_sandbox.adhoc_scans "
+                "WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'").fetchone()["n"]
 
         selected, events, dns = None, [], []
         if session_arg:
@@ -2746,7 +2825,9 @@ def sandbox_page():
             (verdict, verdict, verdict, verdict)).fetchall()
     return render_template("sandbox.html", ready=True, sessions=sessions, counts=counts, queue=queue,
                            budget=budget, ingest=ingest, settings=enabled, selected=selected, events=events,
-                           dns=dns, observables=observables, verdict=verdict, verdicts=SANDBOX_VERDICTS)
+                           dns=dns, observables=observables, verdict=verdict, verdicts=SANDBOX_VERDICTS,
+                           preview=preview, adhoc=adhoc, adhoc_today=adhoc_today, providers=ADHOC_PROVIDERS,
+                           adhoc_open=any(r["status"] in ("queued", "running", "waiting") for r in adhoc or []))
 
 
 @app.route("/audit")

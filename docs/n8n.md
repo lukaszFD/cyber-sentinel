@@ -7,6 +7,7 @@ Seven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 - **Blocklist Candidates** and **Blocklist Publish** — daily (03:20 and 05:20): own Pi-hole blocklists for malicious, tracking and telemetry domains, published to [sentinel-blocklists](https://github.com/lukaszFD/sentinel-blocklists). See [Own Blocklists](#own-blocklists).
 - **API Usage Monitor** — hourly (at :05): VirusTotal's own usage counter and the daily usage e-mail. See [API Usage](#api-usage).
 - **Sandbox Scan** — every 2 minutes: abuse.ch and urlscan.io checks of the sandbox data. See [Sandbox Scan](#sandbox-scan).
+- **Adhoc Link Scan** — every minute: a link pasted on the Sandbox page, checked by VirusTotal, abuse.ch and urlscan.io without opening it. See [Adhoc Link Scan](#adhoc-link-scan).
 - **Failure Guard** — the Error Workflow of all the others: stops a workflow after `failure_guard_threshold` failed runs in a row and sends one e-mail. See [Failure Guard](#failure-guard).
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -215,6 +216,24 @@ flowchart LR
 - Every request is logged in `api_call_log` with caller `sandbox` (providers `abusech`, `urlscan`).
 - An observable is checked once; seen again after `sandbox_recheck_days`, it is checked again.
 - One e-mail per run for the observables that became a hit (`sandbox_alert_enabled`).
+
+## Adhoc Link Scan
+
+Workflow `AdhocLinkScan001` (#171). Checks one link per run from `cyber_sentinel_sandbox.adhoc_scans` ([Check a link](sandbox/index.md#check-a-link)).
+
+```mermaid
+flowchart LR
+    C[claim_adhoc_scans<br>one link] --> K[Vault: VirusTotal,<br>abuse.ch, urlscan.io keys]
+    K --> P[Plan requests] --> H[CTI request]
+    H --> E[Evaluate results] --> L[api_calls_record] --> R[record_adhoc_scan]
+```
+
+- Only the reduced link (`scheme://host/path`), its SHA-256 or its host is sent; *Plan requests* skips a row that is not in that form.
+- VirusTotal `GET /urls/{sha256}` and `GET /domains/{host}` (or `/ip_addresses/`), only while the main pipeline's budget allows two calls (`vt_per_minute_limit`, reserve); never `POST /urls`.
+- URLhaus `url` + `host`, ThreatFox `search_ioc` (host), urlscan.io search (`page.domain`, 30 days).
+- A private urlscan.io scan only for rows the user ticked; the result is fetched by a later run after a minute (failed after 15 minutes). urlscan.io's own `task.visibility` is stored with it.
+- Provider text is shortened and stored as text; it is never passed to an AI. No e-mail, no blocking.
+- Calls are logged with caller `adhoc`; the error workflow is Failure Guard.
 
 ## Secrets
 

@@ -1,9 +1,83 @@
 {% extends "base.html" %}
 {% block title %}Sandbox{% endblock %}
+{% block head %}{% if adhoc_open %}<meta http-equiv="refresh" content="20">{% endif %}{% endblock %}
 {% block content %}
 <h1>Sandbox</h1>
 <p class="muted">What the browser sandbox saw until it left the stack in v2.7.0 — every request, the sandbox DNS queries — and the CTI checks of the <em>Sandbox Scan</em> workflow (abuse.ch, urlscan.io). Kept apart from your network's traffic in <code>cyber_sentinel_sandbox</code>. Nothing new is recorded here until link scans and sandboxes on their own machines arrive. URLs below come from browsed sites — they are shown as text, never as links.</p>
 {% if ready %}
+
+<section class="card" id="adhoc">
+  <h2>Check a link</h2>
+  {% if adhoc is none %}
+  <p class="muted">Link checks arrive with <code>db_sandbox.sql</code> 1.2 — run playbooks 04.3 and 04.5.</p>
+  {% elif settings.adhoc_scan_enabled != 1 %}
+  <p class="muted"><span class="tag">OFF</span> Link checks are switched off (<a href="{{ url_for('settings_page') }}#stage-10">adhoc_scan_enabled</a>).</p>
+  {% else %}
+  <p class="small muted">The link is checked by VirusTotal, URLhaus, ThreatFox and urlscan.io. <strong>Nothing in Cyber Sentinel opens it.</strong> Before anything leaves, the link is cut down to <code>scheme://host/path</code>: parameters, <code>#fragment</code>, a login in the link and every path part that looks like a token or an e-mail address are removed — you see what is left before it is sent, and only that is stored. A phishing target hidden in a parameter (<code>…?url=…</code>) is therefore not checked. {{ adhoc_today }} of {{ settings.adhoc_scan_daily_limit|int }} checks used today (UTC).</p>
+  {% if preview %}
+  <form method="post" action="{{ url_for('sandbox_page') }}#adhoc" class="card">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="submit">
+    <input type="hidden" name="reduced" value="{{ preview.url }}">
+    <p>This is what will be checked:</p>
+    <p class="mono" style="word-break:break-all"><strong>{{ preview.url }}</strong></p>
+    {% if preview.removed %}<p class="small">Removed before sending: {{ preview.removed|join('; ') }}.</p>
+    {% else %}<p class="small muted">Nothing had to be removed.</p>{% endif %}
+    <label class="small"><input type="checkbox" name="urlscan" value="1"> Also make a new <strong>private</strong> urlscan.io scan. urlscan.io's browser then <strong>opens</strong> this link: a one-time link (password reset, confirmation, login) is used up, and a tracking link tells the sender it was opened. Without it, only earlier scans by others are searched.</label>
+    <div class="actions">
+      <button class="btn primary" type="submit">Send for checking</button>
+      <a class="btn ghost" href="{{ url_for('sandbox_page') }}#adhoc">Cancel</a>
+    </div>
+  </form>
+  {% else %}
+  <form method="post" action="{{ url_for('sandbox_page') }}#adhoc" class="form-row" data-adhoc-form autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="preview">
+    <label class="grow">Link<input name="link" required maxlength="8192" placeholder="https://… (hxxp:// and [.] are fine)" autocomplete="off" spellcheck="false"></label>
+    <button class="btn primary" type="submit">Show what will be checked</button>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  {% if adhoc %}
+  <table class="list">
+    <thead><tr><th>#</th><th>Link (as sent)</th><th>Requested</th><th>Result</th><th>Findings</th><th></th></tr></thead>
+    <tbody>
+    {% for a in adhoc %}
+    <tr>
+      <td class="mono">{{ a.id }}</td>
+      <td class="mono small" style="word-break:break-all">{{ a.url }}{% if a.removed %}<div class="muted">removed: {{ a.removed|join('; ') }}</div>{% endif %}</td>
+      <td class="small nowrap">{{ a.at|dt }}<div class="muted">{{ a.requested_by }}</div></td>
+      <td>{% if a.status in ['queued', 'running'] %}<span class="tag">checking…</span>
+          {% elif a.status == 'waiting' %}<span class="tag">waiting for urlscan.io</span>{% if a.verdict == 'hit' %} <span class="tag bad">hit</span>{% endif %}
+          {% elif a.verdict == 'hit' %}<span class="tag bad">hit</span>
+          {% elif a.verdict == 'suspicious' %}<span class="tag warn">suspicious</span>
+          {% elif a.verdict == 'error' %}<span class="tag warn">lookups failed</span>
+          {% else %}<span class="tag ok">no known hits</span>{% endif %}
+          {% if a.done_at %}<div class="small muted">as of {{ a.done_at|dt }}</div>{% endif %}</td>
+      <td class="small">
+        {% for c in a.results %}
+          <div><span class="tag {{ {'hit': 'bad', 'suspicious': 'warn', 'no_hit': 'ok', 'error': 'warn'}.get(c.outcome, '') }}">{{ providers.get(c.provider, c.provider) }}</span>
+          {{ (c.summary or c.outcome)[:200] }}
+          {% set link = c.report_url|sandbox_report_link %}{% if link %} <a href="{{ link }}" target="_blank" rel="noopener noreferrer">report</a>{% endif %}</div>
+        {% endfor %}
+      </td>
+      <td>{% if a.verdict in ['hit', 'suspicious'] and a.status != 'waiting' %}
+        <form method="post" action="{{ url_for('blocklists_page', status='approved', list='malicious') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add">
+          <input type="hidden" name="list_name" value="malicious">
+          <input type="hidden" name="domain" value="{{ a.host }}">
+          <input type="hidden" name="note" value="ad-hoc link check #{{ a.id }}">
+          <button class="btn small danger" type="submit" data-confirm="Put {{ a.host }} on your public malicious blocklist? It goes into the next daily pull request.">Block {{ a.host }}</button>
+        </form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">“No known hits” means none of the services knows this link or host as bad today — a fresh phishing page or one that shows scanners a harmless page is not detected. Results are text from the providers, never links to the checked site.</p>
+  {% endif %}
+</section>
 
 <div class="grid">
   <section class="card">

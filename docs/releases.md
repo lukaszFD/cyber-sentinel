@@ -24,7 +24,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 ## Unreleased
 
-Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no pipeline data is lost (the history of Prometheus, the Portainer settings and the raw sandbox logs are deleted with their services, #168). Each change tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162), [#168](https://github.com/lukaszFD/cyber-sentinel/issues/168).
+Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no pipeline data is lost (the history of Prometheus, the Portainer settings and the raw sandbox logs are deleted with their services, #168). Each change tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162), [#168](https://github.com/lukaszFD/cyber-sentinel/issues/168), [#171](https://github.com/lukaszFD/cyber-sentinel/issues/171).
 
 ### Stack — services removed ([#168](https://github.com/lukaszFD/cyber-sentinel/issues/168))
 
@@ -35,11 +35,13 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 
 ### n8n
 
+- **Adhoc Link Scan** ([#171](https://github.com/lukaszFD/cyber-sentinel/issues/171)), new workflow `AdhocLinkScan001`, every minute: one link from the Sandbox page — VirusTotal report by URL id (never a submission) and domain, URLhaus, ThreatFox, urlscan.io search; a private urlscan.io scan only when asked for. No e-mail, no blocking; calls logged with caller `adhoc`.
 - **One Gemini model setting** (#144). The model name was a constant `AI_MODEL` in three Code nodes, kept in sync by hand with the *Google Gemini Chat Model* nodes; a change in one place wrote the wrong model into the audit. Now the main workflow, Deep Recon and Blocklist Candidates all read `ai_settings.ai_model`: the chat model node calls `models/` + that name and the audit (`verdict_audit`, `deep_recon`, `blocklist_classifications`) records the same name. Default `gemini-3.1-flash-lite`.
 - **Audit attribution** (#75). *Load AI configuration* returns `prompt_sha256`, the hash of the active template text; *Parse AI Agent output* passes it on together with `proposed_score`, the model's own score before the clamp to `ai_max_deviation`; *Insert AI audit* stores both.
 
 ### AI Config UI
 
+- **Check a link on the Sandbox page** ([#171](https://github.com/lukaszFD/cyber-sentinel/issues/171)): paste a link, see what will be sent — it is cut down to `scheme://host/path` (no parameters, fragment, login or token-like path part) — and send it for checking by outside services. Nothing in the stack opens the link, only the reduced form is stored and sent. Results: hit / suspicious / no known hits per source with report links, a *Block* button for a hit. Settings `adhoc_scan_enabled`, `adhoc_scan_daily_limit` (10), `adhoc_vt_hit_min` (3) in step 10.
 - **Grouped side menu** ([#160](https://github.com/lukaszFD/cyber-sentinel/issues/160)): the 13 pages are in a side menu in four groups — *Monitor* (Overview, Verdicts, Deep recon, API usage, Change log), *Configure* (Pipeline settings, Prompts, Threat scale), *Lists* (Allow-list, Trusted infra, Blocklists), *Tools* (Simulator, Sandbox) — instead of one long top bar. The current page is marked (sub-pages too, e.g. a prompt version or a verdict). *Pipeline settings* (the former *Settings*; also *Prompt* is now *Prompts*) carries an orange badge with the number of setting conflicts (#77) on every page. All pages share one layout with a max content width; on a phone the menu sits above the content. URLs are unchanged.
 - **Overview** ([#161](https://github.com/lukaszFD/cyber-sentinel/issues/161)): the start page answers "is the pipeline working, and is anything waiting for me?" with four live tiles — the main workflow (stale when the newest verdict is older than 24 h), VirusTotal requests used of the daily limit, verdicts in the last 7 days with failed AI runs, and the last nightly long-term facts load (a failed load is shown). *Needs your attention* lists a setting conflict (link to *Pipeline settings*), a failed nightly load and blocklist candidates waiting for review, only when there are some. *Latest verdicts* shows the newest five with a link to *Verdicts*.
 - **Pipeline settings as the path of a domain** ([#162](https://github.com/lukaszFD/cyber-sentinel/issues/162)): the 10 steps are cards in the order a domain goes through them (step number, key value, one sentence, status *on* / *off* / *conflict*); a card opens the editor of that one step, which lists the steps it is linked to. A VirusTotal scale shows the LOW and MEDIUM levels, the AI gate and the Pi-hole block threshold and moves while you type. A conflict banner offers two quick fixes — *Block from &lt;gate&gt; instead* or *Let the AI look from &lt;threshold&gt;* — that go through the same server checks as a save and also work without JavaScript. `POST /settings/check` also returns the cards and the scale.
@@ -52,6 +54,8 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 
 - `db_ai_pipeline.sql` 2.7.0: `ai_settings.text_value` (a row holds `value` or `text_value`, never both) and the text key `ai_model` (#144); `setting_text()`; `verdict_audit.proposed_score` (1–5) and `prompt_sha256` (64 hex), indexes on the prompt versions used by verdicts and Deep Recon (#75).
 - **New `db_dw.sql`** — schema `cyber_sentinel_dw` (#74): `fact_verdict` (one row per verdict, kept after resets; includes `proposed_score`, `prompt_sha256` and the latest finished Deep Recon), `fact_dns_daily` (counts only, no domain names, no client IPs), `fact_api_daily`, `dim_prompt` (every prompt text by hash), `etl_log`. Days are Europe/Warsaw calendar days. pg_cron job `dw_load_recent` reloads the last 8 days at 02:30 UTC; 04.3 backfills 95 days once. Read-only for the AI Config UI role and the n8n role. No partitions and no retention: this data must be in the PostgreSQL backup (#63).
+- `db_sandbox.sql` 1.2: `adhoc_scans` (reduced links only, enforced by a CHECK), `adhoc_scan_request()` for the UI (daily limit), `claim_adhoc_scans()` / `record_adhoc_scan()` for n8n (SECURITY DEFINER), three `adhoc_*` settings (#171).
+- `db_ai_config_editor.sql` 1.9: SELECT on `adhoc_scans`, EXECUTE on `adhoc_scan_request()` (#171).
 - `db_blocklists.sql` 1.3: index on `blocklist_classifications.prompt_version`.
 - `db_ai_config_editor.sql` 1.7: `UPDATE (value, text_value)` on `ai_settings`; read-only `cyber_sentinel_dw`; `prompt_use_count()` and the used-version lock in the three prompt guard triggers.
 
@@ -97,6 +101,21 @@ ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod         #
 
 No workflow is re-imported, so nothing has to be published again.
 
+**#171 alone** (link checks; Vault unsealed). 04.6 re-imports every workflow **inactive**:
+
+```bash
+docker exec n8n-server n8n list:workflow --active=true      # on the RPi, before: workflows to publish again
+```
+
+```bash
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod      # adhoc_scans, functions, settings
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod # grants, UI with the link form
+ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod      # imports Adhoc Link Scan (and the others) INACTIVE
+ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod      # re-activates Failure Guard
+```
+
+Then publish again every workflow from the list plus `AdhocLinkScan001` (`docker exec -u node n8n-server n8n publish:workflow --id=<id>`) and `docker restart n8n-server`.
+
 **3. After the deploy**
 
 1. Publish again every workflow from step 1 except Failure Guard, then `docker restart n8n-server`.
@@ -119,6 +138,7 @@ Baseline on the old version and the same test after the change, on dev and UAT, 
 - **#75** (`test_audit_attribution.sh`): baseline A0 failed on dev and UAT. After: A0–A7 pass on both (the deployed *Insert AI audit* query stores both columns; the lock refuses edits and deletes for main, recon, blocklist and DW-only use, the note stays editable; the UI refuses with "Copy it to a new version"); e2e E1 passes on both (a real verdict with `proposed_score` and the active template's hash).
 - **Prod** (RPi 5, 2026-12-14, deployed by the user): #144 and #74 from `main` (`3ff04cd`). Before: `SHOW timezone` = `Etc/UTC`; Blocklist Candidates (0 errors in 7 days) and Blocklist Publish (daily) running on n8n 2.50.9. 04.3 `ok=12 changed=9` (backfill run), 04.5 `ok=12 changed=5`, 04.6 `ok=19 changed=8`, 06.3 `ok=14 changed=3`, all `failed=0`; 6 workflows published again, 8 active as before. After: `ai_model` = `gemini-3.1-flash-lite`; `etl_log` 95 `ok` days (2026-09-10 … 2026-12-13), no error — September is kept before its partitions are dropped on 2027-01-01; `dw_load_recent` scheduled `30 2 * * *`; daily DNS facts 112k–172k queries, 15–20 clients. #75 deployed the same day with the same four playbooks.
 - **#160, #161, #162** (`test_ui_grouped_nav.sh`, `test_ui_overview.sh`, `test_ui_pipeline_settings.sh`; `test_settings_dependencies.sh` again): baseline on UAT N1–N5, O1–O5 and P1–P5 failed. After (commit `70ae109`, 04.5): N1–N5, O1–O5, P1–P5 and S1–S7 pass on dev and UAT; a second 04.5 on both leaves the container unchanged (`changed=3`, only the editor SQL steps that always run) and the same tests pass again. In the browser on dev (by the user): a card opens its step editor, the VirusTotal scale and the card statuses follow the values while editing.
+- **#171** (`test_adhoc_link_scan.sh`, real n8n runs against VirusTotal, abuse.ch and urlscan.io): baseline L1–L3 and L5–L7 failed on dev and UAT (no form, no queue); L4 (nothing in the stack resolves the scanned host) passed before and after. After (`f302815`, 04.3, 04.5, 04.6, 06.3, workflow published): L1–L7 pass on dev and UAT — a link with `user:pw@`, a JWT path segment, `?token=` and `#fragment` is stored and sent as `https://host/reset/` only, no secret in the database, the API log or n8n's run data, VirusTotal asked by URL id only, one urlscan.io scan that urlscan.io reports as private, a URLhaus-listed URL is a hit and nothing is added to the blocklists, the daily limit refuses, provider HTML is escaped. A second 04.3/04.5 leaves the UI container unchanged. Menu, Overview, Pipeline settings and settings-dependency tests pass on both. Found and fixed on the way: n8n had no UPDATE on `adhoc_scans`, so claim/record became SECURITY DEFINER instead of a wider grant.
 
 ---
 

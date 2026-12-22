@@ -20,7 +20,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY app.py live_lookup.py ./
+COPY app.py live_lookup.py link_reduce.py ./
 COPY templates/ templates/
 COPY static/ static/
 

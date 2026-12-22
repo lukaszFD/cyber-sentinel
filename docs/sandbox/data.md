@@ -86,6 +86,20 @@ A hit blocks the host for the whole LAN through the own blocklists ([n8n → Own
 - **Blocklist Publish** (daily, 05:20) copies them into `cyber_sentinel_ai.blocklist_entries` as `malicious`, `approved`, source `sandbox`, expiring `blocklist_malicious_ttl_days` after the latest hit, and opens or updates the pull request in sentinel-blocklists. The merge stays manual.
 - A sandbox entry can be rejected on the Blocklists page like any other; it stays rejected.
 
+## Ad-hoc link checks
+
+`adhoc_scans` (#171): one row per link checked from the Sandbox page ([Check a link](index.md#check-a-link)).
+
+| Column | Content |
+|---|---|
+| `url`, `host`, `url_sha256` | The reduced link only (CHECK: no `?`, `#`, `@`, spaces), its host, its VirusTotal URL id |
+| `removed` | Names of what was cut off, never the values |
+| `urlscan_scan_wanted`, `urlscan_state`, `urlscan_uuid` | Private urlscan.io scan when asked for |
+| `status` | `queued` → `running` → `done`, or `waiting` while the private scan runs |
+| `verdict`, `hit_providers`, `results` | `hit`, `suspicious`, `no_known_hits` or `error`; one entry per source |
+
+Functions: `adhoc_scan_request()` (AI Config UI, EXECUTE only: switch, daily limit), `claim_adhoc_scans()` and `record_adhoc_scan()` (n8n, SECURITY DEFINER — n8n has no UPDATE on the table). Report links are kept only for virustotal.com, urlscan.io and abuse.ch.
+
 ## Settings
 
 AI Config UI → Pipeline settings → *Sandbox checks*:
@@ -99,3 +113,6 @@ AI Config UI → Pipeline settings → *Sandbox checks*:
 | `sandbox_urlscan_enabled` | 1 | urlscan.io for top-level pages |
 | `sandbox_urlscan_daily_limit` | 20 | Private scans per UTC day (free plan: 50) |
 | `sandbox_alert_enabled` | 1 | E-mail on new hits |
+| `adhoc_scan_enabled` | 1 | Link checks on the Sandbox page on / off |
+| `adhoc_scan_daily_limit` | 10 | Link checks per UTC day |
+| `adhoc_vt_hit_min` | 3 | VirusTotal malicious engines for a hit (fewer = suspicious) |
