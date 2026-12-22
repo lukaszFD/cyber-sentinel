@@ -17,7 +17,7 @@ The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel
 | 2 | `db_partitioning_retention.sql` | 04.3 | partitions, retention functions, pg_cron jobs |
 | 3 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
 | 4 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
-| 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views |
+| 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views, ad-hoc link checks (`adhoc_scans`) |
 | 6 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
 | 7 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
 
@@ -185,9 +185,9 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | Role | Access |
 |---|---|
 | `postgres` | Superuser; runs the deployment scripts and pg_cron jobs. |
-| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`); read-only on `cyber_sentinel_dw`. |
+| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`, and for link checks `claim_adhoc_scans()`, `record_adhoc_scan()`); read-only on `cyber_sentinel_dw`. |
 | `sandbox_ingest` (`sandbox_db_user`) | EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. `NOLOGIN` without a password since v2.7.0: `sandbox_log_processor`, its only user, left the stack (#168). |
-| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
+| `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`; a link check only through `adhoc_scan_request()`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
 Passwords come from `vault.yml` and are copied to HashiCorp Vault.
 
