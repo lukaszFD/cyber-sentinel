@@ -12,6 +12,7 @@ import types
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "config/dns"))
+sys.path.insert(0, os.path.join(ROOT, "config/ai_config_ui"))  # link_reduce.py (#171), standard library only
 
 try:
     import psycopg2  # noqa: F401

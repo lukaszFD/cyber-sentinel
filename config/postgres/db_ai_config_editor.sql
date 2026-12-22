@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.9 (ad-hoc link scan: SELECT on adhoc_scans, EXECUTE adhoc_scan_request, #171)
 -- Version: 1.8 (SELECT on v_verdicts_ui for the Verdicts page, #76)
 -- Version: 1.7 (prompt versions used by verdicts are locked; prompt_use_count(), #75)
 -- Version: 1.6 (read-only cyber_sentinel_dw — long-term facts, #74)
@@ -669,6 +670,10 @@ GRANT SELECT ON cyber_sentinel_sandbox.url_events, cyber_sentinel_sandbox.dns_qu
                 cyber_sentinel_sandbox.v_event_sessions, cyber_sentinel_sandbox.v_latest_checks,
                 cyber_sentinel_sandbox.v_pending_checks, cyber_sentinel_sandbox.v_urlscan_budget
     TO "{{ ai_config_db_user }}";
+-- Ad-hoc link scan (#171): read the results; a new request only through
+-- adhoc_scan_request() (daily limit, reduced links only) — no INSERT.
+GRANT SELECT ON cyber_sentinel_sandbox.adhoc_scans TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_sandbox.adhoc_scan_request(TEXT, TEXT[], BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
 
 -- Long-term facts (db_dw.sql, playbook 04.3, #74): read-only, for the
 -- Verdicts page and long-range stats. Counts only for DNS — the role still
