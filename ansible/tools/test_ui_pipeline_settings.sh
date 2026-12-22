@@ -27,6 +27,8 @@
 #       the page updates them while you edit
 #
 # Baseline (before #162): P1-P5 FAIL. After: all PASS.
+# Changes settings: do not run it at the same time as another test that does
+# (test_ui_overview.sh, test_settings_dependencies.sh).
 # ============================================================
 set -uo pipefail
 
@@ -98,7 +100,10 @@ try:
        f"cards {nums}, value + sentence in each {filled}")
 
     # P2
-    gate = max(int(orig["vt_gate_min_malicious"][0]), 2)
+    # gate - 1 must stay above the LOW level: a gate at or below it is a
+    # warning that needs confirmation, so "Let the AI look from <block>"
+    # would not save (prod thresholds: LOW <= 2, gate 3).
+    gate = max(int(orig["vt_gate_min_malicious"][0]), int(orig["vt_low_max"][0]) + 2)
     setv({"ai_enabled": 0, "pihole_block_enabled": 0, "recon_enabled": 0})
     st_off = {n: s for _, n, s in cards(page())}
     setv({"ai_enabled": 1, "pihole_block_enabled": 1, "recon_enabled": 1,

@@ -35,7 +35,6 @@ updates:
     directories:
       - "/config/ai_config_ui"
       - "/config/dns"
-      - "/config/sandbox/processor"
       - "/config/hcv"
       - "/config/postgres"
     schedule:

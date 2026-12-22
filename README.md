@@ -57,7 +57,6 @@
     <img alt="ansible" src="https://img.shields.io/badge/IaC-Ansible-EE0000?style=flat-square&logo=ansible&logoColor=white" style="margin-left:6px;">
     <img alt="vault" src="https://img.shields.io/badge/Secrets-HashiCorp%20Vault-FFCA00?style=flat-square&logoColor=black" style="margin-left:6px;">
     <img alt="Nginx" src="https://img.shields.io/badge/Proxy-Nginx%20TLS-009639?style=flat-square&logo=nginx&logoColor=white" style="margin-left:6px;">
-    <img alt="Prometheus" src="https://img.shields.io/badge/Metrics-Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white" style="margin-left:6px;">
     <img alt="Python" src="https://img.shields.io/badge/Language-Python-3776AB?style=flat-square&logo=python&logoColor=white" style="margin-left:6px;">
     <img alt="Raspberry Pi" src="https://img.shields.io/badge/Raspberry%20Pi-5-A22846?style=flat-square&logo=raspberrypi&logoColor=white" style="margin-left:6px;">
   </p>

@@ -4,7 +4,7 @@ Guidance for Claude (Claude Code and the Claude.ai "Cyber Sentinel" project) whe
 
 ## What this is
 
-Cyber Sentinel is a self-hosted, AI-driven network security stack: DNS filtering and logging (Pi-hole + recursive Unbound; Pi-hole's query log feeds `dns_queries`), threat-intel enrichment and AI verdicts in n8n (Gemini, VirusTotal, abuse.ch ThreatFox/URLhaus, urlscan.io, Shodan), PostgreSQL 16 + pgvector, HashiCorp Vault for secrets, Nginx TLS proxy, Prometheus host metrics. Production runs on a Raspberry Pi 5.
+Cyber Sentinel is a self-hosted, AI-driven network security stack: DNS filtering and logging (Pi-hole + recursive Unbound; Pi-hole's query log feeds `dns_queries`), threat-intel enrichment and AI verdicts in n8n (Gemini, VirusTotal, abuse.ch ThreatFox/URLhaus, urlscan.io, Shodan), PostgreSQL 16 + pgvector, HashiCorp Vault for secrets, Nginx TLS proxy. Production runs on a Raspberry Pi 5.
 
 There is no application build. The repo is infrastructure-as-code (Ansible + Docker Compose), plus a few Python services and SQL.
 
@@ -19,14 +19,13 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 - `config/` — per-service config copied to the host:
   - `ai_config_ui/` — Flask app for editing AI pipeline config (`app.py`, `live_lookup.py`).
   - `dns/` — `log_processor.py` that ships Pi-hole's query log (`pihole.log`) to Postgres.
-  - `sandbox/` — browser sandbox: mitmproxy addon, Chromium policy, `processor/` (`sandbox_log_processor`).
   - `hcv/` — Vault auto-unsealer.
   - `n8n/workflows/` — exported n8n workflows (JSON).
   - `postgres/` — schema SQL (`db_deployment.sql`, partitioning/retention, `db_ai_pipeline.sql`, `db_blocklists.sql`, `db_sandbox.sql`, AI config editor).
-  - `pihole/`, `unbound/`, `prometheus/`.
+  - `pihole/`, `unbound/`.
 - `.db/` — SSH tunnel to Postgres, split by OS: `.db/mac/` and `.db/linux/` (`pg_tunnel.sh dev|prod`, `db_dev.sh`, `db_prod.sh`; Mac also has `pgadmin-servers.json`), plus shared ad-hoc SQL. See `.db/README.md`.
 - `docs/` + `mkdocs.yml` — MkDocs Material site published to https://lukaszfd.github.io/cyber-sentinel/.
-- `tests/` — pytest for `dns_log_processor` and `sandbox_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
+- `tests/` — pytest for `dns_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
 - `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, and Python unit tests, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
 
 ## Deploying

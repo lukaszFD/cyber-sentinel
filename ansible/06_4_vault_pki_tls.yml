@@ -452,7 +452,7 @@
         group: root
         mode: '0750'
 
-    - name: "[06.4.6.5] Textfile collector directory (metrics cs_tls.prom)"
+    - name: "[06.4.6.5] Metrics directory (cs_tls.prom, Prometheus text format)"
       ansible.builtin.file:
         path: "{{ pki_textfile_dir }}"
         state: directory
@@ -609,7 +609,7 @@
 
   vars:
     pihole_api_url: "{{ pihole_api_base_url | default('http://10.10.10.4') }}"
-    dns_retired_labels: ["firefox", "grafana"]
+    dns_retired_labels: ["firefox", "grafana", "portainer", "sandbox", "sandbox-dns", "sandbox_dns"]
 
   tasks:
     - name: "[06.4.9.1] Service labels: public name + legacy names"

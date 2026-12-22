@@ -1,6 +1,9 @@
 # Data & CTI
 
-What the sandbox saw is stored in its own schema, `cyber_sentinel_sandbox`, and checked against threat intelligence. None of it reaches `cyber_sentinel.dns_queries` or the main n8n queue.
+What the browser sandbox saw is stored in its own schema, `cyber_sentinel_sandbox`, and checked against threat intelligence. None of it reaches `cyber_sentinel.dns_queries` or the main n8n queue.
+
+!!! note "Since v2.7.0"
+    The browser sandbox and `sandbox_log_processor` left the stack (#168). The schema, *Sandbox Scan* and the Sandbox page stay; the ingestion described below is history, and its role `sandbox_ingest` can no longer log in.
 
 ## Flow
 
@@ -17,12 +20,12 @@ flowchart LR
     S --> UI[AI Config UI: Sandbox]
 ```
 
-## Ingestion
+## Ingestion (until v2.7.0)
 
-`sandbox_log_processor` (`config/sandbox/processor/`) follows both logs, mounted read-only:
+`sandbox_log_processor` followed both logs, mounted read-only:
 
 - **Exactly once** — each batch is stored together with the file position (inode + byte offset, `ingest_state`) in one transaction. After a restart it resumes at that position; if the file was rotated meanwhile (`urls.jsonl` → `urls.jsonl.YYYY-MM-DD` at midnight), it finishes the old file first. With no saved position it reads the current file from the start.
-- **Least privilege** — its role `sandbox_ingest` (`sandbox_db_user`, password `vault_sandbox_db_password`) may only call `ingest_events()`, `ingest_dns()`, `ingest_skip()` and `ingest_position()`. Those functions cap and type-check every value: the data comes from the browsed sites. The container gets only its own `SANDBOX_DB_*` variables, runs as a non-root user with a read-only file system and no capabilities.
+- **Least privilege** — its role `sandbox_ingest` (`sandbox_db_user`) may only call `ingest_events()`, `ingest_dns()`, `ingest_skip()` and `ingest_position()`. Those functions cap and type-check every value: the data comes from the browsed sites. The container got only its own `SANDBOX_DB_*` variables and ran as a non-root user with a read-only file system and no capabilities.
 - **Top-level pages** — a request with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` is flagged `is_navigation`, also when the server failed (`error`).
 - DNS lines are parsed by the same parser as `dns_log_processor`.
 
@@ -85,11 +88,11 @@ A hit blocks the host for the whole LAN through the own blocklists ([n8n → Own
 
 ## Settings
 
-AI Config UI → Settings → *Browser sandbox*:
+AI Config UI → Pipeline settings → *Sandbox checks*:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `sandbox_scan_enabled` | 1 | Lookups on / off (traffic is recorded either way) |
+| `sandbox_scan_enabled` | 1 | Lookups on / off |
 | `sandbox_scan_batch_size` | 20 | Observables per run |
 | `sandbox_recheck_days` | 7 | Re-check an observable seen again after N days |
 | `sandbox_session_gap_minutes` | 30 | Pause that starts a new session |

@@ -45,7 +45,7 @@ Every pull request and the `main` branch are checked by GitHub workflows. Result
 |---|---|---|
 | CodeQL | Python, JavaScript and the workflows themselves | PR, `main`, weekly |
 | Trivy (`trivy.yml`) | the repository: dependencies, Dockerfiles, Ansible and compose misconfiguration | PR, `main`, weekly |
-| Trivy image scan (`trivy-images.yml`) | the images that actually run: every `cs_images` entry of `images.yml` by digest, for `linux/arm64` like prod, plus the four images compose builds (`postgres_db`, `ai-config-ui`, `dns_log_processor`, `sandbox_log_processor`). Each image has its own code scanning category, `trivy-image/<name>`. Only HIGH and CRITICAL findings with a fix available are reported. | weekly, and on a change to `images.yml`, a Dockerfile or a requirements file |
+| Trivy image scan (`trivy-images.yml`) | the images that actually run: every `cs_images` entry of `images.yml` by digest, for `linux/arm64` like prod, plus the three images compose builds (`postgres_db`, `ai-config-ui`, `dns_log_processor`). Each image has its own code scanning category, `trivy-image/<name>`. Only HIGH and CRITICAL findings with a fix available are reported. | weekly, and on a change to `images.yml`, a Dockerfile or a requirements file |
 | Dependency review | fails a PR that adds a dependency with a known HIGH or CRITICAL vulnerability, and comments a summary | PR |
 | zizmor | security of the GitHub workflows: template injection, permissions, unpinned actions | PR (`.github/`), `main` |
 | OpenSSF Scorecard | supply-chain posture | `main`, weekly |

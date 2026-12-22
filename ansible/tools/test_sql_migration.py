@@ -66,7 +66,6 @@ TEST_VARS = {
     "ai_config_db_user": "cs_ci_ai_config",
     "vault_ai_config_db_password": secrets.token_hex(16),
     "sandbox_db_user": "cs_ci_sandbox",
-    "vault_sandbox_db_password": secrets.token_hex(16),
     "vault_n8n_user": "ci-n8n@example.invalid",
     # vault_n8n_alert_to left undefined: exercises `default(vault_n8n_user, true)`
 }

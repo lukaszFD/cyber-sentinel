@@ -27,7 +27,7 @@
 #   P5  Vault answers and is unsealed (sys/seal-status)
 #
 # Baseline (before the fix): P1 FAIL (changed=2), P2 FAIL (changed=2),
-# P3 FAIL (postgres_db, ai-config-ui, dns_log_processor,
+# P3 FAIL (postgres_db, ai-config-ui, dns_log_processor and the former
 # sandbox_log_processor recreated). After the fix: all PASS.
 # ============================================================
 set -uo pipefail
@@ -41,7 +41,7 @@ esac
 
 ansible_dir="$(cd "$(dirname "$0")/.." && pwd)"
 playbook_bin="${ANSIBLE_PLAYBOOK:-$HOME/ansible_mac_venv/bin/ansible-playbook}"
-watched="postgres_db ai-config-ui dns_log_processor sandbox_log_processor n8n-server hashicorp_vault pihole"
+watched="postgres_db ai-config-ui dns_log_processor n8n-server hashicorp_vault pihole"
 failed=0
 
 echo "== #106 deploy idempotency test on $env ($limit) — $(date '+%Y-%m-%d %H:%M:%S'), branch $(git -C "$ansible_dir" rev-parse --abbrev-ref HEAD) @ $(git -C "$ansible_dir" rev-parse --short HEAD)"

@@ -11,7 +11,6 @@
 # file are left untouched there.
 #
 # Usage:
-#   ansible/tools/vault_add_password.sh                      # browser sandbox defaults
 #   ansible/tools/vault_add_password.sh vault_foo:32 vault_bar:24
 #   VAULT_HOSTS="dev_vm" ansible/tools/vault_add_password.sh vault_foo:32   # one host only
 #   VAULT_FILE=path/to/vault.yml ansible/tools/vault_add_password.sh ...    # one explicit file
@@ -35,9 +34,7 @@ else
 fi
 [[ ${#FILES[@]} -gt 0 ]] || { echo "No vault files found under ${HOST_VARS}/<host>/vault.yml"; exit 1; }
 
-if [[ $# -eq 0 ]]; then
-    set -- vault_sandbox_db_password:32 vault_sandbox_pihole_admin_password:24
-fi
+[[ $# -gt 0 ]] || { echo "usage: $0 vault_key:LENGTH [vault_key:LENGTH ...]"; exit 1; }
 
 AV="$(command -v ansible-vault || true)"
 [[ -z "$AV" && -x "$HOME/ansible_mac_venv/bin/ansible-vault" ]] && AV="$HOME/ansible_mac_venv/bin/ansible-vault"

@@ -3,8 +3,7 @@
 # Cyber Sentinel — Playbook 05 — Nginx Reverse Proxy with SSL
 # ============================================================
 # Purpose:    Deploys an Nginx reverse proxy in front of all web-facing
-#             services (Pi-hole, n8n, Portainer, HashiCorp
-#             Vault, AI config editor, browser sandbox + its Pi-hole) and
+#             services (Pi-hole, n8n, HashiCorp Vault, AI config editor) and
 #             renders Nginx server blocks from a Jinja2 template.
 #             TLS certificates come from the host's HashiCorp Vault PKI
 #             (playbook 06.4 issues them, a daily cron job renews them).
@@ -22,7 +21,7 @@
 # NOTE: `name` names the cert/key files and the conf.d file and may
 # hold underscores. It must NOT be used as the public name when it has
 # one — DNS hostnames/TLS SNI don't permit underscores (RFC 1123) — so
-# such services set `hostname` (ai-config, sandbox-dns, vault);
+# such services set `hostname` (ai-config, vault);
 # templates/nginx_service.conf.j2 falls back to `name` otherwise.
 #
 # Outputs:    - Per-service TLS certs at:
@@ -50,6 +49,7 @@
     # all_servers.yml (shared with 06.4, which issues the certificates).
     services: "{{ nginx_services }}"
     cert_dir: "{{ remote_deploy_base }}/config/nginx/certs"
+    retired_services: [firefox, grafana, portainer, sandbox, sandbox_dns]
 
   tasks:
     # ============================================================
@@ -125,19 +125,15 @@
     # `domain_suffix` to assemble server_name.
     # ============================================================
 
-    # firefox was replaced by the browser sandbox (sandbox.<suffix>);
-    # grafana was removed in v2.5.1.
-    - name: "[05.3.0] Remove retired server blocks and certs (firefox, grafana)"
+    # grafana was removed in v2.5.1, portainer and the browser sandbox in
+    # v2.7.0 (#168).
+    - name: "[05.3.0] Remove retired server blocks and certs"
       ansible.builtin.file:
-        path: "{{ remote_deploy_base }}/config/nginx/{{ item }}"
+        path: "{{ remote_deploy_base }}/config/nginx/{{ item.1 }}/{{ item.0 }}.{{ item.2 }}"
         state: absent
-      loop:
-        - conf.d/firefox.conf
-        - certs/firefox.crt
-        - certs/firefox.key
-        - conf.d/grafana.conf
-        - certs/grafana.crt
-        - certs/grafana.key
+      loop: "{{ (retired_services | product(['conf.d'], ['conf']) | list) + (retired_services | product(['certs'], ['crt', 'key']) | list) }}"
+      loop_control:
+        label: "{{ item.1 }}/{{ item.0 }}.{{ item.2 }}"
 
     - name: "[05.3.1] Render Nginx server block for each service"
       ansible.builtin.template:
@@ -155,9 +151,7 @@
     # conf.d files when bind-mounted.
     # ============================================================
 
-    # Static IP 10.10.10.100 is conventional in this stack; other
-    # configs (e.g. Portainer init in 04.6 uses 10.10.10.10) reference
-    # the same network. recreate: yes is intentional — without it,
+    # Static IP 10.10.10.100 is conventional in this stack. recreate: yes is intentional — without it,
     # changes to conf.d after first run would not be picked up.
     - name: "[05.4.1] Run Nginx reverse proxy container"
       community.docker.docker_container:
@@ -169,14 +163,19 @@
         networks:
           - name: cyber-sentinel_internal_network
             ipv4_address: 10.10.10.100
-          # Reaches sandbox-browser, which lives only on the internal
-          # sandbox network. The sandbox cannot use Nginx as a way out:
-          # Chromium is forced through mitmproxy, which refuses private IPs.
-          - name: cyber-sentinel_sandbox_network
-            ipv4_address: 10.10.20.100
         volumes:
           - "{{ remote_deploy_base }}/config/nginx/conf.d:/etc/nginx/conf.d:ro"
           - "{{ remote_deploy_base }}/config/nginx/certs:/etc/nginx/certs:ro"
         ports:
           - "443:443"
           - "80:80"
+
+    # Only now: up to v2.6.x nginx-proxy was attached to the sandbox network,
+    # and Docker refuses to remove a network that is in use.
+    - name: "[05.4.2] Remove the networks of the retired browser sandbox"
+      community.docker.docker_network:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - cyber-sentinel_sandbox_network
+        - cyber-sentinel_sandbox_egress

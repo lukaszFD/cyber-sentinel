@@ -1,14 +1,18 @@
 -- ============================================
 -- Cyber Sentinel — Browser sandbox data — POSTGRES
+-- Version: 1.1 (#168: ingest role NOLOGIN; the sandbox containers left the stack)
 -- Version: 1.0
 -- ============================================
 -- Runs AFTER db_ai_pipeline.sql and db_blocklists.sql, as the `postgres`
 -- superuser, connected to `cyber_intelligence`. Rendered by Ansible
 -- (playbook 04_3_db_postgres.yml): {{ postgres_user }} is the n8n app role,
--- {{ sandbox_db_user }} the ingest role of sandbox_log_processor.
+-- {{ sandbox_db_user }} the ingest role (no login).
 -- Fully idempotent — safe to re-run.
 --
 -- PURPOSE:
+--   Since v2.7.0 nothing in the stack writes new events (#168); the history,
+--   the check queue and the ingest functions stay for the ad-hoc link scan
+--   and for sandboxes on their own machines.
 --   Everything the browser sandbox saw, kept apart from the LAN pipeline
 --   (cyber_sentinel.dns_queries never sees sandbox traffic):
 --     url_events         one row per mitmproxy record (urls.jsonl)
@@ -45,22 +49,21 @@
 
 CREATE SCHEMA IF NOT EXISTS cyber_sentinel_sandbox AUTHORIZATION postgres;
 
--- Ingest role: login of sandbox_log_processor. It reads attacker-controlled
--- data (URLs, headers), so it gets EXECUTE on the ingest functions and
--- nothing else (no table privileges at all).
+-- Ingest role: EXECUTE on the ingest functions and nothing else (no table
+-- privileges at all) — the data is attacker controlled (URLs, headers).
+-- NOLOGIN without a password since v2.7.0 (#168): the containers that wrote
+-- here left the stack. Existing installs lose the old login here.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '{{ sandbox_db_user }}') THEN
-        CREATE ROLE "{{ sandbox_db_user }}" LOGIN PASSWORD '{{ vault_sandbox_db_password }}'
-            NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
-            CONNECTION LIMIT 3;
-    ELSE
-        ALTER ROLE "{{ sandbox_db_user }}" WITH LOGIN PASSWORD '{{ vault_sandbox_db_password }}'
-            NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
-            CONNECTION LIMIT 3;
+        CREATE ROLE "{{ sandbox_db_user }}" NOLOGIN
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
     END IF;
 END
 $$;
+ALTER ROLE "{{ sandbox_db_user }}" WITH NOLOGIN PASSWORD NULL
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
+    CONNECTION LIMIT 3;
 ALTER ROLE "{{ sandbox_db_user }}" SET statement_timeout = '30s';
 ALTER ROLE "{{ sandbox_db_user }}" SET search_path = pg_catalog;
 GRANT CONNECT ON DATABASE cyber_intelligence TO "{{ sandbox_db_user }}";

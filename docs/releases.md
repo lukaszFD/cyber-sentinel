@@ -24,7 +24,14 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 ## Unreleased
 
-Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no data is lost. Each change tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162).
+Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no pipeline data is lost (the history of Prometheus, the Portainer settings and the raw sandbox logs are deleted with their services, #168). Each change tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162), [#168](https://github.com/lukaszFD/cyber-sentinel/issues/168).
+
+### Stack — services removed ([#168](https://github.com/lukaszFD/cyber-sentinel/issues/168))
+
+- **Prometheus, node_exporter, Portainer and the browser sandbox** (`sandbox-browser`, `sandbox-mitmproxy`, `sandbox-pihole`, `sandbox_log_processor`) left the stack. The sandbox moves to machines of its own and a link scan in the AI Config UI; host metrics are decided later — until then nothing reports disk usage, temperature or SSD SMART.
+- The deploy cleans up existing hosts: 04.2 removes the containers, the `prometheus_data` volume, the copied configs, the Portainer database, the sandbox browser files and logs, the `sandbox-reset` and SMART metrics cron jobs and scripts, and the images (about 6 GB); 05 removes the Nginx server blocks and certificates of `portainer`, `sandbox`, `sandbox-dns` and the two sandbox networks; 06.4 drops them from certificate renewal and from prod's Pi-hole Local DNS; 06.1 deletes the Portainer password from HashiCorp Vault.
+- Playbooks 04.7 and 07 are gone. Kept: the `cyber_sentinel_sandbox` schema with its history, *Sandbox Scan* and the Sandbox page. `cs_tls.prom` is still written by `cs-pki-renew`.
+- `db_sandbox.sql` 1.1: the ingest role `sandbox_ingest` is `NOLOGIN` without a password. Vault keys no longer used: `vault_portainer_password`, `vault_sandbox_db_password`, `vault_sandbox_pihole_admin_password` (they can stay in `vault.yml`).
 
 ### n8n
 
@@ -75,6 +82,20 @@ ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod      # re-a
 ```
 
 Do not publish workflows on the RPi while 04.6 is running.
+
+**#168 alone** (a host that already runs the rest of v2.7.0, like prod after 2026-12-14). Vault must be unsealed:
+
+```bash
+ansible-playbook -i hosts.ini 01_setup_secrets.yml --limit rpi5-prod           # .env without the sandbox ingest login
+ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod         # compose file without the seven services
+ansible-playbook -i hosts.ini 04_2_deploy_containers.yml --limit rpi5-prod     # removes containers, volume, files, cron jobs, images
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod           # sandbox_ingest NOLOGIN
+ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod            # Nginx without portainer / sandbox, sandbox networks removed
+ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml --limit rpi5-prod  # Portainer password out of Vault
+ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod         # renewal list and Local DNS without the retired names
+```
+
+No workflow is re-imported, so nothing has to be published again.
 
 **3. After the deploy**
 

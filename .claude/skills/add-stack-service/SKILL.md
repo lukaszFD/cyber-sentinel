@@ -26,7 +26,7 @@ Add `repo:tag@sha256:<index digest>`. If `linux/arm64` is missing, stop and tell
 
 - **Healthcheck is mandatory** — in the compose service or as `HEALTHCHECK` in an own Dockerfile (Trivy DS-0026 otherwise blocks the PR as an unresolved review thread). A worker without a port writes a heartbeat file to a `tmpfs` path and the check tests its age.
 - **`mem_limit`** for anything that can grow (browsers, workers). On the RPi limits only work with the memory cgroup on (`cgroup_enable=memory cgroup_memory=1` in `/boot/firmware/cmdline.txt`); check with `docker info | grep -i "no memory limit"`.
-- Hardening like the sandbox containers: non-root `user:`, `read_only: true` + `tmpfs`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]` where the image allows it.
+- Hardening like `ai-config-ui`: non-root `user:`, `read_only: true` + `tmpfs`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]` where the image allows it.
 
 ## 3. Secrets — HashiCorp Vault (mandatory)
 

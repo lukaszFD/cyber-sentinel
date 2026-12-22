@@ -48,9 +48,8 @@ nav:
   - Architecture: architecture.md
   - Deployment: deployment.md
   - "Docker Compose": docker-compose.md
-  - "Browser Sandbox":
+  - "Sandbox":
       - Overview: sandbox/index.md
-      - "Using & Testing": sandbox/usage.md
       - "Data & CTI": sandbox/data.md
   - "n8n Workflows": n8n.md
   - "AI Inventory": ai-inventory.md
