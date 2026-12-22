@@ -118,7 +118,7 @@ scans=$(echo "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE caller =
 l3row=$(echo "SELECT urlscan_scan_wanted || ':' || COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE requested_at >= '$T0' AND url = 'https://example.com/';" | q)
 l1scan=$(echo "SELECT COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE id = ${id_l1:-0};" | q)
 priv=$(cntE 'visibility\\?":\\?"private')
-ok L3 "$([ "${scans:-0}" = 1 ] && [ "$l1scan" = "-" ] && echo "$l3row" | grep -qE '^t:(submitted|done)$' && [ "${priv:-0}" -ge 1 ] && echo 1)" \
+ok L3 "$([ "${scans:-0}" = 1 ] && [ "$l1scan" = "-" ] && echo "$l3row" | grep -qE '^(t|true):(submitted|done)$' && [ "${priv:-0}" -ge 1 ] && echo 1)" \
    "urlscan.io scans since start=${scans:-?} (want 1); L1 row urlscan=${l1scan:-?}; scan row=${l3row:-none}; private visibility seen=${priv:-?}"
 
 dq=$(echo "SELECT count(*) FROM cyber_sentinel.dns_queries WHERE timestamp >= '$T0'::timestamptz AT TIME ZONE 'Europe/Warsaw' AND domain ILIKE '%${RUN}%';" | q)
