@@ -19,7 +19,7 @@ The AppRole is bound to the Docker gateway address, i.e. it only works
 from this host through 127.0.0.1:8200; the token lives 15 minutes and is
 revoked at the end of the run.
 
-Metrics (node_exporter textfile collector, <textfile_dir>/cs_tls.prom):
+Metrics (Prometheus text format, <textfile_dir>/cs_tls.prom):
   cs_tls_cert_expiry_timestamp{service,common_name}  notAfter, Unix time
   cs_tls_renew_last_success_timestamp                last successful run
   cs_tls_renew_last_run_success                      1/0 for the last run

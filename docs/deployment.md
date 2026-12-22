@@ -57,15 +57,12 @@ ansible_become_password: ""        # omit if the user has passwordless sudo
 
 # Service logins
 vault_pihole_admin_password: ""
-vault_sandbox_pihole_admin_password: ""  # sandbox Pi-hole UI; falls back to the main one when empty
-vault_portainer_password: ""
 vault_n8n_password: ""
 
 # PostgreSQL
 vault_postgres_root_password: ""
 vault_postgres_password: ""
 vault_ai_config_db_password: ""    # openssl rand -hex 24 (hex only)
-vault_sandbox_db_password: ""      # sandbox_log_processor; openssl rand -hex 16 (32 chars)
 
 # AI Config UI
 vault_ai_ui_secret_key: ""         # openssl rand -hex 32
@@ -137,18 +134,16 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 02 | `02_setup_security.yml` | UFW firewall |
 | 03 | `03_setup_system.yml` | Docker Engine, system packages, Pi 5 fan control |
 | 04.1 | `04_1_prepare_stack.yml` | Copies the compose file, Dockerfiles, configs and app sources |
-| 04.2 | `04_2_deploy_containers.yml` | Builds and starts the Docker Compose stack; recreates only containers whose image or config changed |
+| 04.2 | `04_2_deploy_containers.yml` | Builds and starts the Docker Compose stack; recreates only containers whose image or config changed. Removes containers, volumes, files, cron jobs and images of retired services |
 | 04.3 | `04_3_db_postgres.yml` | PostgreSQL schema, partitioning, AI pipeline schema, long-term facts (`cyber_sentinel_dw`); on the first run with `db_dw.sql` it backfills the last 95 days ([database](database.md#schema-cyber_sentinel_dw)) |
 | 04.4 | `04_4_tranco_allowlist.yml` | Tranco allow-list: initial load + weekly cron |
 | 04.5 | `04_5_ai_config_editor.yml` | Database role for AI Config UI, rebuilds `ai-config-ui` |
-| 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, Portainer and n8n accounts, workflow import |
-| 04.7 | `04_7_browser_sandbox.yml` | Browser sandbox: mitmproxy CA into the Chromium policy, sandbox Pi-hole without adlists, `sandbox-reset` + nightly cron ([details](sandbox/index.md)) |
-| 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS |
+| 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, n8n owner account, workflow import |
+| 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS; removes server blocks and certificates of retired services |
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |
 | 06.3 | `06_3_n8n_api_key.yml` | Failure Guard: n8n API key (rotated on every run, stored as an n8n credential) and activation. Run after every 04.6. |
 | 06.4 | `06_4_vault_pki_tls.yml` | Nginx TLS certificates from the host's Vault PKI, daily renewal (`cs-pki-renew`), root CA on the control machine; in prod deploys also Pi-hole Local DNS records for every environment ([details](#tls-certificates)) |
-| 07 | `07_setup_monitoring.yml` | SSD health metrics for Prometheus. Production only, run manually — not part of `00_main.yml`. |
 
 Re-run a single step the same way:
 
@@ -195,10 +190,7 @@ Web UIs (`<suffix>` is `prod`, `uat` or `local`):
 | AI Config UI | `https://ai-config.<suffix>` |
 | n8n | `https://n8n.<suffix>` |
 | Pi-hole | `https://pihole.<suffix>` |
-| Portainer | `https://portainer.<suffix>` |
 | Vault | `https://vault.<suffix>` (the old `hashicorp_vault.<suffix>` still answers in v2.6.x, without a matching certificate) |
-| Browser sandbox | `https://sandbox.<suffix>` |
-| Sandbox Pi-hole | `https://sandbox-dns.<suffix>` |
 
 Playbook 06.4 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod deploys only; other records in Pi-hole are left alone. On macOS `.local` goes to mDNS, not to Pi-hole: put the dev names into `/etc/hosts`.
 
@@ -213,7 +205,7 @@ Every host's HashiCorp Vault is the CA for its own Nginx (playbook 06.4):
 | Leaf certificates | role `pki_int/roles/nginx`: `<hostname>.<suffix>` only, EC P-256, 90 days, not stored in Vault |
 | Renewal | `/usr/local/sbin/cs-pki-renew` (`config/hcv/cs_pki_renew.py`), daily from `/etc/cron.d/cs-pki-renew`. Renews a certificate with less than 30 days left, one not issued by this Vault (e.g. the temporary self-signed pair written by 05 on a first deploy), or one whose name does not match. Writes the files atomically, runs `nginx -t` (puts the old files back if it fails) and reloads Nginx. Log: `journalctl -t cs-pki-renew`. |
 | Credentials | AppRole `nginx-pki`, policy `nginx-pki` (only `pki_int/issue/nginx` and revoking its own token), 15-minute token, revoked at the end of each run. `role_id` + `secret_id` in `/etc/cyber-sentinel/pki-renew.json` (root, 0600). Both are bound to the Docker gateway address, i.e. they work only from the host through `127.0.0.1:8200` — not through `vault.<suffix>`. |
-| Metrics | `cs_tls.prom` in the node_exporter textfile collector: `cs_tls_cert_expiry_timestamp{service,common_name}`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` |
+| Metrics | `/opt/cyber-sentinel/monitoring/textfile_collector/cs_tls.prom` (Prometheus text format; nothing scrapes it since v2.7.0): `cs_tls_cert_expiry_timestamp{service,common_name}`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` |
 
 Renew now: `sudo cs-pki-renew --force` (all) or `sudo cs-pki-renew --force --service n8n`. While Vault is sealed renewal fails (logged, `cs_tls_renew_last_run_success 0`) and Nginx keeps the current certificates; there are 30 days of margin.
 

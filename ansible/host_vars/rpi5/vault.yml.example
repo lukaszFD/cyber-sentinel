@@ -32,7 +32,6 @@ ansible_become_password: ''
 vault_postgres_password: ''
 vault_postgres_root_password: ''
 vault_pihole_admin_password: ''
-vault_portainer_password: ''
 vault_n8n_password: ''
 vault_urlscanio_api_key: ''
 vault_abuse_api_key: ''
@@ -42,10 +41,6 @@ vault_n8n_alert_to: ''
 vault_virus_total_token: ''
 vault_gemini_api_key: ''
 vault_ai_config_db_password: ''
-# Browser sandbox: login of sandbox_log_processor (32 letters/digits) and
-# the sandbox Pi-hole UI (24 letters/digits; falls back to the main one).
-vault_sandbox_db_password: ''
-vault_sandbox_pihole_admin_password: ''
 vault_ai_ui_secret_key: ''
 vault_ai_ui_users:
   lukasz: ''

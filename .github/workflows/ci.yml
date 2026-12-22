@@ -1,8 +1,8 @@
 # ============================================================
 # Cyber Sentinel — CI (#57)
 # ============================================================
-# Python unit tests (#58, #59): tests/ — dns_log_processor and
-# sandbox_log_processor (parser, rotation, resume, is_navigation).
+# Python unit tests (#58): tests/ — dns_log_processor (parser, rotation,
+# resume).
 #
 # SQL migration test: the schema scripts must run on a clean database AND
 # re-run on an existing one (idempotency), in the order of playbooks 04.3
@@ -102,7 +102,7 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "push to main: full test"; exit 0
           fi
-          pattern='^(config/dns/|config/sandbox/processor/|tests/|pytest\.ini|\.github/workflows/ci\.yml)'
+          pattern='^(config/dns/|tests/|pytest\.ini|\.github/workflows/ci\.yml)'
           changed=$(git diff --name-only "$BASE_SHA"...HEAD)
           if echo "$changed" | grep -qE "$pattern"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -118,6 +118,6 @@ jobs:
           python3 -m venv /tmp/unit
           /tmp/unit/bin/pip install --quiet --no-deps --require-hashes -r tests/requirements.txt
 
-      - name: Run pytest (dns_log_processor, sandbox_log_processor)
+      - name: Run pytest (dns_log_processor)
         if: steps.changes.outputs.run == 'true'
         run: /tmp/unit/bin/python -m pytest

@@ -11,15 +11,12 @@
 # Outputs:    Fully provisioned stack: secrets, firewall, system packages,
 #             Docker containers, Postgres (schema, partitioning, AI
 #             pipeline), Tranco allow-list, AI config editor, post-config
-#             (Fail2Ban/Pi-hole/Portainer/n8n), reverse proxy, HashiCorp
+#             (Fail2Ban/Pi-hole/n8n), reverse proxy, HashiCorp
 #             Vault, n8n credentials, Nginx TLS certificates from Vault PKI.
 #
 # Errors:     If any sub-playbook fails, deployment stops at that point.
 #             Re-running 00_main.yml is safe — all sub-playbooks are
 #             designed to be idempotent.
-#
-# Not imported (run manually on an already-deployed host):
-#             07_setup_monitoring.yml — rpi5-prod hardware health metrics.
 #
 # Usage:
 #   ansible-playbook -i hosts.ini ansible/00_main.yml \
@@ -52,7 +49,7 @@
 # ------------------------------------------------------------
 - import_playbook: 01_setup_secrets.yml              # [00.1.1] Render .env on the remote host
 - import_playbook: 02_setup_security.yml             # [00.1.2] UFW firewall rules
-- import_playbook: 03_setup_system.yml               # [00.1.3] Docker, monitoring tools, RPi cooling
+- import_playbook: 03_setup_system.yml               # [00.1.3] Docker, system tools, RPi cooling
 
 # ------------------------------------------------------------
 # [00.2] Stage 2 — Core stack + database
@@ -68,8 +65,7 @@
 - import_playbook: 04_3_db_postgres.yml              # [00.2.3] Postgres schema, partitioning, AI pipeline schema
 - import_playbook: 04_4_tranco_allowlist.yml         # [00.2.4] Tranco allow-list: weekly cron + initial load
 - import_playbook: 04_5_ai_config_editor.yml         # [00.2.5] AI config editor: DB role + ai-config-ui
-- import_playbook: 04_6_post_config.yml              # [00.2.6] Fail2Ban, Pi-hole, Portainer/n8n owners, workflow import
-- import_playbook: 04_7_browser_sandbox.yml          # [00.2.7] Browser sandbox: CA policy, Pi-hole without adlists, reset cron
+- import_playbook: 04_6_post_config.yml              # [00.2.6] Fail2Ban, Pi-hole, n8n owner, workflow import
 
 # ------------------------------------------------------------
 # [00.3] Stage 3 — Edge layer (proxy + secret store)

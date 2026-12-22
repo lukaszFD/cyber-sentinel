@@ -15,7 +15,7 @@ Playbook `04_3_db_postgres.yml`, in this order:
 2. `db_partitioning_retention.sql` — partitions + pg_cron retention; every partitioned table is listed in `partitioned_tables()`.
 3. `db_ai_pipeline.sql` — schema `cyber_sentinel_ai` (settings, prompts, queue, budget, Deep Recon).
 4. `db_blocklists.sql` — own blocklists (entries, AI queue, render, publish log).
-5. `db_sandbox.sql` — schema `cyber_sentinel_sandbox` (browser sandbox events, observables, checks).
+5. `db_sandbox.sql` — schema `cyber_sentinel_sandbox` (sandbox events, observables, checks; ingest role without login).
 
 Playbook `04_5_ai_config_editor.yml`: `db_ai_config_editor.sql` — AI Config UI role, grants, change log. **Run 04.5 after every 04.3**: 04.3 re-grants table privileges that 04.5 narrows again.
 

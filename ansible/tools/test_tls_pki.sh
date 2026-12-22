@@ -29,7 +29,7 @@ ROOT="$HOME/.cyber-sentinel/ca/${INV}-root-ca.pem"
 ENV_UP=$(echo "$SFX" | tr '[:lower:]' '[:upper:]')
 INT_CN="Cyber Sentinel ${ENV_UP} Intermediate CA"
 OPENSSL=$(command -v /opt/homebrew/opt/openssl@3/bin/openssl || command -v openssl)
-SERVICES="pihole n8n portainer vault ai-config sandbox sandbox-dns"
+SERVICES="pihole n8n vault ai-config"
 FAILS=0; PASSES=0
 pass() { PASSES=$((PASSES+1)); printf '  PASS  %s\n' "$*"; }
 fail() { FAILS=$((FAILS+1));  printf '  FAIL  %s\n' "$*"; }
@@ -65,7 +65,7 @@ done
 echo "-- T2 HTTP through Nginx"
 for s in $SERVICES; do
   fqdn="$s.$SFX"; path=/
-  case "$s" in pihole|sandbox-dns) path=/admin/;; esac   # Pi-hole answers 403 on /
+  case "$s" in pihole) path=/admin/;; esac   # Pi-hole answers 403 on /
   code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$fqdn:443:$IP" "https://$fqdn$path")
   case "$code" in 2??|3??|401) pass "T2 $fqdn$path HTTP $code";; *) fail "T2 $fqdn$path HTTP $code";; esac
 done
@@ -93,7 +93,7 @@ t4=$(echo "$remote" | sed -n 's/^T4_CODE=//p')
 case "$t4" in 400|403) pass "T4 AppRole login via Nginx refused (HTTP $t4)";; *) fail "T4 AppRole login via Nginx: $t4";; esac
 prom=$(echo "$remote" | sed -n '/T5_BEGIN/,/T5_END/p')
 n=$(echo "$prom" | grep -c '^cs_tls_cert_expiry_timestamp{')
-if [ "$n" = 7 ] && echo "$prom" | grep -q '^cs_tls_renew_last_run_success 1$'; then pass "T5 metrics: $n expiry lines, last run success"
+if [ "$n" = 4 ] && echo "$prom" | grep -q '^cs_tls_renew_last_run_success 1$'; then pass "T5 metrics: $n expiry lines, last run success"
 else fail "T5 metrics: $n expiry lines, $(echo "$prom" | grep '^cs_tls_renew_last_run_success' || echo 'no run metric')"; fi
 
 echo "-- T6 legacy name"

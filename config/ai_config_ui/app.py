@@ -515,9 +515,8 @@ SETTING_HELP = {
     "sandbox_scan_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10,
         "label": "Check what the sandbox saw",
-        "what": "1 = every 2 minutes the Sandbox Scan workflow looks up new hosts, IPs, URLs and downloaded files "
-                "of the browser sandbox at abuse.ch (and top-level pages at urlscan.io). 0 = nothing is looked up; "
-                "the traffic is still recorded.",
+        "what": "1 = every 2 minutes the Sandbox Scan workflow looks up hosts, IPs, URLs and files in the sandbox "
+                "data at abuse.ch (and top-level pages at urlscan.io). 0 = nothing is looked up.",
         "raise": "1 — lookups on.",
         "lower": "0 — lookups off, for example while testing many sites.",
     },
@@ -588,8 +587,8 @@ PIPELINE_STEPS = {
     9: ("API usage and failures", "How many requests each outside service gets (VirusTotal, Gemini, urlscan.io, "
                                   "Shodan, abuse.ch), when you are warned, and when a failing workflow is "
                                   "switched off. Details on the API usage page."),
-    10: ("Browser sandbox", "What you open in the isolated sandbox browser is recorded and checked at abuse.ch and "
-                            "urlscan.io, apart from your network's traffic. Results on the Sandbox page."),
+    10: ("Sandbox checks", "Hosts, URLs and files in the sandbox data are checked at abuse.ch and urlscan.io, "
+                           "apart from your network's traffic. Results on the Sandbox page."),
 }
 
 TF_UH_STATUSES = ["ok", "no_data", "not_checked", "error"]

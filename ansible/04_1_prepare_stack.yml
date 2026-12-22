@@ -18,9 +18,8 @@
 #               - Dockerfiles for custom images (postgres,
 #                 log_processor, vault unsealer)
 #               - ai_config_ui/ build context (AI config editor)
-#               - Service configs (unbound, prometheus)
+#               - Service configs (unbound)
 #               - Pi-hole log directory (read by dns_log_processor)
-#               - Browser sandbox dirs + mitmproxy addon (config/sandbox)
 #               - Vault data directory with correct UID:GID
 #
 # ============================================================
@@ -60,21 +59,14 @@
         group: "{{ deployment_user }}"
         mode: '0755'
       loop:
-        - "config/prometheus"                          # Prometheus scrape config
         - "config/nginx/conf.d"                        # Nginx server blocks (populated in 05)
         - "config/nginx/certs"                         # TLS certs (populated in 05)
         - "config/nginx/html"                          # Static error pages
         - "config/postgres"                            # Postgres init scripts (rendered in 04.3)
         - "config/unbound"                             # Recursive DNS resolver config
-        - "portainer_data"                             # Portainer state volume
         - "n8n_data"                                   # n8n workflows + credentials volume
         - "config/vault/config"                        # Vault HCL config files
         - "ai_config_ui"                               # AI config editor build context
-        - "config/sandbox/addons"                      # Browser sandbox: mitmproxy addon
-        - "config/sandbox/logs"                        # Browser sandbox: urls.jsonl (mitmproxy)
-        - "config/sandbox/mitmproxy"                   # Browser sandbox: mitmproxy CA (per host)
-        - "config/sandbox/browser/policies"            # Browser sandbox: Chromium policy (04.7)
-        - "sandbox_log_processor"                      # Browser sandbox: ingest build context
 
     # ============================================================
     # SECTION 2 — Stack manifests (docker-compose + build inputs)
@@ -132,21 +124,6 @@
         owner: "{{ deployment_user }}"
         mode: '0644'
 
-    # Build context of sandbox_log_processor: its script, its Dockerfile and
-    # the Pi-hole line parser it shares with dns_log_processor.
-    - name: "[04.1.2.8] Copy browser sandbox log processor build context"
-      ansible.builtin.copy:
-        src: "{{ item.src }}"
-        dest: "{{ remote_deploy_base }}/sandbox_log_processor/{{ item.dest }}"
-        owner: "{{ deployment_user }}"
-        mode: '0644'
-      loop:
-        - { src: "{{ main_repo_source_dir }}/config/sandbox/processor/Dockerfile",                 dest: "Dockerfile" }
-        - { src: "{{ main_repo_source_dir }}/config/sandbox/processor/sandbox_log_processor.py",  dest: "sandbox_log_processor.py" }
-        - { src: "{{ main_repo_source_dir }}/config/dns/log_processor.py",                        dest: "log_processor.py" }
-      loop_control:
-        label: "{{ item.dest }}"
-
     # vault_unsealer is disabled in docker-compose-cyber-sentinel.yml
     # (commented out, [SVC.SECRETS.UNSEALER]); these two files are staged
     # so re-enabling the service needs no change here.
@@ -180,8 +157,7 @@
     # ============================================================
     # SECTION 3 — Service configuration files
     # ------------------------------------------------------------
-    # Copies static config for Unbound (recursive DNS), the sandbox
-    # mitmproxy addon and Prometheus scrape targets.
+    # Copies static config for Unbound (recursive DNS).
     # ============================================================
 
     - name: "[04.1.3.1] Copy Unbound DNS resolver configuration"
@@ -189,23 +165,6 @@
         src: "{{ main_repo_source_dir }}/config/unbound/unbound.conf"
         dest: "{{ remote_deploy_base }}/config/unbound/unbound.conf"
         owner: "{{ deployment_user }}"
-        mode: '0644'
-
-    # mitmproxy addon of the browser sandbox (URL log + egress guard),
-    # mounted read-only at /addons in sandbox-mitmproxy.
-    - name: "[04.1.3.5] Copy browser sandbox mitmproxy addon"
-      ansible.builtin.copy:
-        src: "{{ main_repo_source_dir }}/config/sandbox/sandbox_logger.py"
-        dest: "{{ remote_deploy_base }}/config/sandbox/addons/sandbox_logger.py"
-        owner: "{{ deployment_user }}"
-        mode: '0644'
-
-    - name: "[04.1.3.2] Copy Prometheus scrape configuration"
-      ansible.builtin.copy:
-        src: "{{ main_repo_source_dir }}/config/prometheus/prometheus.yml"
-        dest: "{{ remote_deploy_base }}/config/prometheus/prometheus.yml"
-        owner: "{{ deployment_user }}"
-        group: "{{ deployment_user }}"
         mode: '0644'
 
     # ============================================================
@@ -226,14 +185,6 @@
       ansible.builtin.file:
         path: "{{ remote_deploy_base }}/config/pihole/log"
         state: directory
-
-    # Browser sandbox Pi-hole (/etc/pihole and its query log). Same as
-    # [04.1.4.1]: the container sets the ownership it needs at start.
-    - name: "[04.1.4.3] Create sandbox Pi-hole directories"
-      ansible.builtin.file:
-        path: "{{ remote_deploy_base }}/config/sandbox/pihole/{{ item }}"
-        state: directory
-      loop: [etc, log]
 
     # Created only here, not in [04.1.1.1]: that loop sets deployment_user
     # 0755, this task 100:1000 0700 — both reported `changed` on every run

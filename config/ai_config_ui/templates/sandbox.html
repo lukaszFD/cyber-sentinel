@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Sandbox{% endblock %}
 {% block content %}
-<h1>Browser sandbox</h1>
-<p class="muted">Everything opened in the isolated sandbox browser (<code>https://sandbox.&lt;suffix&gt;</code>): every request mitmproxy saw, the sandbox Pi-hole's DNS queries, and the CTI checks of the <em>Sandbox Scan</em> workflow (abuse.ch, urlscan.io). Kept apart from your network's traffic in <code>cyber_sentinel_sandbox</code>. URLs below come from browsed sites — they are shown as text, never as links; open them only inside the sandbox.</p>
+<h1>Sandbox</h1>
+<p class="muted">What the browser sandbox saw until it left the stack in v2.7.0 — every request, the sandbox DNS queries — and the CTI checks of the <em>Sandbox Scan</em> workflow (abuse.ch, urlscan.io). Kept apart from your network's traffic in <code>cyber_sentinel_sandbox</code>. Nothing new is recorded here until link scans and sandboxes on their own machines arrive. URLs below come from browsed sites — they are shown as text, never as links.</p>
 {% if ready %}
 
 <div class="grid">
@@ -15,7 +15,7 @@
       <dt>urlscan.io private scans today</dt><dd class="mono">{{ budget.used_today }} / {{ budget.daily_limit }}{% if settings.sandbox_urlscan_enabled != 1 %} <span class="tag">off</span>{% endif %}</dd>
       <dt>E-mail on hits</dt><dd>{% if settings.sandbox_alert_enabled == 1 %}<span class="tag ok">on</span>{% else %}<span class="tag">off</span>{% endif %}</dd>
     </dl>
-    <p class="small muted">Settings: <a href="{{ url_for('settings_page') }}#stage-10">Settings → Browser sandbox</a>.</p>
+    <p class="small muted">Settings: <a href="{{ url_for('settings_page') }}#stage-10">Pipeline settings → Sandbox checks</a>.</p>
   </section>
   <section class="card">
     <h2>Observables</h2>
@@ -31,7 +31,7 @@
     <h2>Ingest</h2>
     <dl>
       {% for r in ingest %}<dt>{{ 'URL log' if r.source == 'urls' else 'DNS log' }}</dt><dd class="mono">last batch {{ r.at|dt }}</dd>
-      {% else %}<dt>—</dt><dd class="muted">Nothing ingested yet. Is <code>sandbox_log_processor</code> running?</dd>{% endfor %}
+      {% else %}<dt>—</dt><dd class="muted">Nothing ingested. The browser sandbox left the stack in v2.7.0.</dd>{% endfor %}
     </dl>
   </section>
 </div>
@@ -86,7 +86,7 @@
     </tbody>
   </table>
 
-  <h3>DNS (sandbox Pi-hole, no blocklists)</h3>
+  <h3>DNS (former sandbox Pi-hole, no blocklists)</h3>
   <table class="list">
     <thead><tr><th>Domain</th><th>Queries</th><th>Answers</th></tr></thead>
     <tbody>

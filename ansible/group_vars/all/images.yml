@@ -40,19 +40,6 @@ cs_images:
   # Secrets
   vault:          "hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569"
 
-  # Observability
-  prometheus:     "prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06"
-  node_exporter:  "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
-
-  # Admin UIs
-  portainer:      "portainer/portainer-ce:2.45.5@sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a"
-
-  # Browser sandbox (isolated network, playbook 04.7). Sandbox Pi-hole
-  # reuses `pihole` above. Digests read from the registry on 2026-11-18;
-  # both indexes include linux/arm64.
-  sandbox_browser: "lscr.io/linuxserver/ungoogled-chromium:156.0.8078.79-1-ls202@sha256:ff922aa1bdd87d73931ff9054d2fdc7dd9eb272bf127f604a07fe87c6740efaf"
-  mitmproxy:       "mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4"
-
   # Reverse proxy (outside compose — playbook 05)
   nginx:          "nginx:1.31.11@sha256:cacb487b866d9ff19a3c0080eff3cd5279eb9fdf7cb87a8d7b2a48670c558d05"
 
@@ -91,4 +78,3 @@ cs_base_images:
   # index digest, linux/amd64 + linux/arm64.
   postgres_db:        "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
   dns_log_processor:  "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
-  sandbox_log_processor: "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"

@@ -18,7 +18,7 @@
 # Outputs:    All containers from docker-compose-cyber-sentinel.yml
 #             running in detached mode. `build` picks up Dockerfile or
 #             source changes of the custom images (postgres_db,
-#             dns_log_processor, sandbox_log_processor, ai-config-ui);
+#             dns_log_processor, ai-config-ui);
 #             a run with no changes recreates no container and reports
 #             `changed=0` (#106).
 #
@@ -31,17 +31,23 @@
   vars:
     project_name: "cyber-sentinel"
     docker_compose_file_name: "docker-compose-cyber-sentinel.yml"
+    retired_image_repos:
+      - prom/prometheus
+      - quay.io/prometheus/node-exporter
+      - portainer/portainer-ce
+      - lscr.io/linuxserver/ungoogled-chromium
+      - mitmproxy/mitmproxy
+      - cyber-sentinel-sandbox_log_processor
 
   tasks:
     # ============================================================
     # SECTION 1 — Build and start the stack
     # ============================================================
 
-    # passive_dns and firefox (replaced by the browser sandbox, 04.7) were
-    # removed from the compose file; `up` would leave the old containers
-    # running as orphans. Removed by name, not with --remove-orphans, so
+    # Services removed from the compose file; `up` would leave their
+    # containers running as orphans. Removed by name, not with --remove-orphans, so
     # nothing else in the project is touched.
-    - name: "[04.2.1.0] Remove retired containers (passive_dns, firefox, grafana)"
+    - name: "[04.2.1.0] Remove retired containers"
       community.docker.docker_container:
         name: "{{ item }}"
         state: absent
@@ -49,22 +55,66 @@
         - passive_dns
         - firefox
         - grafana
+        # #168: browser sandbox, metrics and Portainer
+        - sandbox_log_processor
+        - sandbox-browser
+        - sandbox-mitmproxy
+        - sandbox-pihole
+        - prometheus
+        - node_exporter
+        - portainer
 
-    # Grafana was removed in v2.5.1: drop its data volume and the copied
-    # provisioning files left on hosts deployed before that.
-    - name: "[04.2.1.0b] Remove retired Grafana volume"
+    # Grafana was removed in v2.5.1, Prometheus in v2.7.0 (#168): their
+    # history is deleted with the volume.
+    - name: "[04.2.1.0b] Remove retired data volumes (Grafana, Prometheus)"
       community.docker.docker_volume:
-        name: "{{ project_name }}_grafana_data"
+        name: "{{ project_name }}_{{ item }}"
         state: absent
+      loop: [grafana_data, prometheus_data]
 
-    - name: "[04.2.1.0c] Remove retired Grafana config directory"
+    # Copied configs, the Portainer database, the sandbox browser profile and
+    # its raw logs. What the sandbox saw stays in PostgreSQL
+    # (cyber_sentinel_sandbox).
+    - name: "[04.2.1.0c] Remove files of retired services"
       ansible.builtin.file:
-        path: "{{ remote_deploy_base }}/config/grafana"
+        path: "{{ item }}"
         state: absent
+      loop:
+        - "{{ remote_deploy_base }}/config/grafana"
+        - "{{ remote_deploy_base }}/config/prometheus"
+        - "{{ remote_deploy_base }}/config/sandbox"
+        - "{{ remote_deploy_base }}/sandbox_log_processor"
+        - "{{ remote_deploy_base }}/portainer_data"
+        - /usr/local/bin/sandbox-reset
+        # SSD SMART metrics of the old playbook 07 (prod only). The directory
+        # stays: cs-pki-renew (06.4) writes cs_tls.prom there.
+        - /opt/cyber-sentinel/monitoring/collect_hardware_metrics.sh
+        - /opt/cyber-sentinel/monitoring/textfile_collector/hardware.prom
+
+    - name: "[04.2.1.0e] Remove cron jobs of retired services"
+      ansible.builtin.cron:
+        name: "{{ item }}"
+        user: root
+        state: absent
+      loop:
+        - "cyber-sentinel sandbox-reset"
+        - "Cyber Sentinel hardware health metrics"
+
+    # ~6 GB, most of it the sandbox browser. By repository name, so every
+    # old pin goes; an image still used by a container is refused by Docker.
+    - name: "[04.2.1.0f] Remove images of retired services"
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          ids=$(docker image ls --no-trunc --format '{{ '{{' }}.Repository{{ '}}' }} {{ '{{' }}.ID{{ '}}' }}' \
+                | awk -v r=" {{ retired_image_repos | join(' ') }} " 'index(r, " " $1 " ") {print $2}' | sort -u)
+          [ -z "$ids" ] || { docker image rm -f $ids && echo IMAGES_REMOVED; }
+        executable: /bin/bash
+      register: retired_images
+      changed_when: "'IMAGES_REMOVED' in retired_images.stdout"
 
     # Registry images first, retried: a fresh host pulls ~10 images at
-    # once (the sandbox browser alone is ~5 GB), and a slow registry
-    # (lscr.io) can time out the TLS handshake. A failed pull here is
+    # once, and a slow registry can time out the TLS handshake. A failed pull here is
     # retried; layers already downloaded are kept. Locally built images
     # are skipped (--ignore-buildable) and built in [04.2.1.0d].
     #
@@ -87,11 +137,10 @@
       delay: 30
       changed_when: "'IMAGES_CHANGED' in pull_output.stdout"
 
-    # Custom images (postgres_db, dns_log_processor, sandbox_log_processor,
-    # ai-config-ui). Unchanged Dockerfiles and build contexts come from the
+    # Custom images (postgres_db, dns_log_processor, ai-config-ui). Unchanged Dockerfiles and build contexts come from the
     # layer cache. BuildKit's default provenance attestation carries the
     # build time, so with it every build is a new image ID and [04.2.1.1]
-    # recreated all four containers (Postgres included) on every run (#106).
+    # recreated all of these containers (Postgres included) on every run (#106).
     # BUILDX_NO_DEFAULT_ATTESTATIONS turns it off; `provenance: false` in
     # the compose file is ignored by Compose v2.40.
     - name: "[04.2.1.0d] Build custom images"

@@ -32,7 +32,7 @@ BANDS = [
     (270, 262, 1036, 262, "pipe", "n8n · Reputation Guard · every minute", 330, 284, "start"),
     (1316, 262, 300, 262, "pipe", "n8n · scheduled", 1330, 284, "start"),
     (24, 556, 1592, 150, "db", "POSTGRESQL 16 + PGVECTOR", 72, 578, "start"),
-    (24, 722, 880, 200, "sbx", "BROWSER SANDBOX", 40, 744, "start"),
+    (24, 722, 880, 200, "sbx", "SANDBOX DATA · history and checks", 40, 744, "start"),
     (916, 722, 700, 200, "plat", "PLATFORM", 930, 744, "start"),
 ]
 FREE_LABELS = [
@@ -103,19 +103,8 @@ N = {
             "pgvector: embedded past verdicts, searched by the agent's historical_verdicts tool."),
     "rdb": (1330, 590, 270, 80, "db", ["deep_recon · blocklists", "results · entries", "publish log"], P + "database/",
             "Deep Recon results, blocklist entries (candidate, approved, malicious) and the publish log."),
-    "you": (40, 760, 120, 56, "sbx", ["You", "sandbox.<suffix>"], P + "sandbox/usage/",
-            "You open a suspicious link in the sandbox browser, through Nginx (sandbox.<suffix>)."),
-    "chrome": (190, 760, 170, 56, "sbx", ["sandbox-browser", "ungoogled-chromium"], P + "sandbox/#containers",
-               "Isolated ungoogled-chromium on an internal network without a route out."),
-    "mitm": (390, 760, 150, 56, "sbx", ["mitmproxy", "the only way out"], P + "sandbox/#tls-interception",
-             "mitmproxy: the sandbox's only egress; logs every URL, status and upstream TLS."),
-    "inet2": (570, 760, 120, 56, "ext", ["Internet"], P + "sandbox/#networks", "The internet, reached only through mitmproxy."),
-    "sbph": (190, 846, 170, 56, "sbx", ["sandbox-pihole", "no adlists · logs DNS"], P + "sandbox/#containers",
-             "The sandbox's own Pi-hole without adlists: everything resolves, everything is logged."),
-    "sblog": (390, 846, 150, 56, "sbx", ["sandbox_log_", "processor"], P + "sandbox/data/#ingestion",
-              "sandbox_log_processor stores hosts, IPs, URLs and payload hashes."),
     "sbdb": (570, 846, 150, 56, "sbx", ["cyber_sentinel_", "sandbox (db)"], P + "sandbox/data/",
-             "Database cyber_sentinel_sandbox, kept apart from dns_queries."),
+             "Schema cyber_sentinel_sandbox: what the browser sandbox saw (until v2.7.0) and its CTI checks, apart from dns_queries."),
     "scan": (750, 846, 140, 56, "pipe", ["Sandbox Scan", "n8n · CTI checks"], P + "n8n/#sandbox-scan",
              "n8n Sandbox Scan: ThreatFox, URLhaus, MalwareBazaar, urlscan.io; new hits are e-mailed."),
     "vault": (930, 760, 190, 56, "plat", ["HashiCorp Vault", "secrets (KV) · PKI CA"], P + "deployment/#secrets",
@@ -124,9 +113,9 @@ N = {
             "Daily cron job: renews a certificate < 30 days before expiry, nginx -t, reload."),
     "nginx": (1350, 760, 250, 56, "plat", ["Nginx · TLS proxy", "*.<suffix> · certs from Vault PKI"],
               P + "deployment/#tls-certificates", "Nginx terminates TLS for every web UI."),
-    "prom": (930, 846, 190, 56, "plat", ["Prometheus", "node_exporter · cs_tls"], "#4-platform",
-             "Prometheus + node_exporter: host metrics and the cs_tls certificate metrics."),
-    "uis": (1150, 846, 450, 56, "plat", ["Web UIs", "n8n · AI Config · Pi-hole · Portainer · Vault · Sandbox"],
+    "prom": (930, 846, 190, 56, "plat", ["cs_tls.prom", "certificate metrics file"], P + "deployment/#tls-certificates",
+             "cs-pki-renew writes certificate expiry dates and its last result to cs_tls.prom on the host."),
+    "uis": (1150, 846, 450, 56, "plat", ["Web UIs", "n8n · AI Config · Pi-hole · Vault"],
             P + "deployment/#after-deployment", "Every web UI is reached through Nginx over HTTPS."),
 }
 
@@ -164,20 +153,13 @@ E = {
     "dr-rdb": ("dr", "rdb", "db", "M1600 340 H1612 V630 H1604", True, False, "", None),
     "bl-rdb": ("bl", "rdb", "db", "M1465 500 V586", False, False, "", None),
     "bl-github": ("bl", "github", "pipe", "M1600 460 H1626 V123 H1604", False, False, "pull request", (1634, 300)),
-    "you-chrome": ("you", "chrome", "sbx", "M160 788 H186", False, False, "", None),
-    "chrome-mitm": ("chrome", "mitm", "sbx", "M360 788 H386", False, False, "", None),
-    "mitm-inet": ("mitm", "inet2", "sbx", "M540 788 H566", False, False, "", None),
-    "chrome-sbph": ("chrome", "sbph", "sbx", "M275 816 V842", True, False, "DNS", (282, 834)),
-    "mitm-sblog": ("mitm", "sblog", "sbx", "M465 816 V842", True, False, "", None),
-    "sbph-sblog": ("sbph", "sblog", "sbx", "M360 874 H386", True, False, "", None),
-    "sblog-sbdb": ("sblog", "sbdb", "sbx", "M540 874 H566", False, False, "", None),
     "sbdb-scan": ("sbdb", "scan", "sbx", "M720 874 H746", False, False, "", None),
     "scan-rdb": ("scan", "rdb", "sbx", "M820 846 V714 H1465 V674", True, False, "sandbox hits → malicious list", (1300, 709)),
     "vault-n8n": ("vault", "s7", "plat", "M1110 760 V740 H1122 V528", True, False, "secrets", (1128, 736)),
     "vault-pki": ("vault", "pki", "plat", "M1120 788 H1146", False, True, "", None),
     "pki-nginx": ("pki", "nginx", "plat", "M1320 788 H1346", False, False, "", None),
     "nginx-uis": ("nginx", "uis", "plat", "M1475 816 V842", False, False, "", None),
-    "pki-prom": ("pki", "prom", "plat", "M1235 816 V830 H1025 V842", True, False, "cs_tls.prom", (1130, 823)),
+    "pki-prom": ("pki", "prom", "plat", "M1235 816 V830 H1025 V842", True, False, "metrics", (1130, 823)),
 }
 
 # ---------------------------------------------------------------- scenarios
@@ -231,23 +213,16 @@ SCENARIOS = [
            "Daily: queried domains whose names look like telemetry or tracking are classified by Gemini (candidates).",
            reverse=["bl-rdb"]),
         st([], ["aiui", "rdb"],
-           "You approve or reject the candidates in the AI Config UI; Pi-hole auto-blocks and sandbox hits join the malicious list."),
+           "You approve or reject the candidates in the AI Config UI; Pi-hole auto-blocks (and earlier sandbox hits) join the malicious list."),
         st(["bl-github"], ["bl", "github"],
            "Blocklist Publish renders three lists and opens one pull request in sentinel-blocklists — merged by hand."),
         st(["github-pihole"], ["github", "pihole"],
            "Pi-hole pulls the lists as adlists (gravity) and blocks those domains for the whole LAN."),
     ]},
-    {"id": "sandbox", "title": "Browser sandbox", "steps": [
-        st(["you-chrome"], ["you", "chrome"],
-           "You open a suspicious link in the sandbox browser (sandbox.<suffix>, through Nginx)."),
-        st(["chrome-sbph"], ["chrome", "sbph"],
-           "DNS goes to the sandbox's own Pi-hole: no adlists, everything resolves, everything is logged."),
-        st(["chrome-mitm", "mitm-inet"], ["mitm", "inet2"],
-           "All traffic leaves through mitmproxy — the only way out; every URL, status and TLS detail is logged."),
-        st(["mitm-sblog", "sbph-sblog", "sblog-sbdb"], ["sblog", "sbdb"],
-           "sandbox_log_processor stores hosts, IPs, URLs and payload hashes in cyber_sentinel_sandbox."),
-        st(["sbdb-scan"], ["scan"],
-           "Sandbox Scan checks them against ThreatFox, URLhaus, MalwareBazaar and urlscan.io; new hits are e-mailed."),
+    {"id": "sandbox", "title": "Sandbox data", "steps": [
+        st(["sbdb-scan"], ["sbdb", "scan"],
+           "Hosts, URLs and payload hashes in cyber_sentinel_sandbox wait for Sandbox Scan (the browser sandbox that filled it left the stack in v2.7.0)."),
+        st([], ["scan"], "Sandbox Scan checks them against ThreatFox, URLhaus, MalwareBazaar and urlscan.io; new hits are e-mailed."),
         st(["scan-rdb"], ["rdb"], "A confirmed host goes on the malicious list — and from there to every Pi-hole."),
     ]},
     {"id": "platform", "title": "Config, secrets & TLS", "steps": [
@@ -259,7 +234,7 @@ SCENARIOS = [
            "Daily, cs-pki-renew gets a 90-day certificate from Vault PKI when < 30 days are left and reloads Nginx."),
         st(["nginx-uis"], ["nginx", "uis"],
            "Every web UI is served over HTTPS by Nginx, with certificates from the environment's own CA."),
-        st(["pki-prom"], ["pki", "prom"], "Expiry dates and the last renewal go to Prometheus (cs_tls metrics)."),
+        st(["pki-prom"], ["pki", "prom"], "Expiry dates and the last renewal are written to cs_tls.prom on the host."),
     ]},
 ]
 
@@ -308,7 +283,7 @@ def edge_svg(eid, frm, to, col, d, dashed, both, label, lxy):
            f'{start} marker-end="url(#a-{mk})"/>']
     if label:
         x, y = lxy
-        anchor = "middle" if eid not in ("pihole-logproc", "s3-clean", "s7-mem", "chrome-sbph",
+        anchor = "middle" if eid not in ("pihole-logproc", "s3-clean", "s7-mem", 
                                          "vault-n8n") else "start"
         rot = ""
         if eid == "bl-github":  # runs along the vertical line on the right edge

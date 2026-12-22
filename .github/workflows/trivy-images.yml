@@ -4,7 +4,7 @@
 # Registry images: every cs_images.* entry of ansible/group_vars/all/images.yml,
 # scanned by digest for linux/arm64 (prod is a Raspberry Pi 5).
 # Built images: the four services compose builds (postgres_db with the pinned
-# base, ai-config-ui, dns_log_processor, sandbox_log_processor), built here
+# base, ai-config-ui, dns_log_processor), built here
 # from config/* the way playbook 04.1 stages them.
 # Runs on native arm64 runners. Results: code scanning, one category per image
 # (trivy-image/<name>), HIGH/CRITICAL with a fix available. Report only — this
@@ -107,7 +107,6 @@ jobs:
           - { name: postgres_db,           dockerfile: config/postgres/Dockerfile.postgres,      context: config/postgres }
           - { name: ai-config-ui,          dockerfile: config/ai_config_ui/Dockerfile,           context: config/ai_config_ui }
           - { name: dns_log_processor,     dockerfile: config/dns/Dockerfile.log_processor,      context: config/dns }
-          - { name: sandbox_log_processor, dockerfile: config/sandbox/processor/Dockerfile,      context: config/sandbox/processor }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,8 +120,6 @@ jobs:
         run: |
           set -euo pipefail
           ctx=$(mktemp -d); cp -r "$CONTEXT"/. "$ctx"/
-          # 04.1 stages the shared Pi-hole line parser next to sandbox_log_processor
-          [ "$NAME" = sandbox_log_processor ] && cp config/dns/log_processor.py "$ctx"/
           args=()
           if [ "$NAME" = postgres_db ]; then
             base=$(sed -nE 's/^ *postgres_db: *"([^"]+)".*/\1/p' ansible/group_vars/all/images.yml)

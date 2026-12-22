@@ -4,14 +4,13 @@
 # ============================================================
 # Purpose:    Runs all "after-the-fact" configuration that requires
 #             containers to be running. Sets passwords, populates
-#             Pi-hole adlists, initializes admin accounts for
-#             Portainer and n8n, and imports the n8n workflow JSON files
+#             Pi-hole adlists, initializes the n8n owner account, and imports the n8n workflow JSON files
 #             (main pipeline + Deep Recon).
 #
 # Depends on: - Playbook 04.2 (all containers running)
 #             - Playbook 04.3 (Postgres AI schema — the imported workflow
 #               reads cyber_sentinel_ai.* on its first run)
-#             - vault_pihole_admin_password, vault_portainer_password,
+#             - vault_pihole_admin_password,
 #               vault_n8n_password, n8n_admin_email defined
 #             - Workflow JSON file present in repo at the path
 #               checked in [04.6.4.1] — see KNOWN ISSUE below.
@@ -19,7 +18,6 @@
 # Outputs:    - Fail2Ban running with aggressive SSH protection
 #             - Pi-hole admin password set; adlists imported and
 #               gravity database refreshed
-#             - Portainer owner account created
 #             - n8n owner account created
 #             - n8n workflows imported and ready to be enabled
 #
@@ -200,86 +198,17 @@
     # ============================================================
     # SECTION 3 — Initial admin account provisioning
     # ------------------------------------------------------------
-    # Both Portainer and n8n require a one-time owner-account setup
-    # via their REST APIs before any other configuration can happen.
-    # Long retry loops accommodate slow container cold-starts on RPi.
+    # n8n requires a one-time owner-account setup via its REST API before
+    # any other configuration can happen. The long retry loop accommodates
+    # slow container cold-starts on RPi.
     # ============================================================
 
-    # Portainer's admin-init endpoint has a short window (observed
-    # ~5 minutes from container start) after which it returns 303
-    # "Administrator initialization timeout" and refuses ALL further
-    # init attempts until the container restarts — no amount of
-    # retrying [04.6.3.4] recovers from this state. Restarting here,
-    # immediately before the init call, guarantees a fresh window on
-    # every run of this playbook regardless of how much time passed
-    # since 04.2 started the container (debugging sessions,
-    # deployment interruptions, etc.).
-    - name: "[04.6.3.1] Restart Portainer to guarantee a fresh admin-init window"
-      ansible.builtin.command: "docker restart portainer"
-      changed_when: true
-
-    # Portainer needs a few seconds to accept connections again after
-    # a restart. /api/system/status is unauthenticated and lightweight
-    # — used purely as a readiness probe, not for its content.
-    - name: "[04.6.3.2] Wait for Portainer API to become responsive after restart"
-      ansible.builtin.uri:
-        url: "http://10.10.10.10:9000/api/system/status"
-        status_code: 200
-      register: portainer_ready
-      until: portainer_ready.status == 200
-      retries: 15
-      delay: 2
-
-    # Since Portainer 2.43 / 2.39.4, admin-init on a genuinely fresh
-    # instance (no administrator account yet) requires a one-time
-    # setup token printed to the container's own logs at startup —
-    # a security hardening against an unclaimed instance being
-    # initialized by someone other than the intended operator. The
-    # token is NOT printed at all if an admin already exists (e.g. a
-    # re-run against an already-initialized environment), so this
-    # grep legitimately returns empty in that case — harmless, since
-    # [04.6.3.4] then hits the existing 409 branch instead.
-    # Handles both zerolog's default console format (setup_token=TOKEN)
-    # and JSON log output ("setup_token":"TOKEN").
-    - name: "[04.6.3.3] Extract Portainer setup token from container logs"
-      ansible.builtin.shell:
-        cmd: >
-          docker logs portainer 2>&1
-          | grep -oE 'setup_token["=: ]+[A-Za-z0-9_-]+'
-          | tail -1
-          | grep -oE '[A-Za-z0-9_-]+$'
-      register: portainer_setup_token
-      changed_when: false
-      failed_when: false
-
-    # status_code: [200, 409] — 200 means "account created", 409 means
-    # "already initialized" (re-run on existing deployment). Both are
-    # success states. changed_when: status == 200 makes this idempotent
-    # in Ansible's reporting.
-    - name: "[04.6.3.4] Initialize Portainer owner account via API"
-      ansible.builtin.uri:
-        url: "http://10.10.10.10:9000/api/users/admin/init"
-        method: POST
-        body_format: json
-        headers:
-          X-Setup-Token: "{{ portainer_setup_token.stdout | default('') }}"
-        body:
-          username: "{{ portainer_admin_user }}"
-          password: "{{ vault_portainer_password }}"
-        status_code: [200, 409]
-      register: portainer_init
-      until: portainer_init.status in [200, 409]
-      retries: 12
-      delay: 5
-      changed_when: portainer_init.status == 200
-
-    # n8n does NOT follow Portainer's 200/409 pattern for "already
-    # initialized" — it returns 400 with a specific message
+    # An already initialized instance returns 400 with a specific message
     # ("Instance owner already setup"). Treating any 400 as success
     # would mask real errors (bad email format, weak password, etc.),
     # so failed_when checks the exact message rather than widening
     # status_code blindly.
-    - name: "[04.6.3.5] Initialize n8n owner account via API"
+    - name: "[04.6.3.1] Initialize n8n owner account via API"
       ansible.builtin.uri:
         url: "http://localhost:5678/rest/owner/setup"
         method: POST

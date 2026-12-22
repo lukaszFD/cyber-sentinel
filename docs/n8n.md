@@ -6,7 +6,7 @@ Seven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 - **Deep Recon** — runs hourly (at :20) after the verdict: domain age, certificate history and the web page of high-scored domains, then an AI re-assessment. See [Deep Recon](#deep-recon).
 - **Blocklist Candidates** and **Blocklist Publish** — daily (03:20 and 05:20): own Pi-hole blocklists for malicious, tracking and telemetry domains, published to [sentinel-blocklists](https://github.com/lukaszFD/sentinel-blocklists). See [Own Blocklists](#own-blocklists).
 - **API Usage Monitor** — hourly (at :05): VirusTotal's own usage counter and the daily usage e-mail. See [API Usage](#api-usage).
-- **Sandbox Scan** — every 2 minutes: abuse.ch and urlscan.io checks of what the browser sandbox saw. See [Sandbox Scan](#sandbox-scan).
+- **Sandbox Scan** — every 2 minutes: abuse.ch and urlscan.io checks of the sandbox data. See [Sandbox Scan](#sandbox-scan).
 - **Failure Guard** — the Error Workflow of all the others: stops a workflow after `failure_guard_threshold` failed runs in a row and sends one e-mail. See [Failure Guard](#failure-guard).
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -192,7 +192,7 @@ flowchart TD
 
 ## Sandbox Scan
 
-Checks the observables of the [browser sandbox](sandbox/data.md) — hosts, IPs, URLs and payload hashes that `sandbox_log_processor` stored in `cyber_sentinel_sandbox`.
+Checks the observables in [`cyber_sentinel_sandbox`](sandbox/data.md) — hosts, IPs, URLs and payload hashes the browser sandbox stored until it left the stack in v2.7.0 (#168). Nothing adds new ones until link scans and sandboxes on their own machines arrive; observables seen again are no longer re-checked.
 
 ```mermaid
 flowchart LR

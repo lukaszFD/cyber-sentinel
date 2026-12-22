@@ -16,14 +16,13 @@
 #   V1  ai-config-ui runs Python 3.13
 #   V2  ai-config-ui has gunicorn 27.0.1 and psycopg 3.3.9
 #   V3  dns_log_processor runs Python 3.13
-#   V4  sandbox_log_processor runs Python 3.13
 # Function checks (must pass before AND after = no regression):
 #   F1  ai-config-ui healthy; GET /healthz?deep=1 (DB round trip with
 #       psycopg) = 200 and GET /login = 200, both through Nginx
 #   F2  ai-config-ui: no Traceback in its log since the container start
 #   F3  dns_log_processor running, no Traceback since start, and a DNS
 #       query made now shows up in cyber_sentinel.dns_queries within 60 s
-#   F4  sandbox_log_processor running, no Traceback since start
+#   (V4/F4 checked sandbox_log_processor, removed in v2.7.0, #168)
 #
 # Exit code = number of failed checks.
 # ============================================================
@@ -53,7 +52,6 @@ v=$(pyv ai-config-ui);           ok V1 "$([[ $v == 3.13.* ]] && echo 1)" "ai-con
 g=$(pkgv gunicorn); p=$(pkgv psycopg)
 ok V2 "$([ "$g" = 27.0.1 ] && [ "$p" = 3.3.9 ] && echo 1)" "ai-config-ui gunicorn $g, psycopg $p (want 27.0.1, 3.3.9)"
 v=$(pyv dns_log_processor);      ok V3 "$([[ $v == 3.13.* ]] && echo 1)" "dns_log_processor Python $v (want 3.13.x)"
-v=$(pyv sandbox_log_processor);  ok V4 "$([[ $v == 3.13.* ]] && echo 1)" "sandbox_log_processor Python $v (want 3.13.x)"
 
 h=$(docker inspect -f '{{.State.Health.Status}}' ai-config-ui 2>/dev/null); d=$(c '/healthz?deep=1'); l=$(c /login)
 ok F1 "$([ "$h" = healthy ] && [ "$d" = 200 ] && [ "$l" = 200 ] && echo 1)" "ai-config-ui $h, /healthz?deep=1 = $d, /login = $l (through Nginx)"
@@ -70,8 +68,6 @@ for _ in $(seq 1 12); do
 done
 n=$(tb dns_log_processor)
 ok F3 "$(running dns_log_processor && [ "$n" -eq 0 ] && [ "${rows:-0}" -gt 0 ] 2>/dev/null && echo 1)" "dns_log_processor running=$(running dns_log_processor && echo yes || echo no), Traceback since start = $n, example.org rows since $t0 = ${rows:-?}"
-n=$(tb sandbox_log_processor)
-ok F4 "$(running sandbox_log_processor && [ "$n" -eq 0 ] && echo 1)" "sandbox_log_processor running=$(running sandbox_log_processor && echo yes || echo no), Traceback since start = $n"
 
 echo "$( [ $failed -eq 0 ] && echo PASS || echo FAIL ): $failed failed check(s)"
 exit $failed

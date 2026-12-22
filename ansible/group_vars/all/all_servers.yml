@@ -7,7 +7,7 @@
 #             automatically by Ansible from group_vars/all_servers/
 #             whenever any playbook runs against this group.
 #
-# Loaded by:  All playbooks (00–07). Variables here are referenced
+# Loaded by:  All playbooks (00–06). Variables here are referenced
 #             inside playbooks as {{ variable_name }}.
 #
 # Pairs with: host_vars/<host>/vault.yml — one encrypted file per host
@@ -55,11 +55,8 @@ domain_suffix: "prod"
 nginx_services:
   - { name: "pihole",          port: 80,   internal_host: "pihole" }
   - { name: "n8n",             port: 5678, internal_host: "n8n-server" }
-  - { name: "portainer",       port: 9000, internal_host: "portainer" }
   - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault", hostname: "vault", legacy_hostnames: ["hashicorp_vault"] }
   - { name: "ai_config",       port: 8000, internal_host: "ai-config-ui", hostname: "ai-config" }
-  - { name: "sandbox",         port: 3000, internal_host: "sandbox-browser" }
-  - { name: "sandbox_dns",     port: 80,   internal_host: "sandbox-pihole", hostname: "sandbox-dns" }
 
 # ------------------------------------------------------------
 # [VARS.PKI] TLS certificates from HashiCorp Vault PKI (06.4)
@@ -114,7 +111,6 @@ postgres_host: "postgres_db"
 # Passwords for these accounts live in the encrypted vault.yml.
 # Only the usernames are kept here as non-sensitive defaults.
 
-portainer_admin_user: "admin_sentinel"
 n8n_admin_user: "n8n_manager"
 n8n_admin_email: "hunter@cyber-sentinel.local"
 
@@ -136,12 +132,10 @@ vault_address: "10.10.10.12"
 ai_config_db_user: "ai_config_editor"
 
 # ------------------------------------------------------------
-# [VARS.SANDBOX] Browser sandbox (playbooks 04.3, 04.7)
+# [VARS.SANDBOX] Sandbox data (db_sandbox.sql, playbook 04.3)
 # ------------------------------------------------------------
-# Login of sandbox_log_processor: EXECUTE on the ingest functions of
-# cyber_sentinel_sandbox only (db_sandbox.sql). Must differ from
+# Role that may EXECUTE the ingest functions of cyber_sentinel_sandbox and
+# nothing else. It has no password and cannot log in: the browser sandbox
+# containers left the stack in v2.7.0 (#168). Must differ from
 # postgres_user, ai_config_db_user and "postgres".
-# Secrets in vault.yml: vault_sandbox_db_password,
-# vault_sandbox_pihole_admin_password, vault_sandbox_cert/key,
-# vault_sandbox_dns_cert/key.
 sandbox_db_user: "sandbox_ingest"
