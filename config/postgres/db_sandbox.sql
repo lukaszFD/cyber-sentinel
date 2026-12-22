@@ -815,7 +815,10 @@ DROP FUNCTION IF EXISTS cyber_sentinel_sandbox.claim_adhoc_scans();
 CREATE OR REPLACE FUNCTION cyber_sentinel_sandbox.claim_adhoc_scans()
 RETURNS TABLE (id BIGINT, url TEXT, host TEXT, url_sha256 TEXT, urlscan_scan_wanted BOOLEAN,
                urlscan_uuid UUID, urlscan_submitted_at TIMESTAMPTZ, phase TEXT, vt_allowed BOOLEAN, vt_hit_min INT)
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
 #variable_conflict use_column
 DECLARE
     b    cyber_sentinel_ai.v_vt_budget;
@@ -861,7 +864,10 @@ $$;
 DROP FUNCTION IF EXISTS cyber_sentinel_sandbox.record_adhoc_scan(JSONB);
 CREATE OR REPLACE FUNCTION cyber_sentinel_sandbox.record_adhoc_scan(p_results JSONB)
 RETURNS INT
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
 DECLARE
     r       JSONB;
     v_new   JSONB;
@@ -913,6 +919,10 @@ BEGIN
 END
 $$;
 
+-- n8n reads the table and changes it only through the two functions
+-- (SECURITY DEFINER): no UPDATE privilege on adhoc_scans.
+REVOKE ALL ON FUNCTION cyber_sentinel_sandbox.claim_adhoc_scans() FROM PUBLIC;
+REVOKE ALL ON FUNCTION cyber_sentinel_sandbox.record_adhoc_scan(JSONB) FROM PUBLIC;
 GRANT SELECT ON cyber_sentinel_sandbox.adhoc_scans TO "{{ postgres_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_sandbox.claim_adhoc_scans()       TO "{{ postgres_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_sandbox.record_adhoc_scan(JSONB) TO "{{ postgres_user }}";
