@@ -20,7 +20,8 @@
 #       hidden field is reduced again; no secret in the database
 #   L2  the n8n run never saw a secret; VirusTotal was asked by URL id
 #       (GET /urls/<sha256>) and never through the submit endpoint
-#   L3  no urlscan.io scan without the second click; with it, one private scan
+#   L3  no urlscan.io scan without the second click; with it, one scan that
+#       urlscan.io itself reports as private (task.visibility of the result)
 #   L4  nothing in the stack resolved the scanned host (dns_queries)
 #   L5  a URL listed by URLhaus -> verdict hit, nothing added to
 #       blocklist_entries; the test host -> "no known hits"
@@ -117,9 +118,12 @@ ok L2 "$([ -n "$sha" ] && [ "${s_secret:-1}" = 0 ] && [ "${s_id:-0}" -ge 1 ] && 
 scans=$(echo "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE caller = 'adhoc' AND provider = 'urlscan' AND endpoint = 'scan' AND called_at >= '$T0';" | q)
 l3row=$(echo "SELECT urlscan_scan_wanted || ':' || COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE requested_at >= '$T0' AND url = 'https://example.com/';" | q)
 l1scan=$(echo "SELECT COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE id = ${id_l1:-0};" | q)
-priv=$(cntE 'visibility\\?":\\?"private')
+# urlscan.io's own answer: the result of the scan says how visible it is
+priv=$(echo "SELECT count(*) FROM cyber_sentinel_sandbox.adhoc_scans s, jsonb_array_elements(s.results) x
+             WHERE s.requested_at >= '$T0' AND x->>'provider' = 'urlscan' AND x->>'endpoint' = 'scan'
+               AND x->'details'->>'visibility' = 'private';" | q)
 ok L3 "$([ "${scans:-0}" = 1 ] && [ "$l1scan" = "-" ] && echo "$l3row" | grep -qE '^(t|true):(submitted|done)$' && [ "${priv:-0}" -ge 1 ] && echo 1)" \
-   "urlscan.io scans since start=${scans:-?} (want 1); L1 row urlscan=${l1scan:-?}; scan row=${l3row:-none}; private visibility seen=${priv:-?}"
+   "urlscan.io scans since start=${scans:-?} (want 1); L1 row urlscan=${l1scan:-?}; scan row=${l3row:-none}; urlscan.io reports visibility private=${priv:-?}"
 
 dq=$(echo "SELECT count(*) FROM cyber_sentinel.dns_queries WHERE timestamp >= '$T0'::timestamptz AT TIME ZONE 'Europe/Warsaw' AND domain ILIKE '%${RUN}%';" | q)
 ok L4 "$([ "${dq:-1}" = 0 ] && echo 1)" "DNS queries for the test host from the stack: ${dq:-?}"
