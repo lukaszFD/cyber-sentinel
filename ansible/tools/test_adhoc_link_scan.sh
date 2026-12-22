@@ -107,6 +107,8 @@ echo "   rows: ${st:-none}"
 
 n8ndb=$(docker exec n8n-server sh -c 'ls /home/node/.n8n/database.sqlite* 2>/dev/null' | tr '\n' ' ')
 cnt() { docker exec -e P="$1" -e F="$n8ndb" n8n-server sh -c 'cat $F 2>/dev/null | grep -a -o -F -e "$P" | wc -l' 2>/dev/null | tr -d ' '; }
+# Same, extended regex: request bodies are stored as JSON inside a string (\"key\":\"value\").
+cntE() { docker exec -e P="$1" -e F="$n8ndb" n8n-server sh -c 'cat $F 2>/dev/null | grep -a -o -E -e "$P" | wc -l' 2>/dev/null | tr -d ' '; }
 sha=$(echo "SELECT url_sha256 FROM cyber_sentinel_sandbox.adhoc_scans WHERE id = ${id_l1:-0};" | q)
 s_secret=$(cnt "$SECRET"); s_id=$(cnt "virustotal.com/api/v3/urls/${sha:-none}"); s_submit=$(cnt 'virustotal.com/api/v3/urls"')
 ok L2 "$([ -n "$sha" ] && [ "${s_secret:-1}" = 0 ] && [ "${s_id:-0}" -ge 1 ] && [ "${s_submit:-1}" = 0 ] && echo 1)" \
@@ -115,7 +117,7 @@ ok L2 "$([ -n "$sha" ] && [ "${s_secret:-1}" = 0 ] && [ "${s_id:-0}" -ge 1 ] && 
 scans=$(echo "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE caller = 'adhoc' AND provider = 'urlscan' AND endpoint = 'scan' AND called_at >= '$T0';" | q)
 l3row=$(echo "SELECT urlscan_scan_wanted || ':' || COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE requested_at >= '$T0' AND url = 'https://example.com/';" | q)
 l1scan=$(echo "SELECT COALESCE(urlscan_state, '-') FROM cyber_sentinel_sandbox.adhoc_scans WHERE id = ${id_l1:-0};" | q)
-priv=$(cnt '"visibility":"private"')
+priv=$(cntE 'visibility\\?":\\?"private')
 ok L3 "$([ "${scans:-0}" = 1 ] && [ "$l1scan" = "-" ] && echo "$l3row" | grep -qE '^t:(submitted|done)$' && [ "${priv:-0}" -ge 1 ] && echo 1)" \
    "urlscan.io scans since start=${scans:-?} (want 1); L1 row urlscan=${l1scan:-?}; scan row=${l3row:-none}; private visibility seen=${priv:-?}"
 
