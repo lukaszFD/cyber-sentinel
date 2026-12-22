@@ -4,7 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
-| [Unreleased](#unreleased) | In progress (v2.7.0) | — | One `ai_model` setting for the Gemini model, long-term facts in `cyber_sentinel_dw`, audit attribution (`proposed_score`, `prompt_sha256`) and locked prompt versions |
+| [v2.7.0](#v270) | Stable | 22 December 2026 | AI Config UI redesign (grouped menu, Overview, Pipeline settings as the path of a domain, Verdicts page, live setting checks), link checks on the Sandbox page, long-term facts in `cyber_sentinel_dw`, audit attribution and locked prompt versions, one `ai_model` setting; Prometheus, Portainer and the browser sandbox removed |
 | [v2.6.2](#v262) | Stable | 10 December 2026 | `ai_enabled` switch (rule-only verdicts without Gemini), image bumps (n8n 2.50.9, Trivy image alerts 1027 → 704), Python 3.13 in the self-built images, n8n Vault token renewed instead of re-minted and never printed, CI scanners and tests |
 | [v2.6.1](#v261) | Stable | 9 December 2026 | Idempotent deploy (Postgres no longer restarts on every run), pinned Postgres base image with a collation check, one e-mail per verdict from Deep Recon, Deep Recon domain age, `N8N_PROXY_HOPS`, animated architecture diagram |
 | [v2.6.0](#v260) | Stable | 8 December 2026 | Nginx TLS from each environment's HashiCorp Vault PKI with daily renewal, UAT environment, Blocklists review buttons fixed |
@@ -22,9 +22,9 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 ---
 
-## Unreleased
+## v2.7.0
 
-Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; no pipeline data is lost (the history of Prometheus, the Portainer settings and the raw sandbox logs are deleted with their services, #168). Each change tested on dev and UAT: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162), [#168](https://github.com/lukaszFD/cyber-sentinel/issues/168), [#171](https://github.com/lukaszFD/cyber-sentinel/issues/171).
+Upgrades v2.6.2 in place. No pipeline data is lost; the history of Prometheus, the Portainer settings and the raw logs of the browser sandbox are deleted with their services (#168). 04.6 re-imports the workflows **inactive**: publish them again (see *Upgrading*). Every change below was tested on dev and UAT before it reached prod: [#144](https://github.com/lukaszFD/cyber-sentinel/issues/144), [#74](https://github.com/lukaszFD/cyber-sentinel/issues/74), [#75](https://github.com/lukaszFD/cyber-sentinel/issues/75), [#77](https://github.com/lukaszFD/cyber-sentinel/issues/77), [#76](https://github.com/lukaszFD/cyber-sentinel/issues/76), [#160](https://github.com/lukaszFD/cyber-sentinel/issues/160), [#161](https://github.com/lukaszFD/cyber-sentinel/issues/161), [#162](https://github.com/lukaszFD/cyber-sentinel/issues/162), [#165](https://github.com/lukaszFD/cyber-sentinel/issues/165), [#168](https://github.com/lukaszFD/cyber-sentinel/issues/168), [#171](https://github.com/lukaszFD/cyber-sentinel/issues/171).
 
 ### Stack — services removed ([#168](https://github.com/lukaszFD/cyber-sentinel/issues/168))
 
@@ -32,6 +32,17 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 - The deploy cleans up existing hosts: 04.2 removes the containers, the `prometheus_data` volume, the copied configs, the Portainer database, the sandbox browser files and logs, the `sandbox-reset` and SMART metrics cron jobs and scripts, and the images (about 6 GB); 05 removes the Nginx server blocks and certificates of `portainer`, `sandbox`, `sandbox-dns` and the two sandbox networks; 06.4 drops them from certificate renewal and from prod's Pi-hole Local DNS; 06.1 deletes the Portainer password from HashiCorp Vault.
 - Playbooks 04.7 and 07 are gone. Kept: the `cyber_sentinel_sandbox` schema with its history, *Sandbox Scan* and the Sandbox page. `cs_tls.prom` is still written by `cs-pki-renew`.
 - `db_sandbox.sql` 1.1: the ingest role `sandbox_ingest` is `NOLOGIN` without a password. Vault keys no longer used: `vault_portainer_password`, `vault_sandbox_db_password`, `vault_sandbox_pihole_admin_password` (they can stay in `vault.yml`).
+
+### Images and dependencies
+
+- `psycopg` 3.3.9 → **3.3.10** in the AI Config UI (Dependabot [#165](https://github.com/lukaszFD/cyber-sentinel/issues/165)); in the image that ran every UI test on dev and UAT.
+- GitHub Actions: `github/codeql-action` 4.39.6 → **4.39.7** (Dependabot [#170](https://github.com/lukaszFD/cyber-sentinel/issues/170)) — fixes GHSA-r4rr-x8p7-qv2x (tokens given to `codeql-action/init` could leak through later steps, debug artifacts or the Actions cache). CI only.
+
+### Security
+
+- **Known and deferred:** the images that still run have HIGH/CRITICAL Trivy findings with fixes available, all there before this release — Vault 97 + 6, n8n 67 + 2, Postgres 51 + 1, Pi-hole 22, nginx 5, AI Config UI 5 (code scanning, 2026-12-22). They need tested image bumps: [#174](https://github.com/lukaszFD/cyber-sentinel/issues/174) (Vault also [#134](https://github.com/lukaszFD/cyber-sentinel/issues/134)).
+- The Trivy alerts of the removed images (`sandbox_browser`, `mitmproxy`, `portainer`, `prometheus`, `node_exporter`, 568) are no longer refreshed; dismiss them in the Security tab.
+- Link checks never send a link's parameters, fragment, login or token-like path to outside services, and nothing in the stack opens the link ([#171](https://github.com/lukaszFD/cyber-sentinel/issues/171)).
 
 ### n8n
 
@@ -54,91 +65,85 @@ Work for v2.7.0, merged to `main` but not tagged yet. Upgrades v2.6.2 in place; 
 
 - `db_ai_pipeline.sql` 2.7.0: `ai_settings.text_value` (a row holds `value` or `text_value`, never both) and the text key `ai_model` (#144); `setting_text()`; `verdict_audit.proposed_score` (1–5) and `prompt_sha256` (64 hex), indexes on the prompt versions used by verdicts and Deep Recon (#75).
 - **New `db_dw.sql`** — schema `cyber_sentinel_dw` (#74): `fact_verdict` (one row per verdict, kept after resets; includes `proposed_score`, `prompt_sha256` and the latest finished Deep Recon), `fact_dns_daily` (counts only, no domain names, no client IPs), `fact_api_daily`, `dim_prompt` (every prompt text by hash), `etl_log`. Days are Europe/Warsaw calendar days. pg_cron job `dw_load_recent` reloads the last 8 days at 02:30 UTC; 04.3 backfills 95 days once. Read-only for the AI Config UI role and the n8n role. No partitions and no retention: this data must be in the PostgreSQL backup (#63).
-- `db_sandbox.sql` 1.2: `adhoc_scans` (reduced links only, enforced by a CHECK), `adhoc_scan_request()` for the UI (daily limit), `claim_adhoc_scans()` / `record_adhoc_scan()` for n8n (SECURITY DEFINER), three `adhoc_*` settings (#171).
-- `db_ai_config_editor.sql` 1.9: SELECT on `adhoc_scans`, EXECUTE on `adhoc_scan_request()` (#171).
+- `db_sandbox.sql` 1.1 → 1.2: the ingest role `sandbox_ingest` is `NOLOGIN` (#168); `adhoc_scans` (reduced links only, enforced by a CHECK), `adhoc_scan_request()` for the UI (daily limit), `claim_adhoc_scans()` / `record_adhoc_scan()` for n8n (SECURITY DEFINER), three `adhoc_*` settings (#171).
 - `db_blocklists.sql` 1.3: index on `blocklist_classifications.prompt_version`.
-- `db_ai_config_editor.sql` 1.7: `UPDATE (value, text_value)` on `ai_settings`; read-only `cyber_sentinel_dw`; `prompt_use_count()` and the used-version lock in the three prompt guard triggers.
+- `db_ai_config_editor.sql` 1.7 → 1.9: `UPDATE (value, text_value)` on `ai_settings`; read-only `cyber_sentinel_dw`; `prompt_use_count()` and the used-version lock in the three prompt guard triggers (#144, #74, #75); SELECT on `v_verdicts_ui` (#76); SELECT on `adhoc_scans`, EXECUTE on `adhoc_scan_request()` (#171).
 
 ### Tests
 
-New acceptance tests in `ansible/tools/`: `test_ui_grouped_nav.sh` (menu groups, active item and conflict badge on every page; settings restored), `test_ui_overview.sh` (tiles equal the database, attention list, latest verdicts; one synthetic `etl_log` row and two settings, restored), `test_ui_pipeline_settings.sh` (step cards, editors, scale, quick fixes with and without JavaScript; settings restored), `test_verdicts_page.sh` (synthetic verdicts, removed afterwards), `test_settings_dependencies.sh` (Flask test client against the real database, values restored), `test_ai_model_single_source.sh` (static + `--e2e` with real Gemini verdicts), `test_dw_long_term_facts.sh` (+ `--cron`, a real pg_cron run), `test_audit_attribution.sh` (+ `--e2e`; the UI check uses Flask's test client against the real database). The CI SQL migration test runs `db_dw.sql` too.
+New acceptance tests in `ansible/tools/`: `test_ui_grouped_nav.sh` (menu groups, active item and conflict badge on every page; settings restored), `test_ui_overview.sh` (tiles equal the database, attention list, latest verdicts; one synthetic `etl_log` row and two settings, restored), `test_ui_pipeline_settings.sh` (step cards, editors, scale, quick fixes with and without JavaScript; settings restored), `test_verdicts_page.sh` (synthetic verdicts, removed afterwards), `test_settings_dependencies.sh` (Flask test client against the real database, values restored), `test_ai_model_single_source.sh` (static + `--e2e` with real Gemini verdicts), `test_dw_long_term_facts.sh` (+ `--cron`, a real pg_cron run), `test_audit_attribution.sh` (+ `--e2e`; the UI check uses Flask's test client against the real database). `test_retired_services.sh` (R1–R6: the seven services and their files, networks, cron jobs, images and Nginx entries are gone, the stack and the sandbox data stay) and `test_adhoc_link_scan.sh` (L1–L7, real runs against the outside services). Unit tests `tests/ui/test_link_reduce.py` (33 cases) run in CI. The CI SQL migration test runs `db_dw.sql` too; the browser sandbox unit tests left with the service.
 
 ### Upgrading from v2.6.2
 
-**Deadline: before 2027-01-01** — on that day pg_cron drops the September 2026 partitions of `dns_queries` and `api_call_log`; deploy before it, or September is missing from the long-term facts.
-
-Vault must be unsealed before you start (06.1 unseals it).
+**Deadline: before 2027-01-01** — on that day pg_cron drops the September 2026 partitions of `dns_queries` and `api_call_log`; deploy before it, or September is missing from the long-term facts. No new key in `vault.yml`; `vault_portainer_password`, `vault_sandbox_db_password` and `vault_sandbox_pihole_admin_password` are no longer used and can stay.
 
 **1. Before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`):
 
 ```bash
 docker exec postgres_db psql -U postgres -d cyber_intelligence -Atc "SHOW timezone"   # must be Etc/UTC (the DW day boundary assumes UTC)
 docker exec n8n-server n8n list:workflow --active=true                                # workflows to publish again after 04.6
+docker exec hashicorp_vault vault status | grep Sealed                                 # false; otherwise run 06.1 first
 ```
 
-**2. Deploy** (from `ansible/` on the Mac, YubiKey):
+**2. Deploy** (from `ansible/` on the Mac, YubiKey), in this order:
 
 ```bash
-ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod      # ai_model, audit columns, cyber_sentinel_dw + 95-day backfill
-ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod # grants, prompt lock, UI with the AI model field
-ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod      # imports the three changed workflows INACTIVE
-ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod      # re-activates Failure Guard
-```
-
-Do not publish workflows on the RPi while 04.6 is running.
-
-**#168 alone** (a host that already runs the rest of v2.7.0, like prod after 2026-12-14). Vault must be unsealed:
-
-```bash
-ansible-playbook -i hosts.ini 01_setup_secrets.yml --limit rpi5-prod           # .env without the sandbox ingest login
-ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod         # compose file without the seven services
-ansible-playbook -i hosts.ini 04_2_deploy_containers.yml --limit rpi5-prod     # removes containers, volume, files, cron jobs, images
-ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod           # sandbox_ingest NOLOGIN
-ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod            # Nginx without portainer / sandbox, sandbox networks removed
+ansible-playbook -i hosts.ini 01_setup_secrets.yml --limit rpi5-prod              # .env without the sandbox ingest login
+ansible-playbook -i hosts.ini 04_1_prepare_stack.yml --limit rpi5-prod            # compose file without the seven services, new UI sources
+ansible-playbook -i hosts.ini 04_2_deploy_containers.yml --limit rpi5-prod        # removes the retired containers, volume, files, cron jobs, images; rebuilds the UI
+ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod              # ai_model, audit columns, cyber_sentinel_dw + 95-day backfill, adhoc_scans
+ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod         # grants, prompt lock, the new UI
+ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod              # imports the workflows INACTIVE (Adhoc Link Scan is new)
+ansible-playbook -i hosts.ini 05_deploy_proxy.yml --limit rpi5-prod               # Nginx without portainer / sandbox, sandbox networks removed
 ansible-playbook -i hosts.ini 06_1_initialize_provision_vault.yml --limit rpi5-prod  # Portainer password out of Vault
-ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod         # renewal list and Local DNS without the retired names
+ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod              # re-activates Failure Guard
+ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit rpi5-prod            # renewal list and Local DNS without the retired names
 ```
 
-No workflow is re-imported, so nothing has to be published again.
-
-**#171 alone** (link checks; Vault unsealed). 04.6 re-imports every workflow **inactive**:
-
-```bash
-docker exec n8n-server n8n list:workflow --active=true      # on the RPi, before: workflows to publish again
-```
-
-```bash
-ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit rpi5-prod      # adhoc_scans, functions, settings
-ansible-playbook -i hosts.ini 04_5_ai_config_editor.yml --limit rpi5-prod # grants, UI with the link form
-ansible-playbook -i hosts.ini 04_6_post_config.yml --limit rpi5-prod      # imports Adhoc Link Scan (and the others) INACTIVE
-ansible-playbook -i hosts.ini 06_3_n8n_api_key.yml --limit rpi5-prod      # re-activates Failure Guard
-```
-
-Then publish again every workflow from the list plus `AdhocLinkScan001` (`docker exec -u node n8n-server n8n publish:workflow --id=<id>`) and `docker restart n8n-server`.
+Do not publish workflows on the RPi while 04.6 is running. Playbooks 04.7 and 07 no longer exist.
 
 **3. After the deploy**
 
-1. Publish again every workflow from step 1 except Failure Guard, then `docker restart n8n-server`.
+1. On the RPi, publish again every workflow from step 1 except Failure Guard, plus `AdhocLinkScan001`, then restart n8n:
+
+    ```bash
+    for id in <ids from step 1> AdhocLinkScan001; do docker exec -u node n8n-server n8n publish:workflow --id=$id; done; docker restart n8n-server
+    ```
 2. Check (read-only):
 
     ```sql
     SELECT text_value FROM cyber_sentinel_ai.ai_settings WHERE key = 'ai_model';                  -- gemini-3.1-flash-lite
     SELECT status, count(*) FROM cyber_sentinel_dw.etl_log WHERE job = 'load_day' GROUP BY 1;     -- ok 95, no error
     SELECT jobname, schedule FROM cron.job WHERE jobname = 'dw_load_recent';                      -- 30 2 * * *
+    SELECT key, value FROM cyber_sentinel_ai.ai_settings WHERE key LIKE 'adhoc%';                 -- enabled 1, limit 10, vt_hit_min 3
+    SELECT rolcanlogin FROM pg_roles WHERE rolname = 'sandbox_ingest';                            -- f
     ```
-
+    `docker ps` shows unbound, pihole, dns_log_processor, n8n-server, postgres_db, ai-config-ui, hashicorp_vault and nginx-proxy only.
 3. The next day: `etl_log` has new `ok` rows from 02:30 UTC; the first new verdict has `proposed_score` and `prompt_sha256` in `verdict_audit`.
 
 ### Tested
 
-Baseline on the old version and the same test after the change, on dev and UAT, plus a second deploy (idempotency):
+Baseline on the old version and the same test after the change, on dev and UAT, plus a second deploy (idempotency). Prod was upgraded in four steps by the user.
+
+**Dev and UAT**
 
 - **#144** (`test_ai_model_single_source.sh`): baseline 12 failed on dev and UAT (no setting, model hard-coded in 3 nodes and 3 constants). After: M0–M6 pass on both; e2e E1 (a non-existent probe model reaches Gemini, which answers "not found"; the verdict records the probe) and E2 (`gemini-flash-lite-latest` → `ai_status = ok`, model recorded) pass on both. The AI model field was saved in the UI on dev by the user; the UI form on UAT was not clicked.
 - **#74** (`test_dw_long_term_facts.sh`): baseline W1 failed on dev and UAT (no schema). After: W0–W12 pass on both (95 days backfilled, yesterday's DNS and API facts equal the live counts, a reset verdict keeps its fact row, `load_day` twice gives the same rows, UI role still cannot read `dns_queries`); W13 (a real pg_cron run) passes on both. CI migration test (clean DB + re-run) passes. Not seen yet: the first nightly run at 02:30 UTC.
 - **#75** (`test_audit_attribution.sh`): baseline A0 failed on dev and UAT. After: A0–A7 pass on both (the deployed *Insert AI audit* query stores both columns; the lock refuses edits and deletes for main, recon, blocklist and DW-only use, the note stays editable; the UI refuses with "Copy it to a new version"); e2e E1 passes on both (a real verdict with `proposed_score` and the active template's hash).
-- **Prod** (RPi 5, 2026-12-14, deployed by the user): #144 and #74 from `main` (`3ff04cd`). Before: `SHOW timezone` = `Etc/UTC`; Blocklist Candidates (0 errors in 7 days) and Blocklist Publish (daily) running on n8n 2.50.9. 04.3 `ok=12 changed=9` (backfill run), 04.5 `ok=12 changed=5`, 04.6 `ok=19 changed=8`, 06.3 `ok=14 changed=3`, all `failed=0`; 6 workflows published again, 8 active as before. After: `ai_model` = `gemini-3.1-flash-lite`; `etl_log` 95 `ok` days (2026-09-10 … 2026-12-13), no error — September is kept before its partitions are dropped on 2027-01-01; `dw_load_recent` scheduled `30 2 * * *`; daily DNS facts 112k–172k queries, 15–20 clients. #75 deployed the same day with the same four playbooks.
+- **#77 + #163** (`test_settings_dependencies.sh`): baseline 5 of S1–S6 failed on dev and UAT (no check endpoint, a block threshold below the gate was saved, no confirmation, no diff). After: S1–S7 pass on both, also after a second 04.5; S7 — an existing gate/Pi-hole conflict no longer blocks unrelated saves.
+- **#76** (`test_verdicts_page.sh`): baseline V1–V6 failed on dev and UAT. After two 04.3 + 04.5 runs: V1–V7 pass on both (filters, per-prompt stats, CSV, the UI role cannot write `verdict_audit`); no synthetic verdict left. CI-equivalent migration test 7/7 twice.
 - **#160, #161, #162** (`test_ui_grouped_nav.sh`, `test_ui_overview.sh`, `test_ui_pipeline_settings.sh`; `test_settings_dependencies.sh` again): baseline on UAT N1–N5, O1–O5 and P1–P5 failed. After (commit `70ae109`, 04.5): N1–N5, O1–O5, P1–P5 and S1–S7 pass on dev and UAT; a second 04.5 on both leaves the container unchanged (`changed=3`, only the editor SQL steps that always run) and the same tests pass again. In the browser on dev (by the user): a card opens its step editor, the VirusTotal scale and the card statuses follow the values while editing.
+- **#165** (psycopg 3.3.10): the AI Config UI image with 3.3.10 ran every UI test above and #171 on dev and UAT (`psycopg` 3.3.10 confirmed in both containers).
+- **#168** (`test_retired_services.sh`): baseline R1–R4 and R6 failed on dev and UAT (7 containers, 2 networks, the Prometheus volume, 6 images, cron jobs and directories, 9 Nginx files, the ingest role could log in). After: R1–R6 pass on dev (upgrade path, a seeded sandbox row kept; clean deploy from the Proxmox restore `ok=208 failed=0`; second run) and on UAT (upgrade, second run: the new clean-up steps unchanged); TLS 12/12, image pins and the UI tests pass on both. UAT disk 22 → 12 GB used.
 - **#171** (`test_adhoc_link_scan.sh`, real n8n runs against VirusTotal, abuse.ch and urlscan.io): baseline L1–L3 and L5–L7 failed on dev and UAT (no form, no queue); L4 (nothing in the stack resolves the scanned host) passed before and after. After (`f302815`, 04.3, 04.5, 04.6, 06.3, workflow published): L1–L7 pass on dev and UAT — a link with `user:pw@`, a JWT path segment, `?token=` and `#fragment` is stored and sent as `https://host/reset/` only, no secret in the database, the API log or n8n's run data, VirusTotal asked by URL id only, one urlscan.io scan that urlscan.io reports as private, a URLhaus-listed URL is a hit and nothing is added to the blocklists, the daily limit refuses, provider HTML is escaped. A second 04.3/04.5 leaves the UI container unchanged. Menu, Overview, Pipeline settings and settings-dependency tests pass on both. Found and fixed on the way: n8n had no UPDATE on `adhoc_scans`, so claim/record became SECURITY DEFINER instead of a wider grant.
+- **#170**: CI only; the PR's CodeQL, Trivy, Scorecard and zizmor jobs ran with 4.39.7.
+
+**Prod (RPi 5, deployed by the user)**
+
+- **Prod** (RPi 5, 2026-12-14, deployed by the user): #144 and #74 from `main` (`3ff04cd`). Before: `SHOW timezone` = `Etc/UTC`; Blocklist Candidates (0 errors in 7 days) and Blocklist Publish (daily) running on n8n 2.50.9. 04.3 `ok=12 changed=9` (backfill run), 04.5 `ok=12 changed=5`, 04.6 `ok=19 changed=8`, 06.3 `ok=14 changed=3`, all `failed=0`; 6 workflows published again, 8 active as before. After: `ai_model` = `gemini-3.1-flash-lite`; `etl_log` 95 `ok` days (2026-09-10 … 2026-12-13), no error — September is kept before its partitions are dropped on 2027-01-01; `dw_load_recent` scheduled `30 2 * * *`; daily DNS facts 112k–172k queries, 15–20 clients. #75 deployed the same day with the same four playbooks (`bb34257`).
+- **2026-12-14, #77 + #163 + #76** from `main` (`c5f61d9`): 04.3 and 04.5; the Verdicts page and the settings dependencies confirmed in the browser.
+- **2026-12-22, #160–#162 + #165 + #168** from `main` (`761a7ab`): 01, 04.1, 04.2, 04.3, 04.5, 05, 06.1, 06.4, all `failed=0` (04.2 removed the 7 containers, the Prometheus volume, files, the sandbox cron job and the images; 05 removed 9 Nginx files and both sandbox networks; 06.4 removed 9 Local DNS records). After: 8 stack containers (a separate, non-repo `codex-news-ui` untouched); sandbox data unchanged (1879 observables, 1891 checks, 4331 URL events); `sandbox_ingest` cannot log in; 8 workflows active as before; disk 23 → 18 GB; the new UI checked in the browser.
+- **2026-12-22, #171** from `main` (`1620e61`): 04.3 `ok=12 changed=8`, 04.5 `ok=12 changed=5`, 04.6 `ok=15 changed=7`, 06.3 `ok=14 changed=3`, all `failed=0`; the 8 workflows published again plus *Adhoc Link Scan* — 9 active; `adhoc_scans` and the three `adhoc_*` settings present. Open: a first link check on prod in the browser.
 
 ---
 

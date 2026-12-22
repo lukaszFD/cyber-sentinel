@@ -166,7 +166,7 @@ flowchart TD
 
 ## Own Blocklists
 
-Domains that get through Pi-hole but should not — malicious ones the main workflow blocked or the browser sandbox confirmed, telemetry and tracking — are published as plain domain lists to the public repository **lukaszFD/sentinel-blocklists**. Pi-hole pulls them as adlists. The database is the source of truth; the files are generated from it.
+Domains that get through Pi-hole but should not — malicious ones the main workflow blocked or a sandbox check confirmed (the browser sandbox until v2.7.0), telemetry and tracking — are published as plain domain lists to the public repository **lukaszFD/sentinel-blocklists**. Pi-hole pulls them as adlists. The database is the source of truth; the files are generated from it.
 
 ```mermaid
 flowchart TD
