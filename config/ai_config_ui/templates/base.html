@@ -8,37 +8,7 @@
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
-{% if session.get('user') %}
-<header class="topbar">
-  <a class="brand" href="{{ url_for('dashboard') }}"><span class="dot"></span>Cyber Sentinel <em>AI config</em></a>
-  <nav>
-    {% set nav = [
-      ('dashboard', 'Overview'),
-      ('verdicts_page', 'Verdicts'),
-      ('settings_page', 'Settings'),
-      ('prompts_page', 'Prompt'),
-      ('trusted_page', 'Trusted infra'),
-      ('threat_levels_page', 'Threat scale'),
-      ('allowlist_page', 'Allow-list'),
-      ('simulator_page', 'Simulator'),
-      ('recon_page', 'Deep recon'),
-      ('blocklists_page', 'Blocklists'),
-      ('sandbox_page', 'Sandbox'),
-      ('api_usage_page', 'API usage'),
-      ('audit_page', 'Change log'),
-    ] %}
-    {% for ep, label in nav %}
-      <a href="{{ url_for(ep) }}" class="{{ 'active' if request.endpoint == ep or (ep == 'prompts_page' and request.endpoint and request.endpoint.startswith('prompt')) or (ep == 'recon_page' and request.endpoint == 'recon_prompt_page') or (ep == 'verdicts_page' and request.endpoint and request.endpoint.startswith('verdict')) or (ep == 'blocklists_page' and request.endpoint and request.endpoint.startswith('blocklist')) }}">{{ label }}</a>
-    {% endfor %}
-  </nav>
-  <form method="post" action="{{ url_for('logout') }}" class="logout">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <span class="muted">{{ session['user'] }}</span>
-    <button class="btn ghost small" type="submit">Log out</button>
-  </form>
-</header>
-{% endif %}
-<main class="{% block main_class %}page{% endblock %}">
+{% macro flashes() %}
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
       <div class="flashes">
@@ -46,7 +16,39 @@
       </div>
     {% endif %}
   {% endwith %}
-  {% block content %}{% endblock %}
+{% endmacro %}
+{% if session.get('user') %}
+<div class="layout">
+  <nav class="sidenav" aria-label="Main">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="dot"></span>Cyber Sentinel <em>AI config</em></a>
+    <div class="nav-groups">
+    {% for group, items in NAV_GROUPS %}
+      <div class="nav-group">
+        <div class="nav-group-title">{{ group }}</div>
+        {% for ep, label, prefixes in items %}
+          {% set active = nav_active(ep, prefixes) %}
+          {% set conflicts = settings_conflict_count() if ep == 'settings_page' else 0 %}
+          <a class="nav-item{{ ' active' if active }}" href="{{ url_for(ep) }}"{% if active %} aria-current="page"{% endif %}>{{ label }}{% if conflicts %} <span class="nav-badge" title="{{ conflicts }} setting conflict{{ 's' if conflicts > 1 }} — open Pipeline settings">{{ conflicts }}</span>{% endif %}</a>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    </div>
+    <form method="post" action="{{ url_for('logout') }}" class="logout">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <span class="muted">{{ session['user'] }}</span>
+      <button class="btn ghost small" type="submit">Log out</button>
+    </form>
+  </nav>
+  <main class="content {% block main_class %}page{% endblock %}">
+    {{ flashes() }}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<main class="{{ self.main_class() }}">
+  {{ flashes() }}
+  {{ self.content() }}
 </main>
+{% endif %}
 </body>
 </html>

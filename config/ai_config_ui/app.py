@@ -49,6 +49,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    session, url_for)
+from flask import g as flask_g
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
@@ -677,6 +678,8 @@ def fmt_num(value):
         if value == value.to_integral_value():
             return str(int(value))
         return format(value.normalize(), "f")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
     return str(value)
 
 
@@ -747,6 +750,45 @@ def csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+# Side menu (#160): (group, [(endpoint, label, endpoint prefixes that mark it active)]).
+NAV_GROUPS = [
+    ("Monitor", [("dashboard", "Overview", ()),
+                 ("verdicts_page", "Verdicts", ("verdict",)),
+                 ("recon_page", "Deep recon", ("recon_",)),
+                 ("api_usage_page", "API usage", ()),
+                 ("audit_page", "Change log", ())]),
+    ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
+                   ("prompts_page", "Prompts", ("prompt",)),
+                   ("threat_levels_page", "Threat scale", ())]),
+    ("Lists", [("allowlist_page", "Allow-list", ()),
+               ("trusted_page", "Trusted infra", ()),
+               ("blocklists_page", "Blocklists", ("blocklist",))]),
+    ("Tools", [("simulator_page", "Simulator", ()),
+               ("sandbox_page", "Sandbox", ())]),
+]
+
+
+def nav_active(ep, prefixes):
+    cur = request.endpoint or ""
+    return cur == ep or any(cur.startswith(p) for p in prefixes)
+
+
+def settings_conflict_count():
+    """Number of hard dependency conflicts in the saved settings (#77), for the menu badge."""
+    if "nav_conflicts" not in flask_g:
+        try:
+            with db(readonly=True) as conn:
+                rows = conn.execute("SELECT key, value, text_value FROM ai_settings").fetchall()
+            values = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"]) for r in rows}
+            flask_g.nav_conflicts = len(_dependency_checks(values)[0])
+        except Exception:  # the menu must never break a page
+            flask_g.nav_conflicts = 0
+    return flask_g.nav_conflicts
+
+
+app.jinja_env.globals.update(NAV_GROUPS=NAV_GROUPS, nav_active=nav_active,
+                             settings_conflict_count=settings_conflict_count)
 app.jinja_env.filters["num"] = fmt_num
 app.jinja_env.filters["dt"] = lambda v: v.strftime("%Y-%m-%d %H:%M") if v else "—"
 
@@ -870,9 +912,122 @@ def dashboard():
         changes = conn.execute(
             "SELECT changed_at, actor, table_name, operation, row_key "
             "FROM config_change_log ORDER BY changed_at DESC, id DESC LIMIT 10").fetchall()
+        ov = _overview(conn, active)
     return render_template("dashboard.html", active=active, prompt_count=prompt_count,
                            settings=settings, allow_stats=allow_stats, last_sync=last_sync,
-                           trusted=trusted, changes=changes)
+                           trusted=trusted, changes=changes, ov=ov)
+
+
+def _readable(conn, rel):
+    return conn.execute("SELECT to_regclass(%s) IS NOT NULL AND has_table_privilege(%s, 'SELECT') AS ok",
+                        (rel, rel)).fetchone()["ok"]
+
+
+def _ago(td):
+    """timedelta -> '3 h 5 min' (plain words for the tiles)."""
+    if td is None:
+        return None
+    mins = int(td.total_seconds() // 60)
+    if mins < 1:
+        return "under a minute"
+    if mins < 60:
+        return f"{mins} min"
+    if mins < 48 * 60:
+        return f"{mins // 60} h {mins % 60} min"
+    return f"{mins // 1440} days"
+
+
+def _overview(conn, active_prompt):
+    """Status tiles, 'needs your attention' and latest verdicts for the Overview (#161).
+    Read-only; every source is optional so an older database still renders."""
+    ov = {"tiles": {}, "attention": [], "latest": []}
+    t = ov["tiles"]
+    vals = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"])
+            for r in conn.execute("SELECT key, value, text_value FROM ai_settings").fetchall()}
+
+    # Main workflow: age of the newest verdict (naive UTC in verdict_audit).
+    if _readable(conn, "cyber_sentinel_ai.v_verdicts_ui"):
+        r = conn.execute(
+            "SELECT (now() AT TIME ZONE 'UTC') - max(analyzed_at) AS age, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days') AS n7, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days' "
+            "                 AND ai_status = 'failed') AS failed7, "
+            "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days' "
+            "                 AND final_score >= %s) AS mail7 "
+            "FROM v_verdicts_ui", (vals.get("email_min_score") or 99,)).fetchone()
+        stale = r["age"] is None or r["age"].total_seconds() > 24 * 3600
+        t["workflow"] = {"state": "stale" if stale else "ok", "age": _ago(r["age"])}
+        t["verdicts"] = {"n": r["n7"], "failed": r["failed7"], "mailed": r["mail7"],
+                         "email_on": bool(vals.get("email_enabled", 1))}
+        rows = conn.execute(
+            "SELECT analysis_result_id, analyzed_at AT TIME ZONE 'UTC' AS at_tz, fqdn, rule_score, final_score, "
+            "score_delta, ai_status, recon_status, recon_proposed_score "
+            "FROM v_verdicts_ui ORDER BY analyzed_at DESC, analysis_result_id DESC LIMIT 5").fetchall()
+        blocked = set()
+        if rows and _readable(conn, "cyber_sentinel_ai.pihole_block_log"):
+            blocked = {b["analysis_result_id"] for b in conn.execute(
+                "SELECT analysis_result_id FROM pihole_block_log WHERE status IN ('blocked', 'already_blocked') "
+                "AND analysis_result_id = ANY(%s)", ([r["analysis_result_id"] for r in rows],)).fetchall()}
+        for r in rows:
+            what = []
+            if r["ai_status"] == "skipped":
+                what.append("Rule score only")
+            elif r["ai_status"] == "failed":
+                what.append("AI error · rule score kept")
+            if vals.get("email_enabled", 1) and r["final_score"] is not None \
+                    and r["final_score"] >= (vals.get("email_min_score") or 99):
+                what.append("E-mail threshold reached")
+            if r["analysis_result_id"] in blocked:
+                what.append("Blocked in Pi-hole")
+            if r["recon_status"]:
+                what.append(f"Deep recon {r['recon_status']}")
+            r["what"] = " · ".join(what) or "Recorded"
+            ov["latest"].append(r)
+
+    vt = vt_budget_row(conn)
+    if vt:
+        pct = min(100, round(100 * vt["used_today"] / vt["daily_limit"])) if vt["daily_limit"] else 0
+        t["vt"] = {"used": vt["used_today"], "limit": vt["daily_limit"], "pct": pct,
+                   "paused": vt["remaining_today"] <= vt["reserve"]}
+
+    if _readable(conn, "cyber_sentinel_dw.etl_log"):
+        last_ok = conn.execute("SELECT max(day) AS d FROM cyber_sentinel_dw.etl_log "
+                               "WHERE job = 'load_day' AND status = 'ok'").fetchone()["d"]
+        newest = conn.execute("SELECT status, day, error, finished_at FROM cyber_sentinel_dw.etl_log "
+                              "WHERE job = 'load_day' ORDER BY finished_at DESC, id DESC LIMIT 1").fetchone()
+        behind = conn.execute("SELECT %s::date < (now() AT TIME ZONE 'Europe/Warsaw')::date - 2 AS b",
+                              (last_ok,)).fetchone()["b"] if last_ok else True
+        state = "error" if newest and newest["status"] == "error" else ("behind" if behind else "ok")
+        t["dw"] = {"state": state, "day": last_ok, "error": newest["error"] if newest else None}
+        if state == "error":
+            ov["attention"].append({"id": "dw", "title": "Nightly load of the long-term facts failed",
+                                    "text": f"day {newest['day']}: {(newest['error'] or '')[:160]}",
+                                    "href": None, "link": None})
+        elif state == "behind":
+            ov["attention"].append({"id": "dw", "title": "Long-term facts are behind",
+                                    "text": f"last loaded day {last_ok or 'none'} — is pg_cron job dw_load_recent running?",
+                                    "href": None, "link": None})
+
+    for msg in _dependency_checks(vals)[0]:
+        ov["attention"].append({"id": "settings", "title": "Settings conflict", "text": msg,
+                                "href": url_for("settings_page"), "link": "Fix in Pipeline settings"})
+    if not active_prompt:
+        ov["attention"].append({"id": "prompt", "title": "No active prompt", "text": "the AI step will fail.",
+                                "href": url_for("prompts_page"), "link": "Open Prompts"})
+    if _readable(conn, "cyber_sentinel_ai.blocklist_entries"):
+        n = conn.execute("SELECT count(*) AS n FROM blocklist_entries WHERE status = 'candidate'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "blocklists", "title": "Domains to review for your blocklists",
+                                    "text": f"{n} candidate{'s' if n != 1 else ''} waiting.",
+                                    "href": url_for("blocklists_page", status="candidate"), "link": "Open Blocklists"})
+    if _readable(conn, "cyber_sentinel_ai.deep_recon"):
+        n = conn.execute("SELECT count(*) AS n FROM deep_recon WHERE score_changed "
+                         "AND started_at >= LOCALTIMESTAMP - interval '7 days'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "recon", "title": "Deep recon disagrees with a verdict",
+                                    "text": f"{n} in the last 7 days — nothing is changed automatically.",
+                                    "href": url_for("recon_page", status="changed"), "link": "Open Deep recon"})
+    return ov
 
 
 # ============================================================
@@ -1008,7 +1163,83 @@ def _path_summary(v):
     return {"steps": lines, "notes": notes}
 
 
-def _settings_from_form(conn, lock=False):
+# Pipeline settings as the path of a domain (#162).
+STEP_SHORT = {1: "Pick", 2: "VirusTotal", 3: "Scoring", 4: "AI analyst", 5: "E-mail", 6: "Pi-hole",
+              7: "Deep recon", 8: "Own blocklists", 9: "API limits", 10: "Sandbox"}
+STEP_MASTER = {4: "ai_enabled", 6: "pihole_block_enabled", 7: "recon_enabled",
+               8: "blocklist_publish_enabled", 10: "sandbox_scan_enabled"}
+STEP_LINKS = {1: [2], 2: [3, 4, 6, 9], 3: [2, 4], 4: [3, 5, 7], 5: [2, 4, 7], 6: [2, 5, 8],
+              7: [5, 9, 10], 8: [6], 9: [2, 7, 10], 10: [7, 9]}
+
+
+def _step_values(v):
+    """Key value of each step in a few words, from the (proposed) settings."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    n, on = fmt_num, (lambda k: g(k, 1) == 1)
+    model = str(v.get("ai_model") or "Gemini").replace("gemini-", "")
+    return {
+        1: f"re-check after {n(g('cache_ttl_days'))} days",
+        2: f"{n(g('vt_daily_limit'))} / day · AI from {n(g('vt_gate_min_malicious'))}",
+        3: f"LOW ≤ {n(g('vt_low_max'))} · MEDIUM ≤ {n(g('vt_medium_max'))}",
+        4: f"{model} · ±{n(g('ai_max_deviation'))}" if on("ai_enabled") else "Off — rule score only",
+        5: f"score ≥ {n(g('email_min_score'))}",
+        6: f"≥ {n(g('pihole_block_min_vt_malicious'))} detections" if on("pihole_block_enabled") else "Off",
+        7: (f"score ≥ {n(g('recon_min_score'))} · {n(g('recon_daily_limit'))} scans a day"
+            if on("recon_enabled") else "Off"),
+        8: f"publish {'on' if on('blocklist_publish_enabled') else 'off'} · AI {'on' if on('blocklist_ai_enabled') else 'off'}",
+        9: f"warn at {n(g('api_alert_threshold_pct'))}% · stop after {n(g('failure_guard_threshold'))} fails",
+        10: ((f"{n(g('sandbox_urlscan_daily_limit'))} page scans a day" if on("sandbox_urlscan_enabled")
+              else "abuse.ch only") if on("sandbox_scan_enabled") else "Off"),
+    }
+
+
+def _step_cards(v):
+    """The 10 steps as cards: number, name, key value, one sentence, status on / off / conflict."""
+    errors = _dependency_checks(v, with_keys=True)[0]
+    bad = {SETTING_HELP[k]["stage"] for _, keys in errors for k in keys if k in SETTING_HELP}
+    values = _step_values(v)
+    cards = []
+    for n, (title, intro) in PIPELINE_STEPS.items():
+        master = STEP_MASTER.get(n)
+        off = master is not None and float(v.get(master) if v.get(master) is not None else 1) != 1
+        status = "conflict" if n in bad else ("off" if off else "on")
+        cards.append({"n": n, "short": STEP_SHORT[n], "title": title, "value": values[n],
+                      "meaning": intro.split(". ")[0].rstrip(".") + ".", "status": status,
+                      "links": [{"n": m, "short": STEP_SHORT[m], "value": values[m]} for m in STEP_LINKS[n]]})
+    return cards
+
+
+def _vt_scale(v):
+    """Numbers for the VirusTotal scale: levels, AI gate, Pi-hole threshold (None when blocking is off)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    low, med, gate = g("vt_low_max"), g("vt_medium_max"), g("vt_gate_min_malicious")
+    pihole = g("pihole_block_min_vt_malicious") if g("pihole_block_enabled") == 1 else None
+    top = max(20.0, med + 5, gate + 3, (pihole or 0) + 3)
+    top = float(-(-int(top) // 5) * 5)
+    pct = lambda x: round(100 * x / top, 2)
+    return {"low": int(low), "medium": int(med), "gate": int(gate),
+            "pihole": int(pihole) if pihole is not None else None, "max": int(top),
+            "x_low": pct(low), "x_medium": pct(med), "x_gate": pct(gate),
+            "x_pihole": pct(pihole) if pihole is not None else None}
+
+
+def _quick_fixes(v):
+    """For the Pi-hole / AI gate conflict: banner text and two one-click fixes (key -> new value)."""
+    g = lambda k, d=0: float(v.get(k, d) if v.get(k, d) is not None else d)
+    gate, pmin = g("vt_gate_min_malicious"), g("pihole_block_min_vt_malicious")
+    if not (g("pihole_block_enabled") == 1 and pmin < gate):
+        return None
+    n = fmt_num
+    return {"title": f"Domains with {n(pmin)}–{n(gate - 1)} detections are blocked silently",
+            "text": f"Pi-hole blocks from {n(pmin)} detections, but the AI and the e-mail start at {n(gate)}. "
+                    f"Those domains get no verdict and no alert.",
+            "fixes": [{"id": "block_from_gate", "label": f"Block from {n(gate)} instead",
+                       "set": {"pihole_block_min_vt_malicious": n(gate)}},
+                      {"id": "ai_from_block", "label": f"Let the AI look from {n(pmin)}",
+                       "set": {"vt_gate_min_malicious": n(pmin)}}]}
+
+
+def _settings_from_form(conn, lock=False, overrides=None):
     """Reads the posted form against the current rows. Returns a dict with the
     changes, the full proposed set, errors, warnings and the new warnings."""
     rows = conn.execute("SELECT key, value, text_value FROM ai_settings" + (" FOR UPDATE" if lock else "")).fetchall()
@@ -1016,8 +1247,9 @@ def _settings_from_form(conn, lock=False):
     texts = {r["key"]: r["text_value"] for r in rows if r["text_value"] is not None}
     merged, merged_text = dict(current), dict(texts)
     changed, changed_text, errors = {}, {}, []
+    overrides = overrides or {}
     for key, cur_val in current.items():
-        raw = request.form.get(f"v__{key}")
+        raw = overrides.get(key, request.form.get(f"v__{key}"))
         if raw is None:
             continue
         raw = raw.strip().replace(",", ".")
@@ -1068,7 +1300,9 @@ def _settings_from_form(conn, lock=False):
         + [{"key": k, "label": setting_label(k), "old": texts[k], "new": val} for k, val in changed_text.items()]
     return {"changed": changed, "changed_text": changed_text, "diff": diff, "errors": errors,
             "warnings": warnings, "new_warnings": [w for w in warnings if w not in old_warnings],
-            "summary": _path_summary({**merged, **merged_text})}
+            "summary": _path_summary({**merged, **merged_text}),
+            "steps": _step_cards({**merged, **merged_text}), "scale": _vt_scale(merged),
+            "fixes": _quick_fixes(merged)}
 
 
 @app.route("/settings/check", methods=["POST"])
@@ -1077,7 +1311,8 @@ def settings_check():
     """Live check for the Settings page: nothing is saved."""
     with db(readonly=True) as conn:
         r = _settings_from_form(conn)
-    return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary")})
+    return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary",
+                                      "steps", "scale", "fixes")})
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -1086,7 +1321,17 @@ def settings_page():
     if request.method == "POST":
         try:
             with db() as conn:
-                r = _settings_from_form(conn, lock=True)
+                overrides = None
+                if request.form.get("quickfix"):
+                    # A quick fix without JavaScript: the fix's values, then the same checks and save.
+                    cur = {x["key"]: x["value"] for x in conn.execute(
+                        "SELECT key, value FROM ai_settings WHERE text_value IS NULL").fetchall()}
+                    qf = _quick_fixes(cur)
+                    fix = next((f for f in (qf or {}).get("fixes", []) if f["id"] == request.form["quickfix"]), None)
+                    if fix is None:
+                        raise ValueError("That quick fix no longer applies — reload the page.")
+                    overrides = fix["set"]
+                r = _settings_from_form(conn, lock=True, overrides=overrides)
                 if r["errors"]:
                     raise ValueError("\n".join(r["errors"]))
                 if r["new_warnings"] and request.form.get("ack_warnings") != "1":
@@ -1134,7 +1379,8 @@ def settings_page():
     errors, warnings = _dependency_checks(values)
     warnings = ["Existing conflict, please fix: " + e for e in errors] + warnings
     return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget,
-                           summary=_path_summary(values), warnings=warnings)
+                           summary=_path_summary(values), warnings=warnings, cards=_step_cards(values),
+                           scale=_vt_scale(values), fixes=_quick_fixes(values))
 
 
 # ============================================================

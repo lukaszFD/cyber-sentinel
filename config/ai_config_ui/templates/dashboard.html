@@ -2,7 +2,79 @@
 {% block title %}Overview{% endblock %}
 {% block content %}
 <h1>Overview</h1>
-<p class="muted">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
+<p class="muted">Is the pipeline working, and is anything waiting for you?</p>
+
+{% set t = ov.tiles %}
+<section class="tiles" aria-label="Status">
+  {% if t.workflow %}
+  <div class="tile {{ 'warn' if t.workflow.state != 'ok' }}" data-tile="workflow" data-state="{{ t.workflow.state }}">
+    <span class="tile-label">Main workflow</span>
+    <span class="tile-value">{{ 'Running' if t.workflow.state == 'ok' else 'No recent verdict' }}</span>
+    <span class="tile-sub">{% if t.workflow.age %}Last verdict {{ t.workflow.age }} ago{% else %}No verdict yet{% endif %}{% if t.workflow.state != 'ok' %} · normal when nothing new passed the gate{% endif %}</span>
+  </div>
+  <!-- /tile -->
+  {% endif %}
+  {% if t.vt %}
+  <div class="tile {{ 'warn' if t.vt.paused }}" data-tile="vt" data-value="{{ t.vt.used }}/{{ t.vt.limit }}">
+    <span class="tile-label">VirusTotal today</span>
+    <span class="tile-value">{{ t.vt.used }} <small>/ {{ t.vt.limit }}</small></span>
+    <progress class="bar" max="{{ t.vt.limit or 1 }}" value="{{ [t.vt.used, t.vt.limit or 1]|min }}" aria-label="{{ t.vt.pct }}% of the daily limit">{{ t.vt.pct }}%</progress>
+    <span class="tile-sub">{% if t.vt.paused %}Paused — the rest is kept as reserve{% else %}{{ t.vt.pct }}% of the daily limit{% endif %}</span>
+  </div>
+  <!-- /tile -->
+  {% endif %}
+  {% if t.verdicts %}
+  <div class="tile" data-tile="verdicts" data-value="{{ t.verdicts.n }}" data-failed="{{ t.verdicts.failed }}">
+    <span class="tile-label">Verdicts, last 7 days</span>
+    <span class="tile-value">{{ t.verdicts.n }}</span>
+    <span class="tile-sub">{{ t.verdicts.failed }} AI failed · {{ t.verdicts.mailed }} at the e-mail threshold</span>
+  </div>
+  <!-- /tile -->
+  {% endif %}
+  {% if t.dw %}
+  <div class="tile {{ 'bad' if t.dw.state == 'error' else ('warn' if t.dw.state == 'behind') }}" data-tile="dw" data-state="{{ t.dw.state }}" data-day="{{ t.dw.day or '' }}">
+    <span class="tile-label">Long-term facts</span>
+    <span class="tile-value">{{ {'ok': 'Up to date', 'behind': 'Behind', 'error': 'Last load failed'}[t.dw.state] }}</span>
+    <span class="tile-sub">Last loaded day {{ t.dw.day or 'none' }} · nightly at 02:30 UTC</span>
+  </div>
+  <!-- /tile -->
+  {% endif %}
+</section>
+
+<section class="card attention" aria-label="Needs your attention">
+  <h2>Needs your attention</h2>
+  {% for a in ov.attention %}
+    <div class="attention-item" data-attention="{{ a.id }}">
+      <span><strong>{{ a.title }}</strong> <span class="muted">— {{ a.text }}</span></span>
+      {% if a.href %}<a href="{{ a.href }}">{{ a.link }} →</a>{% endif %}
+    </div>
+  {% else %}
+    <p class="muted" data-attention-empty>Nothing waits for you.</p>
+  {% endfor %}
+</section>
+
+<section class="card" aria-label="Latest verdicts">
+  <div class="head-row"><h2>Latest verdicts</h2><a href="{{ url_for('verdicts_page') }}">All verdicts →</a></div>
+  {% if ov.latest %}
+  <table class="list">
+    <thead><tr><th>When</th><th>Domain</th><th>Score</th><th>AI</th><th>What happened</th></tr></thead>
+    <tbody>
+    {% for v in ov.latest %}
+      <tr data-latest-id="{{ v.analysis_result_id }}">
+        <td class="nowrap"><a href="{{ url_for('verdict_detail', result_id=v.analysis_result_id) }}">{{ v.at_tz|dt }}</a></td>
+        <td class="mono">{{ v.fqdn }}</td>
+        <td class="nowrap">{% if v.score_delta %}{{ v.rule_score }} → {% endif %}<strong>{{ v.final_score }}</strong>{% if v.score_delta %} <span class="tag {{ 'warn' if v.score_delta > 0 else 'ok' }}">{{ 'raised' if v.score_delta > 0 else 'lowered' }}</span>{% endif %}</td>
+        <td><span class="tag {{ {'ok': 'ok', 'failed': 'bad'}.get(v.ai_status, '') }}">{{ v.ai_status }}</span></td>
+        <td>{{ v.what }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No verdicts yet.</p>{% endif %}
+</section>
+
+<h2 class="section-title">Configuration</h2>
+<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
 <div class="grid">
   <section class="card">
     <h2>Active prompt</h2>

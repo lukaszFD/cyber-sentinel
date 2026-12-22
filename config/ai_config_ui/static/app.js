@@ -137,7 +137,90 @@
         return tr;
       });
       if (ack) ack.hidden = !(r.new_warnings && r.new_warnings.length);
+      showSteps(r);
     };
+
+    // #162: step cards, one editor at a time, the VirusTotal scale and quick fixes.
+    var cardEls = document.querySelectorAll(".step-card[data-step]");
+    var editors = sform.querySelectorAll(".step-editor[data-stage]");
+    var status = document.querySelector("[data-save-status]");
+    var selectStep = function (n, scroll) {
+      var ed = sform.querySelector('.step-editor[data-stage="' + n + '"]');
+      if (!ed) return;
+      editors.forEach(function (e) { e.classList.toggle("is-selected", e === ed); });
+      cardEls.forEach(function (c) { c.classList.toggle("is-selected", c.dataset.step === String(n)); });
+      if (scroll) ed.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    if (editors.length) {
+      sform.classList.add("js-steps");
+      var first = document.querySelector('.step-card[data-status="conflict"]');
+      var fromHash = /^#stage-(\d+)$/.exec(location.hash || "");
+      selectStep(fromHash ? fromHash[1] : (first ? first.dataset.step : 1), false);
+      document.addEventListener("click", function (e) {
+        var a = e.target.closest('.step-card[data-step], .chip[href^="#stage-"]');
+        if (!a) return;
+        e.preventDefault();
+        var n = a.dataset.step || a.getAttribute("href").replace("#stage-", "");
+        selectStep(n, true);
+        history.replaceState(null, "", "#stage-" + n);
+      });
+    }
+    var setText = function (root, sel, text) { var el = root.querySelector(sel); if (el) el.textContent = text; };
+    var showSteps = function (r) {
+      (r.steps || []).forEach(function (s) {
+        var c = document.querySelector('.step-card[data-step="' + s.n + '"]');
+        if (c) {
+          c.dataset.status = s.status;
+          c.classList.remove("status-on", "status-off", "status-conflict");
+          c.classList.add("status-" + s.status);
+          setText(c, ".step-value", s.value);
+          setText(c, ".step-status", s.status);
+        }
+        document.querySelectorAll('.chip[data-chip-step="' + s.n + '"] [data-chip-value]').forEach(function (v) {
+          v.textContent = s.value;
+        });
+      });
+      var sc = r.scale;
+      if (sc) {
+        document.querySelectorAll("svg.vt-scale").forEach(function (svg) {
+          var set = function (sel, attrs) {
+            var el = svg.querySelector(sel);
+            if (el) Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+          };
+          var xp = sc.x_pihole === null ? -10 : sc.x_pihole;
+          set(".lvl-low", { width: sc.x_low });
+          set(".lvl-med", { x: sc.x_low, width: sc.x_medium - sc.x_low });
+          set(".lvl-high", { x: sc.x_medium, width: 100 - sc.x_medium });
+          set(".mk-gate", { x1: sc.x_gate, x2: sc.x_gate });
+          set(".mk-pihole", { x1: xp, x2: xp });
+          var box = svg.closest(".vt-scale-box");
+          setText(box, "[data-scale-gate]", sc.gate);
+          setText(box, "[data-scale-pihole]", sc.pihole === null ? "off" : sc.pihole);
+          setText(box, "[data-scale-max]", sc.max);
+          setText(box, "[data-scale-levels]", "LOW 1–" + sc.low + " · MEDIUM " + (sc.low + 1) + "–" + sc.medium +
+                  " · HIGH " + (sc.medium + 1) + "+");
+        });
+      }
+      if (status) {
+        var n = (r.diff || []).length;
+        status.textContent = n ? n + " unsaved change" + (n > 1 ? "s" : "") : "No unsaved changes";
+        status.classList.toggle("dirty", n > 0);
+      }
+    };
+    // A quick fix fills its values, then goes through the same review and save.
+    document.querySelectorAll("button[data-fix]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        var vals = JSON.parse(btn.dataset.fix);
+        Object.keys(vals).forEach(function (k) {
+          var el = sform.querySelector('[name="v__' + k + '"]');
+          if (el) el.value = vals[k];
+        });
+        changed();
+        clearTimeout(timer);
+        if (sform.requestSubmit) sform.requestSubmit(); else sform.dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+    });
     var check = function () {
       return fetch(sform.dataset.checkUrl, { method: "POST", body: new FormData(sform), credentials: "same-origin" })
         .then(function (resp) { return resp.ok ? resp.json() : null; })
