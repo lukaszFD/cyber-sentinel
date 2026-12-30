@@ -17,6 +17,7 @@ from xml.sax.saxutils import escape
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "assets", "cyber_sentinel_flow.svg")
 W, H = 1640, 940
+TITLE = "Cyber Sentinel — data flow and decision points"
 
 BG, CARD, BAND, TEXT, MUTED, LINE = "#0d1117", "#151b23", "#10161d", "#e6edf3", "#8b949e", "#30363d"
 C = {
@@ -35,6 +36,7 @@ BANDS = [
     (24, 722, 880, 200, "sbx", "SANDBOX DATA · history and checks", 40, 744, "start"),
     (916, 722, 700, 200, "plat", "PLATFORM", 930, 744, "start"),
 ]
+COLOURED_BANDS = set()   # labels of bands with a coloured border
 FREE_LABELS = [
     (580, 222, "api", "EXTERNAL APIs →", "end"),
 ]
@@ -162,6 +164,8 @@ E = {
     "pki-prom": ("pki", "prom", "plat", "M1235 816 V830 H1025 V842", True, False, "metrics", (1130, 823)),
 }
 
+LABEL_START = {"pihole-logproc", "s3-clean", "s7-mem", "vault-n8n"}  # label starts at its x
+
 # ---------------------------------------------------------------- scenarios
 def st(edges, nodes, caption, reverse=()):
     return {"edges": edges, "nodes": nodes, "caption": caption, "reverse": list(reverse)}
@@ -283,8 +287,7 @@ def edge_svg(eid, frm, to, col, d, dashed, both, label, lxy):
            f'{start} marker-end="url(#a-{mk})"/>']
     if label:
         x, y = lxy
-        anchor = "middle" if eid not in ("pihole-logproc", "s3-clean", "s7-mem", 
-                                         "vault-n8n") else "start"
+        anchor = "start" if eid in LABEL_START else "middle"
         rot = ""
         if eid == "bl-github":  # runs along the vertical line on the right edge
             anchor, rot = "middle", f' transform="rotate(-90 {x} {y})"'
@@ -298,7 +301,7 @@ def build():
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
              f'font-family="Inter, DejaVu Sans, sans-serif" class="cs-flow-svg" role="img" '
              f'aria-labelledby="cs-flow-title">',
-             '<title id="cs-flow-title">Cyber Sentinel — data flow and decision points</title>',
+             f'<title id="cs-flow-title">{escape(TITLE)}</title>',
              "<defs>"]
     for name, colour in C.items():
         parts.append(f'<marker id="a-{name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
@@ -312,10 +315,11 @@ def build():
     parts.append(f'<metadata id="cs-flow-data">{escape(json.dumps(data, ensure_ascii=False))}</metadata>')
     parts.append(f'<rect width="{W}" height="{H}" fill="{BG}"/>')
     parts.append(f'<text x="40" y="34" font-size="20" fill="{TEXT}" font-weight="700">'
-                 f"Cyber Sentinel — data flow and decision points</text>")
+                 f"{escape(TITLE)}</text>")
     for x, y, w, h, col, label, lx, ly, anchor in BANDS:
+        stroke = C[col] if label in COLOURED_BANDS else LINE
         parts.append(f'<rect class="cs-band" x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{BAND}" '
-                     f'stroke="{LINE}" stroke-width="1.5"/>')
+                     f'stroke="{stroke}" stroke-width="1.5"/>')
         if label:
             parts.append(f'<text x="{lx}" y="{ly}" font-size="13" fill="{C[col]}" font-weight="700" '
                          f'text-anchor="{anchor}">{escape(label)}</text>')
@@ -346,10 +350,14 @@ def validate():
                 assert n in N, f"scenario {sc['id']}: unknown node {n}"
 
 
-if __name__ == "__main__":
+def main():
     validate()
     svg = build()
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(svg)
     print(f"written {os.path.normpath(OUT)}: {len(N)} nodes, {len(E)} edges, "
           f"{len(SCENARIOS)} scenarios, {len(svg)} bytes")
+
+
+if __name__ == "__main__":
+    main()

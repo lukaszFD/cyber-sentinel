@@ -11,6 +11,16 @@ There are two independent choices:
 
 Both layouts run on both architectures.
 
+## How the machines work together
+
+![Cyber Sentinel — virtual machines and remote access](assets/cyber_sentinel_vms_flow.svg){ width="900" }
+
+The diagram plays by itself. Pick a scenario to follow one flow, hover a box to see its connections, click it for the details. What happens to a domain inside n8n is on the [Architecture](architecture.md) page. (Source: `tools/architecture/build_vms_svg.py`.)
+
+### Remote access
+
+Tailscale is the only way in from outside, and it needs no open port on the router. A phone or laptop away from home uses the same Pi-hole and the same web UIs as at home, through an encrypted tunnel that ends in a VM of its own. That VM forwards traffic and holds no Cyber Sentinel data. It is set up by [`sentinel-airlock`](https://github.com/lukaszFD/sentinel-airlock).
+
 ## Why one code base is enough
 
 | Part | How it handles both |
