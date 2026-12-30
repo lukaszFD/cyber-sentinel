@@ -51,7 +51,7 @@ domain_suffix: "prod"
 # RFC 1123 — no underscores), default `name`. `legacy_hostnames` are
 # extra server_names kept for one release after a rename; the PKI cert
 # does not cover them. Consumed by 05 (server blocks), 06.4 (PKI certs)
-# and the Pi-hole Local DNS sync (06.4, prod only).
+# and the Pi-hole Local DNS sync (06.5, prod and zima).
 # ------------------------------------------------------------
 # [VARS.ROLES] Which parts of the stack this host runs
 # ------------------------------------------------------------

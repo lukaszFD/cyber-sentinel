@@ -36,7 +36,7 @@ Add `repo:tag@sha256:<index digest>`. If `linux/arm64` is missing, stop and tell
 ## 4. Nginx TLS (mandatory for any UI)
 
 - `ansible/group_vars/all/all_servers.yml` → `nginx_services`: add `{ name: "<svc>", port: <p>, internal_host: "<container_name>", hostname: "<optional>" }` (`hostname` when `name` has an underscore). 05 renders the server block and writes a temporary self-signed pair; 06.4 issues the real certificate from the host's Vault PKI (`<hostname>.<suffix>`) and `cs-pki-renew` keeps it renewed — no certificate keys in `vault.yml`.
-- Name resolution: 06.4's second play adds `<hostname>.<suffix>` for every environment to prod's Pi-hole Local DNS (runs in prod deploys). macOS resolves `.local` through mDNS and never asks Pi-hole — on the Mac the dev names go into `/etc/hosts` (`<dev-ip> …`).
+- Name resolution: 06.5 adds `<hostname>.<suffix>` for every environment to prod's Pi-hole Local DNS (runs in prod and zima deploys). macOS resolves `.local` through mDNS and never asks Pi-hole — on the Mac the dev names go into `/etc/hosts` (`<dev-ip> …`).
 
 ## 5. Ansible wiring
 

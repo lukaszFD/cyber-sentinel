@@ -143,7 +143,8 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |
 | 06.3 | `06_3_n8n_api_key.yml` | Failure Guard: n8n API key (rotated on every run, stored as an n8n credential) and activation. Run after every 04.6. |
-| 06.4 | `06_4_vault_pki_tls.yml` | Nginx TLS certificates from the host's Vault PKI, daily renewal (`cs-pki-renew`), root CA on the control machine; in prod deploys also Pi-hole Local DNS records for every environment ([details](#tls-certificates)) |
+| 06.4 | `06_4_vault_pki_tls.yml` | Nginx TLS certificates from the host's Vault PKI, daily renewal (`cs-pki-renew`), root CA on the control machine ([details](#tls-certificates)) |
+| 06.5 | `06_5_pihole_dns_records.yml` | Pi-hole Local DNS records for every environment, on the DNS hosts of prod and zima |
 
 Re-run a single step the same way:
 
@@ -192,7 +193,7 @@ Web UIs (`<suffix>` is `prod`, `uat` or `local`):
 | Pi-hole | `https://pihole.<suffix>` |
 | Vault | `https://vault.<suffix>` (the old `hashicorp_vault.<suffix>` still answers in v2.6.x, without a matching certificate) |
 
-Playbook 06.4 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod deploys only; other records in Pi-hole are left alone. On macOS `.local` goes to mDNS, not to Pi-hole: put the dev names into `/etc/hosts`.
+Playbook 06.5 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod and zima deploys only; other records in Pi-hole are left alone. On macOS `.local` goes to mDNS, not to Pi-hole: put the dev names into `/etc/hosts`.
 
 ## TLS certificates
 
