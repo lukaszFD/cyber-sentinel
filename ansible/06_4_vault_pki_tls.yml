@@ -607,7 +607,7 @@
 # ============================================================
 
 - name: 06.4 - Pi-hole Local DNS records for all environments
-  hosts: "{{ pihole_dns_sync_target | default('rpi5-prod:zima_dns') }}"
+  hosts: "{{ pihole_dns_sync_target | default('rpi5_dns:zima_dns') }}"
   gather_facts: false
 
   vars:
