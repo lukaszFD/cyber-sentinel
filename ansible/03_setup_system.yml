@@ -192,24 +192,42 @@
     # host could route to that address; drop such packets first.
     # ============================================================
 
+    - name: "[03.2b.0] Guard script"
+      when: cs_int_ip | length > 0
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/cs-internal-guard
+        mode: '0755'
+        content: |
+          #!/bin/sh
+          # Managed by cyber-sentinel (03_setup_system.yml)
+          # Drops packets for the internal address that arrive on another NIC.
+          set -eu
+          ip={{ cs_int_ip }}
+          own=$(ip -o -4 addr show to "$ip/32" | awk '{print $2; exit}')
+          [ -n "$own" ] || { echo "no interface has $ip" >&2; exit 1; }
+          for i in $(ls /sys/class/net); do
+            case $i in lo|"$own"|docker*|br-*|veth*) continue;; esac
+            iptables -t raw -C PREROUTING -i "$i" -d "$ip" -j DROP 2>/dev/null \
+              || iptables -t raw -A PREROUTING -i "$i" -d "$ip" -j DROP
+          done
+      register: int_guard_script
+
     - name: "[03.2b.1] Internal address is reachable from its own interface only"
       when: cs_int_ip | length > 0
-      vars:
-        int_if: "{{ ansible_interfaces | map('replace', '-', '_') | map('regex_replace', '^', 'ansible_') | map('extract', vars)
-                    | selectattr('ipv4', 'defined') | selectattr('ipv4.address', 'equalto', cs_int_ip) | map(attribute='device') | first }}"
       ansible.builtin.copy:
         dest: /etc/systemd/system/cs-internal-guard.service
         mode: '0644'
         content: |
           [Unit]
-          Description=Cyber Sentinel: {{ cs_int_ip }} only via {{ int_if }}
+          Description=Cyber Sentinel: {{ cs_int_ip }} reachable on its own interface only
           Before=docker.service
-          After=network-pre.target
+          Wants=network-online.target
+          After=network-online.target
 
           [Service]
           Type=oneshot
           RemainAfterExit=yes
-          ExecStart=/bin/sh -c 'for i in $(ls /sys/class/net); do case $i in lo|{{ int_if }}|docker*|br-*|veth*) ;; *) iptables -t raw -C PREROUTING -i $i -d {{ cs_int_ip }} -j DROP 2>/dev/null || iptables -t raw -A PREROUTING -i $i -d {{ cs_int_ip }} -j DROP;; esac; done'
+          ExecStart=/usr/local/sbin/cs-internal-guard
 
           [Install]
           WantedBy=multi-user.target
@@ -220,7 +238,7 @@
       ansible.builtin.systemd_service:
         name: cs-internal-guard.service
         enabled: true
-        state: "{{ 'restarted' if int_guard is changed else 'started' }}"
+        state: "{{ 'restarted' if int_guard is changed or int_guard_script is changed else 'started' }}"
         daemon_reload: "{{ int_guard is changed }}"
 
     # ============================================================
