@@ -86,5 +86,5 @@
   when: "'app' in cs_roles"
 - import_playbook: 06_3_n8n_api_key.yml             # [00.3.4] Failure Guard: n8n API key + activation (after 04.6)
   when: "'app' in cs_roles"
-- import_playbook: 06_4_vault_pki_tls.yml           # [00.3.5] Nginx TLS from Vault PKI, renewal cron, Pi-hole Local DNS (prod)
+- import_playbook: 06_4_vault_pki_tls.yml           # [00.3.5] Nginx TLS from Vault PKI, renewal cron, Pi-hole Local DNS (prod, zima)
   when: "'app' in cs_roles"
