@@ -26,12 +26,14 @@
     # Port allowlist. Order in this list does NOT determine UFW rule
     # priority — UFW uses first-match top-down internally based on
     # rule type, not insertion order. Comments are visible via `ufw status`.
-    allow_ports:
-      - { port: 22,  proto: "tcp", comment: "SSH Management" }
-      - { port: 80,  proto: "tcp", comment: "Nginx HTTP Redirect" }
-      - { port: 443, proto: "tcp", comment: "Nginx HTTPS Proxy" }
-      - { port: 53,  proto: "udp", comment: "Pi-hole DNS UDP" }
-      - { port: 53,  proto: "tcp", comment: "Pi-hole DNS TCP" }
+    # SSH from ssh_allow_from (host var, kept in the vault file);
+    # default: anywhere.
+    allow_ports: >-
+      {{ [{'port': 22, 'proto': 'tcp', 'comment': 'SSH Management', 'from': ssh_allow_from | default('any')}]
+         + ([{'port': 80, 'proto': 'tcp', 'comment': 'Nginx HTTP Redirect'},
+             {'port': 443, 'proto': 'tcp', 'comment': 'Nginx HTTPS Proxy'}] if 'app' in cs_roles else [])
+         + ([{'port': 53, 'proto': 'udp', 'comment': 'Pi-hole DNS UDP'},
+             {'port': 53, 'proto': 'tcp', 'comment': 'Pi-hole DNS TCP'}] if 'dns' in cs_roles else []) }}
 
   tasks:
     # ============================================================
@@ -68,6 +70,7 @@
         rule: allow
         port: "{{ item.port | string }}"
         proto: "{{ item.proto }}"
+        from_ip: "{{ item.from | default('any') }}"
         comment: "{{ item.comment }}"
       loop: "{{ allow_ports }}"
 
@@ -78,3 +81,33 @@
       ufw:
         state: enabled
         policy: deny
+
+    # ============================================================
+    # SECTION 3 — sshd hardening (opt-in per host: cs_sshd_hardening)
+    # ------------------------------------------------------------
+    # Opt-in so existing hosts keep their sshd until switched over.
+    # ============================================================
+    - name: "[02.3.1] sshd drop-in: key only, no root, no agent/X11 forwarding"
+      when: cs_sshd_hardening | default(false) | bool
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-cyber-sentinel.conf
+        mode: '0644'
+        content: |
+          # Managed by cyber-sentinel (02_setup_security.yml)
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          AllowUsers {{ ansible_user }}
+          MaxAuthTries 3
+          X11Forwarding no
+          AllowAgentForwarding no
+          AllowTcpForwarding local
+          PermitTunnel no
+        validate: /usr/sbin/sshd -t -f %s
+      register: cs_sshd
+
+    - name: "[02.3.2] Reload sshd"
+      when: cs_sshd is changed
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded

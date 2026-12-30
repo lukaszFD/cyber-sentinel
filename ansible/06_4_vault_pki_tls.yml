@@ -92,7 +92,8 @@
 
     - name: "[06.4.0.5] Service list for the certificates"
       ansible.builtin.set_fact:
-        pki_gateway_cidr: "{{ pki_gateway_raw.stdout | trim }}/32"
+        # External Vault: it sees every call from this host as cs_int_ip.
+        pki_gateway_cidr: "{{ pki_gateway_raw.stdout | trim if 'vault' in cs_roles else cs_int_ip }}/32"
         pki_cert_services: >-
           {{ pki_cert_services | default([]) + [{'name': item.name,
              'common_name': (item.hostname | default(item.name)) ~ '.' ~ domain_suffix}] }}
@@ -627,7 +628,8 @@
       loop_control:
         label: "{{ item.1 }}.{{ hostvars[item.0].domain_suffix }} → {{ hostvars[item.0].ansible_host }}"
       # local_vm (127.0.0.1:2222) has no LAN address
-      when: not hostvars[item.0].ansible_host.startswith('127.')
+      # and in a split environment the names belong to the app host
+      when: not hostvars[item.0].ansible_host.startswith('127.') and 'app' in hostvars[item.0].cs_roles
 
     - name: "[06.4.9.3] Log in to the Pi-hole API"
       ansible.builtin.uri:

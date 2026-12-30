@@ -196,3 +196,39 @@
         owner: "100"
         group: "1000"
         mode: '0700'
+
+    # ============================================================
+    # SECTION 5 — Gateways to services on other hosts (cs_roles)
+    # ============================================================
+
+    - name: "[04.1.5.1] Gateway config directory"
+      when: "'app' in cs_roles and cs_roles | length < 3"
+      ansible.builtin.file:
+        path: "{{ remote_deploy_base }}/config/gateway"
+        state: directory
+        owner: "{{ deployment_user }}"
+        mode: '0755'
+
+    - name: "[04.1.5.2] Pi-hole gateway"
+      when: "'app' in cs_roles and 'dns' not in cs_roles"
+      ansible.builtin.template:
+        src: gateway_pihole.conf.j2
+        dest: "{{ remote_deploy_base }}/config/gateway/pihole.conf"
+        mode: '0644'
+      register: gw_pihole
+
+    - name: "[04.1.5.3] Vault gateway"
+      when: "'app' in cs_roles and 'vault' not in cs_roles"
+      ansible.builtin.template:
+        src: gateway_vault.conf.j2
+        dest: "{{ remote_deploy_base }}/config/gateway/vault.conf"
+        mode: '0644'
+      register: gw_vault
+
+    - name: "[04.1.5.4] Certificate of the external Vault"
+      when: "'app' in cs_roles and 'vault' not in cs_roles"
+      ansible.builtin.copy:
+        src: "{{ cs_vault_ca_file | expanduser }}"
+        dest: "{{ remote_deploy_base }}/config/gateway/vault-ca.crt"
+        mode: '0644'
+      register: gw_vault_ca

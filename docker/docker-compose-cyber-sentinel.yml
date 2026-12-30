@@ -2,6 +2,7 @@
 # started by 04.2. ${VAR} comes from .env (playbook 01).
 # Images are pinned in group_vars/all/images.yml; built services pin
 # their base image in the Dockerfile.
+# cs_roles (group_vars) selects the services of this host.
 # Network 10.10.10.0/24, static IPs; .100 is nginx-proxy (playbook 05).
 
 services:
@@ -18,6 +19,7 @@ services:
       - './config/unbound/unbound.conf:/etc/unbound/unbound.conf'
     restart: unless-stopped
 
+{% if 'dns' in cs_roles %}
   # [SVC.DNS.AD_BLOCK] Pi-hole — DNS for the LAN; upstream is Unbound (set by 04.6).
   # Its query log (pihole.log, extraLogging on) is the source of dns_queries:
   # /var/log/pihole is bind-mounted so dns_log_processor can read it.
@@ -38,6 +40,10 @@ services:
     ports:
       - "53:53/tcp"
       - "53:53/udp"
+{% if 'app' not in cs_roles %}
+      # UI + API for the app host only (network between the VMs)
+      - "{{ cs_int_ip }}:80:80"
+{% endif %}
     restart: unless-stopped
     depends_on:
       - unbound
@@ -49,7 +55,9 @@ services:
       dockerfile: Dockerfile.log_processor
     container_name: dns_log_processor
     depends_on:
+{% if 'app' in cs_roles %}
       - postgres_db
+{% endif %}
       - pihole
     networks:
       internal_network:
@@ -61,6 +69,8 @@ services:
       - './config/pihole/log:/var/log/pihole:ro'
     restart: unless-stopped
 
+{% endif %}
+{% if 'app' in cs_roles %}
   # [SVC.AUTOMATION] n8n — runs the AI decision workflow
   n8n:
     image: "{{ cs_images.n8n }}"
@@ -111,6 +121,11 @@ services:
       -c cron.database_name=cyber_intelligence
     volumes:
       - postgres_data:/var/lib/postgresql/data
+{% if 'dns' not in cs_roles %}
+    ports:
+      # dns_log_processor on the dns host (network between the VMs)
+      - "{{ cs_int_ip }}:5432:5432"
+{% endif %}
     networks:
       internal_network:
         ipv4_address: 10.10.10.9
@@ -159,6 +174,8 @@ services:
     cpus: 0.25
     restart: unless-stopped
 
+{% endif %}
+{% if 'vault' in cs_roles %}
   # [SVC.SECRETS] HashiCorp Vault — secrets for n8n; init/unseal by 06.1
   vault:
     image: "{{ cs_images.vault }}"
@@ -182,6 +199,43 @@ services:
     dns: 10.10.10.4
     restart: unless-stopped
 
+{% endif %}
+{% if 'app' in cs_roles and 'dns' not in cs_roles %}
+  # [SVC.GATEWAY.PIHOLE] Pi-hole runs on the dns host: forwards DNS and its
+  # API/UI under the usual in-stack address
+  pihole_gateway:
+    image: "{{ cs_images.nginx }}"
+    container_name: pihole-gateway
+    command: ["nginx", "-c", "/etc/nginx/gateway.conf", "-g", "daemon off;"]
+    networks:
+      internal_network:
+        ipv4_address: 10.10.10.4
+        aliases: [pihole]
+    volumes:
+      - ./config/gateway/pihole.conf:/etc/nginx/gateway.conf:ro
+    restart: unless-stopped
+
+{% endif %}
+{% if 'app' in cs_roles and 'vault' not in cs_roles %}
+  # [SVC.GATEWAY.VAULT] Vault runs outside this host: plain HTTP inside the
+  # stack, TLS with a pinned certificate on the way to it
+  vault_gateway:
+    image: "{{ cs_images.nginx }}"
+    container_name: vault-gateway
+    command: ["nginx", "-c", "/etc/nginx/gateway.conf", "-g", "daemon off;"]
+    ports:
+      # Loopback only (used by 06.x and cs-pki-renew)
+      - "127.0.0.1:8200:8200"
+    networks:
+      internal_network:
+        ipv4_address: 10.10.10.12
+        aliases: [hashicorp_vault]
+    volumes:
+      - ./config/gateway/vault.conf:/etc/nginx/gateway.conf:ro
+      - ./config/gateway/vault-ca.crt:/etc/nginx/vault-ca.crt:ro
+    restart: unless-stopped
+
+{% endif %}
   # [SVC.SECRETS.UNSEALER] vault_unsealer — DISABLED; unsealing is done by 06.1
   #  vault_unsealer:
   #    build:

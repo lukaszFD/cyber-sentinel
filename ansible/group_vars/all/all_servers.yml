@@ -52,6 +52,27 @@ domain_suffix: "prod"
 # extra server_names kept for one release after a rename; the PKI cert
 # does not cover them. Consumed by 05 (server blocks), 06.4 (PKI certs)
 # and the Pi-hole Local DNS sync (06.4, prod only).
+# ------------------------------------------------------------
+# [VARS.ROLES] Which parts of the stack this host runs
+# ------------------------------------------------------------
+# Default: everything on one host (prod, UAT, dev). A split environment
+# (VMs of sentinel-airlock) sets cs_roles per host in hosts.ini:
+#   dns    Unbound, Pi-hole, dns_log_processor
+#   app    Postgres, n8n, AI Config UI, Nginx (+ Unbound for lookups)
+#   vault  HashiCorp Vault as a container of this stack
+# On an app host without `dns` / `vault` small TCP gateways keep the
+# in-stack addresses (10.10.10.4 Pi-hole, 10.10.10.12 Vault), so
+# workflows, credentials and playbooks stay the same everywhere.
+#
+# Such hosts also need (host_vars/<host>/vault.yml, not in git):
+#   cs_int_ip          own address on the network between the VMs
+#   cs_dns_upstream    app: address of the dns host there
+#   cs_vault_upstream  app: address of the external Vault (TLS, :8200)
+#   cs_vault_ca_file   app: its certificate, on the control machine
+#   postgres_host      dns: address of the app host there
+cs_roles: [dns, app, vault]
+cs_int_ip: ""
+
 nginx_services:
   - { name: "pihole",          port: 80,   internal_host: "pihole" }
   - { name: "n8n",             port: 5678, internal_host: "n8n-server" }

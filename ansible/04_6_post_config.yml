@@ -121,6 +121,7 @@
     # ============================================================
 
     - name: "[04.6.2.1] Set Pi-hole admin password from Vault"
+      when: "'dns' in cs_roles"
       community.docker.docker_container_exec:
         container: pihole
         argv:
@@ -134,7 +135,7 @@
     - name: "[04.6.2.2] Confirm Pi-hole password update (debug)"
       ansible.builtin.debug:
         msg: "Pi-hole web interface password has been updated successfully."
-      when: pihole_pass_result.changed
+      when: "'dns' in cs_roles and (pihole_pass_result.changed)"
 
     # Pi-hole forwards straight to Unbound (10.10.10.2), and its own query
     # log (/var/log/pihole/pihole.log) is what dns_log_processor turns into
@@ -145,6 +146,7 @@
     # Must run after [04.6.2.1] (pihole container confirmed reachable) and
     # before [04.6.2.5]'s gravity rebuild.
     - name: "[04.6.2.3] Read current Pi-hole upstream, logging and listening settings"
+      when: "'dns' in cs_roles"
       community.docker.docker_container_exec:
         container: pihole
         argv: [pihole-FTL, --config, "{{ item.key }}"]
@@ -161,7 +163,7 @@
       loop: "{{ pihole_config_current.results }}"
       loop_control:
         label: "{{ item.item.key }} = {{ item.item.value }}"
-      when: (item.stdout | trim) != item.item.current
+      when: "'dns' in cs_roles and ((item.stdout | trim) != item.item.current)"
 
     # KNOWN ISSUE: path may need "config/" prefix to match 04.1 layout.
     # Reads adlists.txt from the repo, one URL per line. Empty lines
@@ -180,7 +182,7 @@
           "INSERT OR IGNORE INTO adlist (address, enabled, comment)
           VALUES ('{{ item.strip() }}', 1, 'Added by Ansible Sentinel');"
       loop: "{{ lookup('file', main_repo_source_dir + '/config/pihole/adlists.txt').splitlines() }}"
-      when: item.strip() | length > 0
+      when: "'dns' in cs_roles and (item.strip() | length > 0)"
       register: adlist_result
       until: adlist_result.rc == 0
       retries: 5
@@ -193,8 +195,7 @@
     - name: "[04.6.2.5] Refresh Pi-hole gravity database"
       ansible.builtin.shell:
         cmd: "docker exec pihole pihole -g"
-      run_once: true
-      when: adlist_result.changed
+      when: "'dns' in cs_roles and (adlist_result.changed)"
 
     # ============================================================
     # SECTION 3 — Initial admin account provisioning
@@ -210,6 +211,7 @@
     # so failed_when checks the exact message rather than widening
     # status_code blindly.
     - name: "[04.6.3.1] Initialize n8n owner account via API"
+      when: "'app' in cs_roles"
       ansible.builtin.uri:
         url: "http://localhost:5678/rest/owner/setup"
         method: POST
@@ -286,6 +288,7 @@
     # from_json | to_json re-serializes each file: it normalizes formatting
     # and validates that the source is parseable JSON before the import.
     - name: "[04.6.4.3] Stage workflow JSON files on host filesystem"
+      when: "'app' in cs_roles"
       ansible.builtin.copy:
         content: "{{ lookup('file', main_repo_source_dir ~ '/config/n8n/workflows/' ~ item) | from_json | to_json }}"
         dest: "/tmp/workflow_to_import_{{ idx }}.json"
@@ -295,6 +298,7 @@
         index_var: idx
 
     - name: "[04.6.4.4] Copy workflow files from host into n8n container"
+      when: "'app' in cs_roles"
       ansible.builtin.command:
         cmd: "docker cp /tmp/workflow_to_import_{{ idx }}.json n8n-server:/tmp/workflow_to_import_{{ idx }}.json"
       loop: "{{ n8n_workflow_files_to_import }}"
@@ -304,6 +308,7 @@
     # `-u node` runs as the n8n process user inside the container.
     # The CLI prints "Successfully imported X workflow(s)" on success.
     - name: "[04.6.4.5] Import workflows via n8n CLI"
+      when: "'app' in cs_roles"
       ansible.builtin.command:
         cmd: "docker exec -u node n8n-server n8n import:workflow --input=/tmp/workflow_to_import_{{ idx }}.json"
       register: cli_result
@@ -316,6 +321,7 @@
     # changed_when: false because cleanup is best-effort and shouldn't
     # mark the play as "changed" just for tidying up.
     - name: "[04.6.4.6] Remove staged workflow files (host + container)"
+      when: "'app' in cs_roles"
       ansible.builtin.shell:
         cmd: "rm -f /tmp/workflow_to_import_*.json && docker exec -u root n8n-server sh -c 'rm -f /tmp/workflow_to_import_*.json'"
       changed_when: false

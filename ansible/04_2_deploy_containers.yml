@@ -167,3 +167,14 @@
         chdir: "{{ remote_deploy_base }}"
       register: deploy_output
       changed_when: deploy_output.stderr is search(' (Created|Recreated|Started|Removed|Stopped)\\s*$', multiline=True)
+
+    # Compose does not notice a changed bind-mounted file.
+    - name: "[04.2.1.2] Restart gateways after a configuration change"
+      ansible.builtin.command: "docker restart {{ item.name }}"
+      changed_when: true
+      when: item.changed
+      loop:
+        - { name: pihole-gateway, changed: "{{ gw_pihole is defined and gw_pihole is changed }}" }
+        - { name: vault-gateway,  changed: "{{ (gw_vault is defined and gw_vault is changed) or (gw_vault_ca is defined and gw_vault_ca is changed) }}" }
+      loop_control:
+        label: "{{ item.name }}"

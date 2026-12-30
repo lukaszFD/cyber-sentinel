@@ -1,0 +1,12 @@
+# vault-gateway (04.1): 10.10.10.12:8200 on this host → external Vault over TLS
+events {}
+stream {
+    server {
+        listen 8200;
+        proxy_pass {{ cs_vault_upstream }}:8200;
+        proxy_ssl on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/nginx/vault-ca.crt;
+        proxy_ssl_name vault;
+    }
+}
