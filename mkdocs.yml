@@ -46,6 +46,7 @@ plugins:
 nav:
   - Home: index.md
   - Architecture: architecture.md
+  - "Platforms & Layouts": platforms.md
   - Deployment: deployment.md
   - "Docker Compose": docker-compose.md
   - "Sandbox":

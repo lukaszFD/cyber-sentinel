@@ -23,13 +23,14 @@ The whole stack is deployed with Ansible from a control machine. One master play
 
 ## Inventory
 
-`ansible/hosts.ini` defines four environments:
+`ansible/hosts.ini` defines five environments. Production and `vm-zima` are split into two hosts each ([Platforms and Layouts](platforms.md)):
 
 | Group | Host | Purpose | Domain suffix | SSH login |
 |---|---|---|---|---|
-| `rpi5-prod` | `rpi5` | production, Raspberry Pi 5 | `.prod` | YubiKey (touch + PIN) |
+| `rpi5-prod` | `rpi5_app`, `rpi5_dns` | production, VMs on a Raspberry Pi 5 (`arm64`) | `.prod` | YubiKey (touch + PIN) |
 | `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox (`192.168.0.7`): the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
 | `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
+| `vm-zima` | `zima_app`, `zima_dns` | spare, VMs on a ZimaBoard 2 (`amd64`) | `.zima` | YubiKey (touch + PIN) |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
 
 The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's Vault PKI issues its TLS certificates for those names only (playbook 06.4, see [TLS certificates](#tls-certificates)).
@@ -41,7 +42,7 @@ Every playbook targets `all_servers`. Without `--limit` the run hits every envir
 
 ## Secrets
 
-Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`dev_vm`, `uat_vm`, `rpi5`). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
+Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`dev_vm`, `uat_vm`, `rpi5_app`, `rpi5_dns`, …). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
 
 | Part of the file | Holds |
 |---|---|
@@ -50,7 +51,7 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys). All `vault.yml` files are git-ignored.
+Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5_app`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
 
 ```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — shared keys"
 ansible_become_password: ""        # omit if the user has passwordless sudo
@@ -102,7 +103,7 @@ vault_n8n_token_accessor: ""
 Encrypt each host's file and keep the password in `ansible/.vault_pass` (ignored by git, referenced from `ansible.cfg`):
 
 ```bash
-ansible-vault create ansible/host_vars/rpi5/vault.yml      # and host_vars/uat_vm/, host_vars/dev_vm/
+ansible-vault create ansible/host_vars/rpi5_app/vault.yml  # and one for every other host
 echo "your_passphrase" > ansible/.vault_pass && chmod 600 ansible/.vault_pass
 ```
 

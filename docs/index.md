@@ -65,6 +65,7 @@
     <img alt="Nginx" src="https://img.shields.io/badge/Proxy-Nginx%20TLS-009639?style=flat-square&logo=nginx&logoColor=white" style="margin-left:6px;">
     <img alt="Python" src="https://img.shields.io/badge/Language-Python-3776AB?style=flat-square&logo=python&logoColor=white" style="margin-left:6px;">
     <img alt="Raspberry Pi" src="https://img.shields.io/badge/Raspberry%20Pi-5-A22846?style=flat-square&logo=raspberrypi&logoColor=white" style="margin-left:6px;">
+    <img alt="Architectures" src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-555555?style=flat-square" style="margin-left:6px;">
   </p>
 
 </div>
@@ -86,7 +87,7 @@ Cyber Sentinel turns raw DNS traffic into decisions. Every new domain seen on th
 * **Noise filtering:** Tranco top domains, a manual allow-list and trusted infrastructure are skipped before any API call; the VirusTotal free quota is paced in the database.
 * **Second look:** *Deep Recon* re-assesses high-scored verdicts with domain age (RDAP), certificate history (crt.sh) and a urlscan.io page scan, and e-mails when the score should change.
 * **Configuration outside the workflow:** thresholds, prompts (versioned), allow-lists and threat levels are edited in the **AI Config** web UI and stored in the database — the workflow only reads them. Every change is audited.
-* **Hardened infrastructure:** Raspberry Pi 5, Docker images pinned by digest, Nginx with TLS in front of every service, deployed end-to-end with Ansible.
+* **Hardened infrastructure:** `arm64` (Raspberry Pi 5) and `amd64` (x86) from [one code base](platforms.md), on one host or split into virtual machines, Docker images pinned by digest, Nginx with TLS in front of every service, deployed end-to-end with Ansible.
 
 ---
 
@@ -102,6 +103,11 @@ Cyber Sentinel turns raw DNS traffic into decisions. Every new domain seen on th
   <div style="padding: 1rem 1.1rem; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 8px;">
     <strong>🚀 <a href="deployment/">Deployment</a></strong><br>
     <span style="font-size: 0.875rem; color: var(--md-default-fg-color--light);">Ansible IaC — one command, modular playbooks</span>
+  </div>
+
+  <div style="padding: 1rem 1.1rem; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 8px;">
+    <strong>🧩 <a href="platforms/">Platforms &amp; Layouts</a></strong><br>
+    <span style="font-size: 0.875rem; color: var(--md-default-fg-color--light);">x86 and ARM from one code base, one host or separate VMs</span>
   </div>
 
   <div style="padding: 1rem 1.1rem; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 8px;">

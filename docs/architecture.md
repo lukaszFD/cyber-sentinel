@@ -6,7 +6,7 @@ hide:
 
 # Architecture
 
-Cyber Sentinel runs as one Docker Compose stack on a Raspberry Pi 5 (`arm64`); the same stack runs on `amd64` for testing. Everything is deployed with Ansible. PostgreSQL is the only database.
+Cyber Sentinel runs on `arm64` (Raspberry Pi 5) and `amd64` (x86) from the same code, either as one Docker Compose stack on one host or split into virtual machines ([Platforms and Layouts](platforms.md)). Everything is deployed with Ansible. PostgreSQL is the only database.
 
 ![Cyber Sentinel — data flow and decision points](assets/cyber_sentinel_flow.svg){ width="900" }
 

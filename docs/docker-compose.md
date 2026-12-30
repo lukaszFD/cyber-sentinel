@@ -17,6 +17,8 @@ All containers share one bridge network, `internal_network` (`10.10.10.0/24`), w
 | `.12` | `vault` | registry | Secrets for n8n |
 | `.100` | `nginx-proxy` | registry | TLS reverse proxy — started by playbook 05, not by compose |
 
+In a [split environment](platforms.md) every host runs only the services of its roles. On the `app` host `pihole-gateway` (`.4`) and `vault-gateway` (`.12`) then stand in for Pi-hole and Vault, and the host has an Unbound of its own.
+
 DNS path: `client → pihole → unbound → internet`. `.3` is free (it was `passive_dns`, removed in favour of Pi-hole's own log); `.11` is free (it was `grafana`, removed in v2.5.1); `.5`, `.10`, `.13`, `.14` and `.16` are free since v2.7.0 (`sandbox_log_processor`, `portainer`, `prometheus`, `node_exporter`, `sandbox-pihole`, #168).
 
 The browser sandbox networks (`sandbox_network`, `sandbox_egress`) were removed with the sandbox in v2.7.0.
