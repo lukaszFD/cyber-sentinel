@@ -35,7 +35,7 @@ set -euo pipefail
 # --- Your inventory ---
 SSH_USER="hunter"
 DEV_VM_HOST="192.168.0.5"
-PROD_HOST="192.168.0.2"
+PROD_HOST="192.0.2.44"
 # YubiKey PKCS#11 module, same as your normal SSH login
 # (ssh -I /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so hunter@...)
 PKCS11_MODULE="/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"

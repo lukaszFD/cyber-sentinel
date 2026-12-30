@@ -21,7 +21,7 @@
 #
 # pgAdmin: Tools -> Import/Export Servers -> Import -> pgadmin-servers.json
 # (this folder). Database cyber_intelligence, user hunter (app role, postgres_user), password =
-# vault_postgres_password from ansible/host_vars/<dev_vm|rpi5>/vault.yml.
+# vault_postgres_password from ansible/host_vars/<dev_vm|rpi5_app>/vault.yml.
 #
 # Stop the tunnel with Ctrl+C.
 # ============================================================
@@ -31,7 +31,7 @@ set -euo pipefail
 # --- Inventory ---
 SSH_USER="hunter"
 DEV_VM_HOST="192.168.0.5"
-PROD_HOST="192.168.0.2"
+PROD_HOST="192.0.2.44"
 PKCS11_MODULE="/opt/homebrew/lib/opensc-pkcs11.so"
 # -----------------
 
