@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [v3.0.0](#v300) | In preparation | not released yet | Separate virtual machines on Incus for DNS, the application, Vault and remote access; one code base for `amd64` and `arm64`; the machine and its VMs are built from this repository |
 | [v2.7.0](#v270) | Stable | 22 December 2026 | AI Config UI redesign (grouped menu, Overview, Pipeline settings as the path of a domain, Verdicts page, live setting checks), link checks on the Sandbox page, long-term facts in `cyber_sentinel_dw`, audit attribution and locked prompt versions, one `ai_model` setting; Prometheus, Portainer and the browser sandbox removed |
 | [v2.6.2](#v262) | Stable | 10 December 2026 | `ai_enabled` switch (rule-only verdicts without Gemini), image bumps (n8n 2.50.9, Trivy image alerts 1027 → 704), Python 3.13 in the self-built images, n8n Vault token renewed instead of re-minted and never printed, CI scanners and tests |
 | [v2.6.1](#v261) | Stable | 9 December 2026 | Idempotent deploy (Postgres no longer restarts on every run), pinned Postgres base image with a collation check, one e-mail per verdict from Deep Recon, Deep Recon domain age, `N8N_PROXY_HOPS`, animated architecture diagram |
@@ -19,6 +20,68 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 | [v1.0.2-rc1](#v102-rc1) | Release candidate | 5 May 2026 | 1–5 threat scale, partitioning, unified Vault playbook |
 | [v1.0.1](#v101) | Release | — | Ansible deployment |
 | [v1.0.0](#v100) | Release | — | First version |
+
+---
+
+## v3.0.0
+
+!!! note "In preparation"
+    Runs in production on a Raspberry Pi 5. It is released after the tests on dev and UAT ([#181](https://github.com/lukaszFD/cyber-sentinel/issues/181)); progress: [milestone v3.0.0](https://github.com/lukaszFD/cyber-sentinel/milestone/7).
+
+Cyber Sentinel can now run in separate virtual machines, on x86 and on ARM, and this repository builds those machines too. It is a major version because production moves from one host into VMs and every host needs a file v2.7.0 did not have. The one-host layout stays and is still the default. There is no in-place upgrade from one host to VMs: the VMs are new and the database is moved with a dump.
+
+### Infrastructure ([#177](https://github.com/lukaszFD/cyber-sentinel/issues/177))
+
+- **New folder `infrastructure/`**: Ansible sets up the Incus host, OpenTofu creates the VMs, Ansible sets up Tailscale and HashiCorp Vault in theirs. It came from the repository `sentinel-airlock`.
+- **Two deployment steps** ([Deployment](deployment.md#run)): `INCUS_HOST=<host> infrastructure/deploy.sh` for the machine, then `ansible/00_main.yml --limit <group>` for the application. The first one has no default host, so no run reaches production by accident.
+- **Four VMs**: DNS (Pi-hole, Unbound), the application (n8n, PostgreSQL, AI Config UI, Nginx), Vault on a network that exists only inside the host, and remote access through Tailscale. Vault opens itself after a restart.
+- Acceptance test `infrastructure/tests/test_infrastructure.yml`, read-only.
+
+### One code base for amd64 and arm64 ([#178](https://github.com/lukaszFD/cyber-sentinel/issues/178))
+
+- `cs_roles` (`dns`, `app`, `vault`; default all three) selects what a host runs. On an application host two small gateways, `pihole-gateway` and `vault-gateway`, keep the usual addresses, so workflows and credentials are the same in both layouts.
+- Pi-hole's Local DNS records moved from playbook 06.4 to the new **06.5**, which also works on a separate DNS host.
+- 03 frees port 53 on hosts with `systemd-resolved` and installs `cron`, which cloud images lack.
+- New page [Platforms and Layouts](platforms.md) with an animated diagram of the VMs and the way in from outside.
+
+### Fixes
+
+- **Unbound recovers after a break of the internet connection** ([#179](https://github.com/lukaszFD/cyber-sentinel/issues/179)): it kept answering `SERVFAIL` for up to 15 minutes after a router restart, now it asks the name servers again within about a minute.
+
+### Security
+
+- **Host addresses left the repository** ([#180](https://github.com/lukaszFD/cyber-sentinel/issues/180)): `ansible_host` is in `ansible/host_vars/<host>/local.yml`, which git ignores.
+- 06.1 initialises Vault over its API and no longer writes the answer with the keys to Ansible's log.
+- **Known and open:** HIGH/CRITICAL findings in the images ([#174](https://github.com/lukaszFD/cyber-sentinel/issues/174)), a time source for the Vault VM ([#182](https://github.com/lukaszFD/cyber-sentinel/issues/182)), DNSSEC validation in Unbound ([#183](https://github.com/lukaszFD/cyber-sentinel/issues/183)).
+
+### Upgrading from v2.7.0
+
+**Every host, before anything else:** copy `ansible/host_vars/<host>/local.yml.example` to `local.yml` and enter the host's address.
+
+=== "Stay on one host"
+
+    No new key in `vault.yml`. 04.6 imports the workflows **inactive**: note the published ones first and publish them again afterwards.
+
+    ```bash
+    docker exec n8n-server n8n list:workflow --active=true      # on the host
+    ansible-playbook 00_main.yml --limit <group>                # from ansible/
+    ```
+
+=== "Move into VMs"
+
+    Do it on a spare machine or with a complete backup: the host is set up again and DNS is down meanwhile.
+
+    1. Unpublish the workflows on the old host. Then save, away from the host, a dump of the database (`pg_dump -Fc cyber_intelligence`), Pi-hole's settings (Teleporter), the Vault keys and `.env`. Check that the dump opens with `pg_restore --list`.
+    2. Fill in `infrastructure/ansible/host_vars/` and run step 1 of the [deployment](deployment.md#step-1-the-machine-and-its-vms).
+    3. Set up the two hosts and their extra keys as in [Deploying the split layout](platforms.md#deploying-the-split-layout) and run step 2. Save the Vault keys it prints.
+    4. On the application host: stop `n8n-server` and `ai-config-ui`, create `cyber_intelligence` again, restore the dump with `--no-owner --no-privileges`, restart `postgres_db`, then run 04.3 and 04.5 and start both containers.
+    5. Import the Teleporter file, publish the workflows, point the router's DNS and Tailscale at the new DNS host.
+
+### Tested
+
+- **Production** (Raspberry Pi 5, `arm64`, 30–31 December 2026): new VM layout with the restored database; acceptance test of the VMs 9/9; `tofu plan` from this repository reports *No changes*; all web UIs answer, at home and through Tailscale.
+- **Unbound** ([#179](https://github.com/lukaszFD/cyber-sentinel/issues/179)): baseline 25 of 27 names still failed 20 s after a break, with the new settings all 27 resolved.
+- **Open:** dev and UAT ([#181](https://github.com/lukaszFD/cyber-sentinel/issues/181)), a second full run of both steps (idempotency) on production, the upgrade on one host.
 
 ---
 

@@ -1,6 +1,13 @@
 # Deployment
 
-The whole stack is deployed with Ansible from a control machine. One master playbook, `00_main.yml`, runs every step in order; each step can also be re-run on its own.
+Everything is deployed from this repository, from a control machine. Which steps you need depends on the [layout](platforms.md#layouts):
+
+| Step | Command | What it does | Needed for |
+|---|---|---|---|
+| 1. The machine | `INCUS_HOST=rpi5_host infrastructure/deploy.sh` | Incus, the virtual machines, Tailscale, the Vault VM | split into VMs |
+| 2. The application | `ansible/00_main.yml --limit rpi5-prod` | Pi-hole, Unbound, n8n, PostgreSQL, the web UIs | both layouts |
+
+Step 1 is needed again only when the machine or a VM changes (size, addresses, Tailscale, Vault VM). Everyday updates of Cyber Sentinel are step 2 alone. The commands are under [Run](#run).
 
 ## Requirements
 
@@ -116,6 +123,31 @@ The first run of playbook 06.1 on a host initialises its HashiCorp Vault and pri
     On an initialized Vault, 06.1 reads the token n8n actually uses from its "HashiCorp Vault account" credential and renews it, even when `vault_n8n_token_accessor` is missing in host_vars (it then prints the accessor to add). It never mints a token on a re-run unless asked: when n8n's token is revoked or expired, run 06.1 and 06.2 together with `-e n8n_vault_token_mint=true`. Leftover `n8n-readonly` tokens are listed at the end of 06.1; `ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit <host>` shows them and `-e n8n_vault_revoke_orphans=true` revokes every one except n8n's.
 
 ## Run
+
+### Step 1 — the machine and its VMs
+
+Only for the layout split into VMs; skip it when everything runs on one host. Preparation (site values, secrets, the first run on a Raspberry Pi) is in [`infrastructure/README.md`](https://github.com/lukaszFD/cyber-sentinel/tree/main/infrastructure).
+
+```bash
+INCUS_HOST=rpi5_host infrastructure/deploy.sh      # from the top folder of the repository
+```
+
+The script runs three parts in order: Ansible sets up the Incus host, OpenTofu creates the VMs, Ansible sets up Tailscale and Vault inside theirs. The host has to be named, there is no default: a run without `INCUS_HOST` stops before it changes anything. A run with nothing to change leaves the VMs alone.
+
+Look before you change a host that is in use:
+
+```bash
+INCUS_HOST=rpi5_host infrastructure/terraform/incus/tf.sh plan      # "No changes" or a list
+cd infrastructure/ansible
+ansible-playbook -e incus_host=rpi5_host ../tests/test_infrastructure.yml   # read-only check
+```
+
+!!! danger "Read the plan"
+    A VM that the plan wants to **replace** or **destroy** loses its disk, with the database, Vault or the remote access on it. Stop and find out why first.
+
+### Step 2 — the application
+
+`00_main.yml` runs every playbook in order; each one can also be re-run on its own.
 
 ```bash
 cd ansible

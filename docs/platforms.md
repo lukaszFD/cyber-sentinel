@@ -116,7 +116,7 @@ The last two rows are handled by `infrastructure/`.
 
 ## Deploying the split layout
 
-1. **Create the host and the VMs** with `INCUS_HOST=<host> infrastructure/deploy.sh` (see `infrastructure/README.md`). It also installs Vault, but does not initialise it.
+1. **Create the host and the VMs** with `INCUS_HOST=<host> infrastructure/deploy.sh` ([step 1 of the deployment](deployment.md#step-1-the-machine-and-its-vms)). It also installs Vault, but does not initialise it.
 2. **Inventory:** two hosts in one group, each with its role.
 
     ```ini title="ansible/hosts.ini"
