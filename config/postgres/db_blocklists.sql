@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — Own blocklists (sentinel-blocklists) — POSTGRES
+-- Version: 1.4 (v_blocklist_ai_queue ignores queries of excluded_clients)
 -- Version: 1.3 (index on blocklist_classifications.prompt_version, #75)
 -- Version: 1.2 (malicious list header mentions browser sandbox hits, v2.5.1)
 -- Version: 1.1 (source 'sandbox': browser sandbox hits on the malicious list;
@@ -280,6 +281,8 @@ WITH seen AS MATERIALIZED (
                     '224.0.0.0/4', '240.0.0.0/4']::inet[]))
             ELSE FALSE
           END
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.excluded_clients ec
+                      WHERE ec.is_active AND ec.ip = dq.source_ip)
     GROUP BY 1
 )
 SELECT s.fqdn,

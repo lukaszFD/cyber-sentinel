@@ -60,6 +60,7 @@ Each main verdict records `prompt_sha256`, the hash of the template text it was 
 
 - **Only after the VirusTotal gate.** Only domains with at least `vt_gate_min_malicious` detections reach the AI. Clean traffic (the vast majority) is scored by rules only and never sent.
 - **Allow-list.** Tranco top domains and the allow-list are skipped before any API call.
+- **Excluded devices.** Domains only an excluded device asks for, such as a work laptop, are skipped too (AI Config UI → Allow-list).
 - **Owner's own key.** Gemini is used through the owner's own API key; Google's API terms apply to that key.
 
 The accepted risk is reviewed with the kill criterion below.

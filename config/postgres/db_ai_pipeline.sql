@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 3.0.0 (Section 7e: excluded_clients — devices whose DNS queries
+--               are never sent to external services)
 -- Version: 2.7.0 (Section 11: v_verdicts_ui — read-only verdicts for the AI Config UI, #76)
 -- Version: 2.7.0 (Section 5b: verdict_audit.proposed_score and prompt_sha256,
 --               index for the used-prompt-version lock, #75)
@@ -41,6 +43,7 @@
 --                           are never sent to VirusTotal
 --   domain_allowlist_exclusions  free-subdomain platforms, never allow-listed
 --   sp_sync_domain_allowlist()   weekly delta load from the staging table
+--   excluded_clients        devices whose DNS queries are never analysed
 --   v_pending_observables   work queue of the main workflow
 --   claim_next_observable() next observable from the queue, only when the
 --                           VirusTotal budget allows it (v_vt_budget)
@@ -878,6 +881,24 @@ OUTPUT (fields of the structured response)
     ON CONFLICT (version) DO NOTHING;
 
 -- ============================================
+-- SECTION 7e: EXCLUDED DEVICES
+-- ============================================
+-- LAN clients (by IP address, as in dns_queries.source_ip) whose queries
+-- must not leave the house: v_pending_observables and v_blocklist_ai_queue
+-- (db_blocklists.sql) do not count their rows, so a domain only these
+-- devices ask for never reaches VirusTotal, Shodan, urlscan.io, Gemini or
+-- the published lists. A domain another device asks for too is analysed.
+-- Typical use: a work laptop that looks up its employer's internal names.
+-- Edited in the AI Config UI (Allow-list page). Empty by default.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.excluded_clients (
+    ip         TEXT PRIMARY KEY CHECK (ip = host(ip::inet)),
+    note       TEXT,
+    is_active  BOOLEAN   NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+GRANT SELECT ON cyber_sentinel_ai.excluded_clients TO "{{ postgres_user }}";
+
+-- ============================================
 -- SECTION 8: WORK QUEUE
 -- ============================================
 -- Distinct domain + IP pairs seen in DNS traffic that have not been
@@ -885,6 +906,7 @@ OUTPUT (fields of the structured response)
 -- Tailscale (100.64/10) and non-IPv4 answers are skipped. Newest first.
 -- Allow-listed domains (Section 7b) are skipped when allowlist_enabled = 1;
 -- the check runs on the grouped rows, i.e. once per distinct domain + IP.
+-- Queries of excluded devices (Section 7e) are not counted.
 -- The workflow reads it through claim_next_observable() (Section 8b).
 
 CREATE OR REPLACE VIEW cyber_sentinel_ai.v_pending_observables AS
@@ -909,6 +931,8 @@ WITH candidates AS MATERIALIZED (
                     '224.0.0.0/4', '240.0.0.0/4']::inet[]))
             ELSE FALSE
           END
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.excluded_clients ec
+                      WHERE ec.is_active AND ec.ip = dq.source_ip)
     GROUP BY dq.domain, dq.response_ip
 )
 SELECT c.*

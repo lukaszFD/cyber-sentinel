@@ -97,7 +97,7 @@ the other service names.
 |--------|--------|
 | `ai_settings` | `SELECT`, `UPDATE(value)` only — no INSERT/DELETE (a missing key makes `setting()` raise and stops the workflow) |
 | `prompt_templates` | full DML; the **active** version cannot be edited or deleted, and exactly one version must be active at commit (DB triggers) |
-| `trusted_infrastructure`, `domain_allowlist_exclusions` | full DML |
+| `trusted_infrastructure`, `domain_allowlist_exclusions`, `excluded_clients` | full DML |
 | `domain_allowlist` | `SELECT`; changes only through `v_manual_allowlist` (`source = 'manual'` rows, `WITH CHECK OPTION`) — Tranco rows are untouchable |
 | `dic_threat_levels` | `SELECT`, `UPDATE(description, action_recommended, is_malicious_flag)` — no INSERT/DELETE; malicious levels must stay a contiguous top range (deferred trigger) |
 | `config_change_log` | `SELECT` only; append-only for everyone except superusers |

@@ -97,6 +97,7 @@ erDiagram
 | `trusted_infrastructure` | Big providers (by AS owner or domain) whose low-detection noise is ignored and whose score is capped. |
 | `domain_allowlist` | Domains never sent for analysis: Tranco top list (weekly) plus manual entries. |
 | `domain_allowlist_exclusions` | Platforms where anyone can publish under a subdomain (`github.io`, `ngrok.io`, …). They override Tranco entries. |
+| `excluded_clients` | Devices, by IP address, whose DNS queries are never sent to external services, for example a work laptop. Domains that another device asks for too are still analysed, and so is everything after the device gets a new address: a known company domain belongs in the manual allow-list. |
 | `v_manual_allowlist` | The only way to edit the allow-list from the UI — manual rows only. |
 | `blocklist_name_patterns` | Name fragments (`telemetry`, `track`, …) that make a domain a candidate for AI classification. |
 | `blocklist_prompt_templates` | Versioned system prompt for the blocklist classifier. Exactly one version is active. |
@@ -106,7 +107,7 @@ erDiagram
 
 | Object | What it does |
 |---|---|
-| `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains and pairs analysed in the last `cache_ttl_days`. |
+| `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
@@ -121,7 +122,7 @@ erDiagram
 | `pihole_block_log` | Every automatic Pi-hole block attempt and its result. |
 | `v_pending_recon` | Deep Recon queue: verdicts with score ≥ `recon_min_score` from the last `recon_lookback_days`, without a recent recon of the same domain. Empty while `recon_enabled = 0`. |
 | `deep_recon` | One row per re-assessed verdict: domain age and registrar (RDAP), certificate history (crt.sh), page scan (urlscan.io links and facts), and the analyst's result — page type, brand, credential harvesting, confirms / contradicts, proposed score and reason (`score_changed` when it differs from the verdict). |
-| `v_blocklist_ai_queue` | Domains waiting for blocklist classification: pattern match, enough queries, not classified, not on a list, not manually allow-listed. |
+| `v_blocklist_ai_queue` | Domains waiting for blocklist classification: pattern match, enough queries, not classified, not on a list, not manually allow-listed, asked for by a device that is not excluded. |
 | `blocklist_classifications` | One AI answer per domain: category, vendor, confidence, breakage risk, reason. A domain here is not sent to the AI again. |
 | `v_blocklist_published` | Approved, not expired, not manually allow-listed entries — exactly what goes into the files. |
 | `blocklist_publish_log` | One row per publish run: dry run, no change, published (with pull request) or error. |

@@ -1764,6 +1764,17 @@ def _normalize_domain(value):
     return d
 
 
+def _normalize_client_ip(value):
+    v = (value or "").strip()
+    try:
+        ip = ipaddress.ip_address(v)
+    except ValueError:
+        raise ValueError(f"'{v}' is not a single IP address (e.g. 192.0.2.24).") from None
+    if ip.is_unspecified or ip.is_loopback or ip.is_multicast:
+        raise ValueError(f"{ip} is not the address of a device in your network.")
+    return str(ip)
+
+
 def _allowlist_reason(check):
     """One sentence explaining the verdict of is_allowlisted() (mirrors its precedence rule)."""
     active = [m for m in check["matches"] if m["is_active"]]
@@ -1832,6 +1843,22 @@ def allowlist_page():
                                      "RETURNING domain", (request.form["domain"],)).fetchone()
                     if r:
                         flash(f"Deleted exclusion {r['domain']}.", "ok")
+                elif action == "add_client":
+                    ip = _normalize_client_ip(request.form.get("ip"))
+                    note = request.form.get("note", "").strip() or None
+                    conn.execute("INSERT INTO excluded_clients (ip, note) VALUES (%s, %s)", (ip, note))
+                    flash(f"Added device {ip} — domains only it asks for are no longer analysed.", "ok")
+                elif action == "toggle_client":
+                    r = conn.execute("UPDATE excluded_clients SET is_active = NOT is_active "
+                                     "WHERE ip = %s RETURNING ip, is_active",
+                                     (request.form["ip"],)).fetchone()
+                    if r:
+                        flash(f"{r['ip']}: {'excluded' if r['is_active'] else 'analysed again'}.", "ok")
+                elif action == "delete_client":
+                    r = conn.execute("DELETE FROM excluded_clients WHERE ip = %s RETURNING ip",
+                                     (request.form["ip"],)).fetchone()
+                    if r:
+                        flash(f"Deleted device {r['ip']} — its domains are analysed again.", "ok")
                 else:
                     abort(400)
         except (ValueError, KeyError) as exc:
@@ -1865,11 +1892,12 @@ def allowlist_page():
                 flash(str(exc), "error")
         manual = conn.execute("SELECT * FROM v_manual_allowlist ORDER BY is_active DESC, domain").fetchall()
         exclusions = conn.execute("SELECT * FROM domain_allowlist_exclusions ORDER BY domain").fetchall()
+        clients = conn.execute("SELECT * FROM excluded_clients ORDER BY is_active DESC, ip").fetchall()
         stats = conn.execute("SELECT source, is_active, count(*) AS n FROM domain_allowlist "
                              "GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
         syncs = conn.execute("SELECT * FROM domain_allowlist_sync_log "
                              "ORDER BY started_at DESC LIMIT 5").fetchall()
-    return render_template("allowlist.html", manual=manual, exclusions=exclusions, stats=stats,
+    return render_template("allowlist.html", manual=manual, exclusions=exclusions, clients=clients, stats=stats,
                            syncs=syncs, check=check, check_domain=check_domain)
 
 

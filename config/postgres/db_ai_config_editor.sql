@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 1.10 (excluded_clients: devices never analysed, Allow-list page)
 -- Version: 1.9 (ad-hoc link scan: SELECT on adhoc_scans, EXECUTE adhoc_scan_request, #171)
 -- Version: 1.8 (SELECT on v_verdicts_ui for the Verdicts page, #76)
 -- Version: 1.7 (prompt versions used by verdicts are locked; prompt_use_count(), #75)
@@ -22,6 +23,7 @@
 --   cyber_sentinel_ai.prompt_templates         SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.trusted_infrastructure   SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist_exclusions SELECT, INSERT, UPDATE, DELETE
+--   cyber_sentinel_ai.excluded_clients         SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist         SELECT only (Tranco rows are
 --                                              owned by the weekly sync)
 --   cyber_sentinel_ai.v_manual_allowlist       SELECT, INSERT, UPDATE, DELETE
@@ -239,6 +241,7 @@ BEGIN
             ('cyber_sentinel_ai', 'trusted_infrastructure',      'id'),
             ('cyber_sentinel_ai', 'domain_allowlist',            'domain'),
             ('cyber_sentinel_ai', 'domain_allowlist_exclusions', 'domain'),
+            ('cyber_sentinel_ai', 'excluded_clients',            'ip'),
             ('cyber_sentinel',    'dic_threat_levels',           'score')
         ) AS v(schema_name, table_name, pk)
     LOOP
@@ -614,6 +617,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.prompt_templates      
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.trusted_infrastructure      TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.domain_allowlist_exclusions TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.v_manual_allowlist          TO "{{ ai_config_db_user }}";
+GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.excluded_clients            TO "{{ ai_config_db_user }}";
 
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist          TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist_sync_log TO "{{ ai_config_db_user }}";
