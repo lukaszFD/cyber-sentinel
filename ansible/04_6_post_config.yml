@@ -165,6 +165,29 @@
         label: "{{ item.item.key }} = {{ item.item.value }}"
       when: "'dns' in cs_roles and ((item.stdout | trim) != item.item.current)"
 
+    # Lists dropped from adlists.txt stay in an existing Pi-hole until they
+    # are deleted there. adlists_removed.txt names them (duplicates of other
+    # lists, or sources that no longer answer). Only rows this playbook added
+    # are deleted, so a list the user added by hand stays. The refresh in
+    # [04.6.2.5] then drops their domains.
+    - name: "[04.6.2.4] Delete retired adlists from Pi-hole gravity database"
+      ansible.builtin.shell:
+        cmd: >
+          sqlite3 -cmd ".timeout 10000" {{ remote_deploy_base }}/pihole/gravity.db
+          "BEGIN IMMEDIATE;
+          DELETE FROM adlist_by_group WHERE adlist_id IN (SELECT id FROM adlist
+          WHERE address = '{{ item.strip() }}' AND comment = 'Added by Ansible Sentinel');
+          DELETE FROM adlist
+          WHERE address = '{{ item.strip() }}' AND comment = 'Added by Ansible Sentinel';
+          SELECT 'deleted=' || changes(); COMMIT;"
+      loop: "{{ lookup('file', main_repo_source_dir + '/config/pihole/adlists_removed.txt').splitlines() }}"
+      when: "'dns' in cs_roles and (item.strip() | length > 0)"
+      register: adlist_removed
+      until: adlist_removed.rc == 0
+      retries: 5
+      delay: 3
+      changed_when: "'deleted=1' in adlist_removed.stdout"
+
     # KNOWN ISSUE: path may need "config/" prefix to match 04.1 layout.
     # Reads adlists.txt from the repo, one URL per line. Empty lines
     # are skipped. The INSERT OR IGNORE prevents duplicate-key errors
