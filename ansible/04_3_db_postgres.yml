@@ -2,7 +2,7 @@
 # ============================================================
 # Cyber Sentinel — Playbook 04.3 — Postgres Schema Initialization
 # ============================================================
-# Purpose:    Renders the three Postgres scripts through Jinja2
+# Purpose:    Renders the Postgres scripts through Jinja2
 #             ({{ postgres_user }} / {{ vault_postgres_password }} for the
 #             n8n app role), pushes them into the running postgres_db
 #             container and executes them IN ORDER:
@@ -25,6 +25,8 @@
 #                                                 `cyber_sentinel_sandbox`: events,
 #                                                 DNS, observables, CTI checks,
 #                                                 ingest role ({{ sandbox_db_user }})
+#               6. db_dw.sql                    — long-term facts, labels, alerts
+#               7. db_prompt_eval.sql           — golden set and prompt tests
 #
 # Depends on: - Playbook 04.2 (postgres_db container running, built from
 #               Dockerfile.postgres with pg_cron preloaded)
@@ -57,6 +59,7 @@
       - { name: "blocklists",   src: "db_blocklists.sql" }
       - { name: "sandbox",      src: "db_sandbox.sql" }
       - { name: "dw",           src: "db_dw.sql" }
+      - { name: "prompt_eval",  src: "db_prompt_eval.sql" }
 
   tasks:
     # ============================================================
@@ -187,6 +190,17 @@
           register: pg_dw_result
           until: (pg_dw_result.rc | default(-1)) == 0
           retries: 10
+          delay: 10
+
+        # Golden set and prompt tests (#80, #81): needs verdict_review (db_dw.sql).
+        - name: "[04.3.1.10] Execute prompt test script (db_prompt_eval.sql)"
+          ansible.builtin.shell:
+            cmd: |
+              echo "--- Prompt eval Execution Date: $(date) ---" >> {{ postgres_init_log }}
+              docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_prompt_eval_rendered.sql >> {{ postgres_init_log }} 2>&1
+          register: pg_prompt_eval_result
+          until: (pg_prompt_eval_result.rc | default(-1)) == 0
+          retries: 3
           delay: 10
 
       always:

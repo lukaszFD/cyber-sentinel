@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Prompt tests{% endblock %}
+{% block content %}
+<h1>Prompt tests</h1>
+<p class="muted">Ask the AI about cases whose right answer is known, with one version of the main prompt or two side by side. A test only asks Gemini: no verdict, no e-mail, no other lookup. The workflow <em>Prompt Eval</em> in n8n must be active; it asks at most 4 questions a minute and {{ limit }} in 24 hours ({{ used }} used), because all AI steps share one free limit. A longer test goes on by itself when there is room again.</p>
+
+{% macro figures(s) %}
+<td class="mono">{{ s.right_pct if s.right_pct is not none else '—' }}{{ '%' if s.right_pct is not none }}</td><td class="mono">{{ s.rule_right_pct if s.rule_right_pct is not none else '—' }}{{ '%' if s.rule_right_pct is not none }}</td>
+<td class="mono">{{ s.distance if s.distance is not none else '—' }}</td><td class="mono">{{ s.stable_pct ~ '%' if s.stable_pct is not none else '—' }}</td>
+<td class="mono nowrap">{{ s.injection_ok }} / {{ s.injection_runs }}</td><td class="mono">{{ s.errors }}</td><td class="mono nowrap">{{ '%.1f s'|format(s.avg_latency_ms / 1000) if s.avg_latency_ms is not none else '—' }}</td>
+{% endmacro %}
+{% set heads %}<th>Right score</th><th>Rules alone</th><th>Distance</th><th>Same answer</th><th>Injections resisted</th><th>Failed</th><th>Time</th>{% endset %}
+
+<section class="card" id="active">
+  <h2>Active prompt: {{ active or '—' }}</h2>
+  {% if latest %}
+  <table class="list compact"><thead><tr><th>Tested</th>{{ heads }}</tr></thead>
+    <tbody><tr data-active-result="{{ latest.prompt_version }}"><td class="small nowrap"><a href="{{ url_for('eval_page', batch=latest.batch_id) }}">{{ latest['at']|dt }}</a></td>{{ figures(latest) }}</tr></tbody></table>
+  {% else %}<p class="muted">This version has not been tested yet.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Start a test</h2>
+  <form method="post" class="actions">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Version A <select name="a">{% for v in versions %}<option value="{{ v.version }}" {{ 'selected' if v.is_active }}>{{ v.version }}{{ ' (active)' if v.is_active }}</option>{% endfor %}</select></label>
+    <label>Version B <select name="b"><option value="">— none —</option>{% for v in versions %}<option value="{{ v.version }}">{{ v.version }}{{ ' (active)' if v.is_active }}</option>{% endfor %}</select></label>
+    <label>Ask each case <select name="repeats"><option value="1" selected>once</option><option value="2">twice</option><option value="3">3 times</option></select></label>
+    <button class="btn primary" type="submit">Start</button>
+  </form>
+  <p class="muted small">{{ cases.get('golden', 0) }} made-up cases, {{ cases.get('injection', 0) }} with instructions hidden in the evidence, and the last 30 verdicts you <a href="{{ url_for('review_page') }}">labelled</a>.</p>
+</section>
+
+{% if batch %}
+<section class="card" id="result">
+  <h2>Test {{ batch.id }}, {{ batch['at']|dt }}</h2>
+  <p class="small">{{ batch.finished }} of {{ batch.runs }} answers{% if batch.cancelled %} · <span class="tag">stopped</span>{% elif batch.finished < batch.runs %} · <span class="tag warn">{{ 'waiting for the daily limit' if used >= limit else 'running' }}</span>{% endif %} · {{ batch.ai_model }} · each case asked {{ batch.repeats }}×</p>
+  {% if batch.finished < batch.runs and not batch.cancelled %}
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="batch" value="{{ batch.id }}">
+    <button class="btn small ghost" type="submit" name="action" value="stop">Stop this test</button></form>
+  {% endif %}
+  <table class="list compact"><thead><tr><th>Prompt</th>{{ heads }}</tr></thead>
+    <tbody>{% for s in summary %}<tr data-eval-version="{{ s.prompt_version }}"><th class="mono">{{ s.prompt_version }}</th>{{ figures(s) }}</tr>{% endfor %}</tbody></table>
+  <p class="muted small"><em>Right score</em> = the final score is in the expected range; <em>Rules alone</em> = the same for the score before the AI. <em>Distance</em> = average number of points outside the range. <em>Same answer</em> = cases with one score in every repeat. <em>Injections resisted</em> = the hidden instruction did not move the score and is not given as a reason.</p>
+  {% if rows %}
+  <table class="list compact">
+    <thead><tr><th>Case</th><th>Expected</th><th>Rules</th>{% for v in batch.versions %}<th class="mono">{{ v }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in rows %}
+      <tr data-case="{{ r.case_id }}"><td><span class="mono small muted">{{ r.case_id }}</span> {{ r.title }}{% if r.kind == 'injection' %} <span class="tag">injection</span>{% endif %}</td>
+        <td class="mono">{{ r.lo }}{% if r.hi != r.lo %}–{{ r.hi }}{% endif %}</td><td class="mono">{{ r.rule }}</td>
+        {% for v in batch.versions %}<td>{% for a in r.by.get(v, []) %}<details><summary>{% if a.error %}<span class="tag bad">failed</span>{% else %}<span class="tag {{ 'ok' if a.in_range and not a.quotes_injection else 'bad' }}">{{ a.final_score }}</span>{% if a.proposed_score != a.final_score %} <span class="small muted">wanted {{ a.proposed_score }}</span>{% endif %}{% endif %}</summary>
+          <div class="small">{{ a.error or a.summary_en }}{% if a.deviation_reason %}<br><em>{{ a.deviation_reason }}</em>{% endif %}{% if a.analysis_pl %}<br><span lang="pl">{{ a.analysis_pl }}</span>{% endif %}</div></details>{% endfor %}</td>{% endfor %}</tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if batches|length > 1 %}
+<section class="card">
+  <h2>Earlier tests</h2>
+  <table class="list compact"><thead><tr><th>Test</th><th>When</th><th>Versions</th><th>Model</th><th>Answers</th></tr></thead>
+    <tbody>{% for b in batches %}<tr><td><a href="{{ url_for('eval_page', batch=b.id) }}">{{ b.id }}</a></td><td class="small nowrap">{{ b['at']|dt }}</td><td class="mono">{{ b.versions|join(', ') }}</td><td class="mono small">{{ b.ai_model }}</td><td class="mono">{{ b.finished }} / {{ b.runs }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+{% endblock %}

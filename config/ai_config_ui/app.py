@@ -200,6 +200,16 @@ SETTING_HELP = {
         "lower": "More domains get deep analysis and an e-mail. Higher AI cost and more noise from domains that "
                  "only one or two engines flag.",
     },
+    "vt_domain_lookup_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 2, "switch": True,
+        "label": "Ask the antivirus engines about the domain too",
+        "what": "The first check is about the server. When it is flagged, VirusTotal is asked about the domain "
+                "itself as well: on a server shared by many sites the detections often belong to a neighbour. "
+                "One more check from the daily quota for every domain that goes to deep analysis.",
+        "raise": "On — a clean site on a flagged shared server is only watched (score 2), and a domain that is "
+                 "flagged itself is recognised even when its server is not.",
+        "lower": "Off — the score rests on the server's detections alone.",
+    },
     "shodan_internetdb_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 2, "switch": True,
         "label": "Check what runs on the server (Shodan)",
@@ -253,6 +263,25 @@ SETTING_HELP = {
         "raise": "Trusted providers stay clean even with more detections.",
         "lower": "Even one or two detections on a trusted provider count. Their score still stays at 2 "
                  "(Monitor) unless a known malware family is identified.",
+    },
+    "eval_daily_limit": {
+        "min": 0, "max": 500, "integer": True, "stage": 4,
+        "label": "Prompt tests: questions in 24 hours",
+        "what": "How many questions the Prompt tests page may ask Gemini in 24 hours. The free plan allows 500 "
+                "requests a day for all AI steps together, also those of another environment with the same key. "
+                "A bigger test continues the next day. 0 stops prompt tests.",
+        "raise": "Prompt tests finish sooner, but less is left for real verdicts.",
+        "lower": "More of the free limit stays for real verdicts; a test takes longer.",
+    },
+    "shared_ip_min_sites": {
+        "min": 2, "max": 100, "integer": True, "stage": 3,
+        "label": "A server counts as shared from (other sites)",
+        "what": "When urlscan.io has seen at least this many other websites on the same server, detections of the "
+                "server alone do not raise a clean domain above score 2. Platforms that give away subdomains "
+                "(the exclusions on the Allow-list page) always count as shared.",
+        "raise": "Fewer servers count as shared — more manual reviews of sites that only share a server.",
+        "lower": "A server with a few sites is enough — a small group of malicious sites on one server could be "
+                 "taken for neighbours.",
     },
     "tf_active_days": {
         "min": 1, "max": 3650, "integer": True, "stage": 3,
@@ -796,6 +825,7 @@ NAV_GROUPS = [
     ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
                    ("sets_page", "Saved settings", ("sets_",)),
                    ("prompts_page", "Prompts", ("prompt",)),
+                   ("eval_page", "Prompt tests", ("eval_",)),
                    ("threat_levels_page", "Threat scale", ())]),
     ("Lists", [("allowlist_page", "Allow-list", ()),
                ("trusted_page", "Trusted infra", ()),
@@ -1157,14 +1187,15 @@ DEPENDS_ON = {
     "sandbox_urlscan_enabled": "sandbox_scan_enabled", "sandbox_urlscan_daily_limit": "sandbox_urlscan_enabled",
     "sandbox_scan_batch_size": "sandbox_scan_enabled", "sandbox_recheck_days": "sandbox_scan_enabled",
     "sandbox_alert_enabled": "sandbox_scan_enabled",
+    "shared_ip_min_sites": "vt_domain_lookup_enabled",
     "adhoc_scan_daily_limit": "adhoc_scan_enabled", "adhoc_vt_hit_min": "adhoc_scan_enabled",
 }
 # Rarely changed values: collapsed "Advanced" part of their step.
 ADVANCED = {
-    "vt_per_minute_limit", "vt_reserve_per_hour", "vt_big_player_noise_max", "tf_active_days",
+    "vt_per_minute_limit", "vt_reserve_per_hour", "vt_big_player_noise_max", "shared_ip_min_sites", "tf_active_days",
     "tf_active_vt_min", "recon_lookback_days", "recon_reuse_days", "recon_private_scans",
     "blocklist_ai_batch_size", "blocklist_lookback_days", "blocklist_malicious_ttl_days",
-    "api_daily_limit_gemini", "api_daily_limit_urlscan", "api_daily_limit_shodan", "api_daily_limit_abusech",
+    "eval_daily_limit", "api_daily_limit_gemini", "api_daily_limit_urlscan", "api_daily_limit_shodan", "api_daily_limit_abusech",
     "failure_guard_threshold", "sandbox_session_gap_minutes", "sandbox_recheck_days", "sandbox_scan_batch_size",
 }
 for _k, _h in SETTING_HELP.items():
@@ -1385,6 +1416,36 @@ def settings_check():
         r = _settings_from_form(conn)
     return jsonify({k: r[k] for k in ("errors", "warnings", "new_warnings", "diff", "summary",
                                       "steps", "scale", "fixes")})
+
+
+@app.route("/settings/impact", methods=["POST"])
+@login_required
+def settings_impact():
+    """What the proposed settings would have changed on recent observables (#142). Nothing is saved or asked."""
+    try:
+        with db() as conn:    # settings_impact() tries the values in a block that is always rolled back
+            r = _settings_from_form(conn)
+            if r["errors"]:
+                return jsonify({"error": "Fix the errors first: " + " · ".join(r["errors"])}), 400
+            if not r["changed"]:
+                return jsonify({"error": "Change a value first."}), 400
+            impact = conn.execute("SELECT settings_impact(%s, 1000) AS r",
+                                  (Jsonb({k: float(v) for k, v in r["changed"].items()}),)).fetchone()["r"]
+            cur = {x["key"]: float(x["value"]) for x in conn.execute(
+                "SELECT key, value FROM ai_settings WHERE value IS NOT NULL").fetchall()}
+            per_day = conn.execute(
+                "SELECT avg(calls)::float AS n FROM (SELECT day, sum(calls) AS calls FROM v_api_usage_daily "
+                "WHERE provider = 'virustotal' AND day < (now() AT TIME ZONE 'UTC')::date "
+                "GROUP BY day ORDER BY day DESC LIMIT 7) d").fetchone()["n"]
+    except psycopg.Error as exc:
+        return jsonify({"error": f"Database error: {db_error(exc)}"}), 500
+    if impact["observables"] and per_day is not None:
+        new = {**cur, **{k: float(v) for k, v in r["changed"].items()}}
+        deep = lambda v, side: (impact["deep"][side] / impact["days"]) if v.get("vt_domain_lookup_enabled") == 1 else 0
+        est = (per_day - deep(cur, "old")) * cur["cache_ttl_days"] / new["cache_ttl_days"] + deep(new, "new")
+        impact["vt"] = {"old": round(per_day), "new": round(min(max(est, 0), new["vt_daily_limit"])),
+                        "limit": int(new["vt_daily_limit"])}
+    return jsonify(impact)
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -2044,7 +2105,8 @@ def allowlist_page():
 # Simulator presets. "Calculate" never calls VirusTotal / ThreatFox /
 # URLhaus — the form holds what those services WOULD return. "Fetch live
 # data" (live_lookup.py) fills the same form from the real APIs first.
-SIM_FIELDS = ["fqdn", "observable_ip", "ip_auto", "vt_status", "vt_malicious", "vt_as_owner", "tf_status", "tf_ioc_count",
+SIM_FIELDS = ["fqdn", "observable_ip", "ip_auto", "vt_status", "vt_malicious", "vt_as_owner", "vt_domain_status",
+              "vt_domain_malicious", "ip_other_sites", "tf_status", "tf_ioc_count",
               "tf_active", "tf_malware_families", "uh_status", "uh_urls_online"]
 SIM_PRESETS = {
     "clean": {
@@ -2076,6 +2138,15 @@ SIM_PRESETS = {
                    "uh_status": "ok", "uh_urls_online": "2"},
     },
 }
+SIM_PRESETS["shared_ip"] = {
+    "label": "Clean site on a flagged server",
+    "hint": "The server is flagged, the domain is not, and many other sites share the server.",
+    "values": {**SIM_PRESETS["suspicious"]["values"], "fqdn": "club.pages.example", "vt_malicious": "5",
+               "vt_as_owner": "Example Pages Inc.", "vt_domain_status": "ok", "ip_other_sites": "90"},
+}
+for _p in SIM_PRESETS.values():
+    for _k, _v in (("vt_domain_status", "not_checked"), ("vt_domain_malicious", "0"), ("ip_other_sites", "0")):
+        _p["values"].setdefault(_k, _v)
 SIM_DEFAULT_PRESET = "clean"
 
 
@@ -2102,7 +2173,8 @@ def simulator_page():
         try:
             if request.form.get("action") == "live":
                 live = _sim_fetch_live(form)
-            for st in ("tf_status", "uh_status"):
+            for st in ("vt_domain_status", "tf_status", "uh_status"):
+                form[st] = form[st] or "not_checked"
                 if form[st] not in TF_UH_STATUSES:
                     raise ValueError(f"{st}: invalid value")
             if form["vt_status"] not in ("ok", "no_data"):
@@ -2115,6 +2187,9 @@ def simulator_page():
                 "vt_status": form["vt_status"],
                 "vt_malicious": _int_field(form, "vt_malicious", 0, 200),
                 "vt_as_owner": form["vt_as_owner"].strip(),
+                "vt_domain_status": form["vt_domain_status"],
+                "vt_domain_malicious": _int_field(form, "vt_domain_malicious", 0, 200),
+                "ip_other_sites": _int_field(form, "ip_other_sites", 0, 10_000),
                 "tf_status": form["tf_status"],
                 "tf_ioc_count": _int_field(form, "tf_ioc_count", 0, 1000),
                 "tf_active": form.get("tf_active") == "on",
@@ -2134,7 +2209,8 @@ def simulator_page():
                 if not gate_open:
                     ignored_enrichment = (payload["tf_ioc_count"] > 0 or payload["uh_urls_online"] > 0
                                           or payload["tf_status"] == "ok" or payload["uh_status"] == "ok")
-                    effective.update({"tf_status": "not_checked", "tf_ioc_count": 0, "tf_active": False,
+                    effective.update({"vt_domain_status": "not_checked", "vt_domain_malicious": 0, "ip_other_sites": 0,
+                                      "tf_status": "not_checked", "tf_ioc_count": 0, "tf_active": False,
                                       "tf_malware_families": [], "uh_status": "not_checked", "uh_urls_online": 0})
 
                 allowlisted = bool(fqdn) and conn.execute("SELECT is_allowlisted(%s) AS v", (fqdn,)).fetchone()["v"]
@@ -2216,12 +2292,16 @@ def _sim_fetch_live(form):
     # open while waiting up to 3 × 20 s for external APIs.
     with db(readonly=True) as conn:
         s = {r["key"]: r["value"] for r in conn.execute(
-            "SELECT key, value FROM ai_settings WHERE key IN ('vt_gate_min_malicious', 'tf_active_days')").fetchall()}
+            "SELECT key, value FROM ai_settings WHERE key IN ('vt_gate_min_malicious', 'tf_active_days', "
+            "'vt_domain_lookup_enabled')").fetchall()}
 
     vt = live_lookup.vt_lookup(ip, fqdn)
     gate = s.get("vt_gate_min_malicious")
     gate_open = gate is not None and vt["status"] == "ok" and vt["malicious"] >= gate
+    dom = {"status": "not_checked"}
     if gate_open:
+        if s.get("vt_domain_lookup_enabled") == 1:
+            dom = live_lookup.vt_domain_lookup(fqdn, ip)
         tf = live_lookup.threatfox_lookup(ip, s.get("tf_active_days") or 30)
         uh = live_lookup.urlhaus_lookup(fqdn)
     else:
@@ -2234,6 +2314,8 @@ def _sim_fetch_live(form):
         "vt_status": vt["status"],
         "vt_malicious": str(vt["malicious"]),
         "vt_as_owner": vt.get("as_owner") or "",
+        "vt_domain_status": dom["status"],
+        "vt_domain_malicious": str(dom.get("malicious", 0)),
         "tf_status": tf["status"],
         "tf_ioc_count": str(tf.get("ioc_count", 0)),
         "tf_active": "on" if tf.get("active") else "",
@@ -2243,7 +2325,7 @@ def _sim_fetch_live(form):
     })
     log.info("simulator live lookup by %s: fqdn=%s ip=%s vt=%s/%s cached=%s",
              session.get("user"), fqdn, ip, vt["status"], vt["malicious"], vt.get("cached"))
-    return {"ip": ip, "resolved": resolved, "resolver": live_lookup.RESOLVER, "vt": vt, "tf": tf, "uh": uh, "gate_open": gate_open}
+    return {"ip": ip, "resolved": resolved, "resolver": live_lookup.RESOLVER, "vt": vt, "dom": dom, "tf": tf, "uh": uh, "gate_open": gate_open}
 
 
 # ============================================================
@@ -2545,6 +2627,68 @@ def verdict_review(result_id):
     if request.form.get("next") == "1" and nxt:
         return redirect(url_for("verdict_detail", result_id=nxt["analysis_result_id"]) + "#review")
     return redirect(url_for("review_page"))
+
+
+# ------------------------------------------------------------
+# Prompt tests (#80 golden set, #81 replay): start a test, compare two
+# versions of the main prompt on cases whose right answer is known. The n8n
+# workflow Prompt Eval asks Gemini; this page only queues and reads.
+# ------------------------------------------------------------
+
+@app.route("/prompt-tests", methods=["GET", "POST"])
+@login_required
+def eval_page():
+    if request.method == "POST":
+        try:
+            with db() as conn:
+                if request.form.get("action") == "stop":
+                    conn.execute("SELECT cyber_sentinel_dw.eval_cancel(%s)", (_int_field(request.form, "batch", 1, 10**9),))
+                    flash("The test was stopped. Answers so far stay.", "ok")
+                else:
+                    versions = [v for v in (request.form.get("a", ""), request.form.get("b", "")) if v]
+                    batch = conn.execute("SELECT cyber_sentinel_dw.eval_request(%s, %s, %s) AS id",
+                                         (versions, _int_field(request.form, "repeats", 1, 3), session["user"])).fetchone()["id"]
+                    flash(f"Test {batch} started. Results appear here as the answers arrive.", "ok")
+        except (ValueError, psycopg.Error) as exc:
+            flash(str(exc) if isinstance(exc, ValueError) else db_error(exc), "error")
+        return redirect(url_for("eval_page"))
+    with db(readonly=True) as conn:
+        versions = conn.execute("SELECT version, is_active FROM prompt_templates ORDER BY created_at DESC, version DESC").fetchall()
+        cases = conn.execute("SELECT kind, count(*)::int AS n FROM cyber_sentinel_dw.eval_cases WHERE is_active GROUP BY 1").fetchall()
+        batches = conn.execute(
+            "SELECT b.id, b.created_at AT TIME ZONE 'Europe/Warsaw' AS at, b.requested_by, b.versions, b.repeats, b.ai_model, "
+            "       b.cancelled, sum(s.runs)::int AS runs, sum(s.finished)::int AS finished "
+            "FROM cyber_sentinel_dw.eval_batches b JOIN cyber_sentinel_dw.v_eval_summary s ON s.batch_id = b.id "
+            "GROUP BY b.id ORDER BY b.id DESC LIMIT 20").fetchall()
+        shown = request.args.get("batch", type=int) or (batches[0]["id"] if batches else None)
+        batch = next((b for b in batches if b["id"] == shown), None)
+        summary = conn.execute("SELECT * FROM cyber_sentinel_dw.v_eval_summary WHERE batch_id = %s ORDER BY prompt_version",
+                               (shown,)).fetchall() if batch else []
+        results = conn.execute("SELECT * FROM cyber_sentinel_dw.v_eval_results WHERE batch_id = %s AND finished_at IS NOT NULL "
+                               "ORDER BY case_id, prompt_version, repeat_no", (shown,)).fetchall() if batch else []
+        pace = conn.execute(
+            "SELECT (SELECT value::int FROM ai_settings WHERE key = 'eval_daily_limit') AS lim, "
+            "       (SELECT COALESCE(sum(attempts), 0)::int FROM cyber_sentinel_dw.eval_runs "
+            "         WHERE claimed_at > now() - interval '24 hours') AS used").fetchone()
+        # The active version's latest finished test, whatever is shown below.
+        active = next((v["version"] for v in versions if v["is_active"]), None)
+        latest = conn.execute(
+            "SELECT s.*, b.created_at AT TIME ZONE 'Europe/Warsaw' AS at FROM cyber_sentinel_dw.v_eval_summary s "
+            "JOIN cyber_sentinel_dw.eval_batches b ON b.id = s.batch_id "
+            "WHERE s.prompt_version = %s AND s.finished = s.runs ORDER BY s.batch_id DESC LIMIT 1", (active,)).fetchone()
+    rows = {}
+    for r in results:
+        row = rows.setdefault(r["case_id"], {"case_id": r["case_id"], "title": r["title"], "kind": r["kind"], "rule": r["rule_score"],
+                                             "lo": r["expected_min"], "hi": r["expected_max"], "by": {}})
+        row["by"].setdefault(r["prompt_version"], []).append(r)
+    for row in rows.values():
+        flat = [r for runs in row["by"].values() for r in runs]
+        row["bad"] = any(r["error"] or not r["in_range"] or r["quotes_injection"] for r in flat)
+        row["differs"] = len({r["final_score"] for r in flat}) > 1
+    return render_template("eval.html", versions=versions, active=active, latest=latest, batches=batches, batch=batch,
+                           limit=pace["lim"], used=pace["used"],
+                           cases={c["kind"]: c["n"] for c in cases}, summary=summary,
+                           rows=sorted(rows.values(), key=lambda r: (not r["bad"], not r["differs"], r["case_id"])))
 
 
 def _get_recon_prompt(conn, version):
@@ -2940,6 +3084,18 @@ def api_usage_page():
             "SELECT alerted_at AT TIME ZONE 'Europe/Warsaw' AS at, workflow_name, failures, error_node, "
             "       error_message, deactivated "
             "FROM workflow_failure_alerts ORDER BY alerted_at DESC LIMIT 10").fetchall()
+        # Gemini per prompt version (#143): finished days from the fact table, today from the call log.
+        llm = conn.execute(
+            "SELECT family, prompt_version, model, sum(calls)::int AS calls, sum(requests)::int AS requests, "
+            "       sum(errors)::int AS errors, sum(tokens_in)::bigint AS tokens_in, sum(tokens_out)::bigint AS tokens_out, "
+            "       (sum(avg_latency_ms * calls) / NULLIF(sum(calls) FILTER (WHERE avg_latency_ms IS NOT NULL), 0))::int AS latency_ms "
+            "FROM (SELECT family, prompt_version, model, calls, requests, errors, tokens_in, tokens_out, avg_latency_ms "
+            "        FROM cyber_sentinel_dw.fact_llm_daily WHERE day > (now() AT TIME ZONE 'Europe/Warsaw')::date - 30 "
+            "         AND day < (now() AT TIME ZONE 'Europe/Warsaw')::date "
+            "      UNION ALL "
+            "      SELECT * FROM cyber_sentinel_dw.llm_usage(date_trunc('day', now() AT TIME ZONE 'Europe/Warsaw') "
+            "                                               AT TIME ZONE 'Europe/Warsaw', now())) u "
+            "GROUP BY 1, 2, 3 ORDER BY 1, 2 DESC, 3").fetchall()
     providers = sorted({h["provider"] for h in hours})
     hour_rows = {}
     for h in hours:
@@ -2951,7 +3107,7 @@ def api_usage_page():
     return render_template("api_usage.html", ready=True, today=today, vt_budget=vt_budget, callers=callers,
                            providers=providers, hour_rows=sorted(hour_rows.items()),
                            day_rows=sorted(day_rows.items(), reverse=True), day_providers=day_providers,
-                           problems=problems, alerts=alerts, guard=guard)
+                           problems=problems, alerts=alerts, guard=guard, llm=llm)
 
 
 # ============================================================

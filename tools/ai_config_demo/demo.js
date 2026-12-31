@@ -152,6 +152,8 @@
 
   var form = document.getElementById("settings-form");
   if (!form) return;
+  // The preview compares with checked domains, and the demo has none.
+  document.querySelectorAll("[data-impact-button], #settings-impact").forEach(function (el) { el.remove(); });
   form.reset();
   var saved = {};
   form.querySelectorAll('[name^="v__"]').forEach(function (el) {

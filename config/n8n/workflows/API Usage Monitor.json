@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "# Cyber Sentinel — API Usage Monitor\n\nEvery hour at :05:\n\n1. reads VirusTotal's **own** usage counter for the API key (`/users/{key}/overall_quotas`) and stores it in `api_provider_quota` — `claim_next_observable()` budgets with the higher of this and the local count, so calls from the dev environment or manual tests also reduce the budget;\n2. checks `v_api_usage_today` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (default 80 %) of its daily limit;\n3. checks `health_alerts_due()` and adds to that e-mail what stopped working: a day without DNS queries or verdicts, statistics that were not loaded, a certificate with less than 20 days left, a certificate renewal or database backup without a success for 3 days.\n\nEvery request of every workflow is logged in `cyber_sentinel_ai.api_call_log`; the AI Config UI shows it on the *API usage* page.",
+        "content": "# Cyber Sentinel — API Usage Monitor\n\nEvery hour at :05:\n\n1. reads VirusTotal's **own** usage counter for the API key (`/users/{key}/overall_quotas`) and stores it in `api_provider_quota` — `claim_next_observable()` budgets with the higher of this and the local count, so calls from the dev environment or manual tests also reduce the budget;\n2. checks `v_api_usage_today` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (default 80 %) of its daily limit;\n3. checks `health_alerts_due()` and adds to that e-mail what stopped working: a day without DNS queries or verdicts, statistics that were not loaded, a certificate with less than 20 days left, a certificate renewal or database backup without a success for 3 days.\n4. reads the **token counts** of finished runs that asked Gemini from n8n itself and stores them in `api_call_log` (tokens and latency per prompt version).\n\nEvery request of every workflow is logged in `cyber_sentinel_ai.api_call_log`; the AI Config UI shows it on the *API usage* page.",
         "height": 420,
         "width": 640,
         "color": 4
@@ -273,6 +273,111 @@
         }
       },
       "webhookId": "26f27a7a-7dbe-592d-a1fc-db945d0f9c7c"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- #143: finished runs that asked Gemini and have no token counts yet.\nSELECT execution_id FROM cyber_sentinel_ai.llm_usage_open(100);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        300
+      ],
+      "id": "b92f8fab-e33b-5383-bf72-4a20ced2ef91",
+      "name": "Executions without token counts",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=http://localhost:5678/api/v1/executions/{{ $json.execution_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "includeData",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "id": "bb4c0a75-b595-524b-b58f-2332c58569e4",
+      "name": "Read execution",
+      "credentials": {
+        "n8nApi": {
+          "id": "n8nApiFailGuard1",
+          "name": "n8n API (Failure Guard)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sum Gemini usage (#143)\n// n8n keeps the token counts of every model call in the finished execution.\n// One entry per run of the AI step (the AI Agent asks up to 5 times, retries\n// count too); a step that runs once over several items gives one entry per\n// model call. llm_usage_record() matches them to the logged calls in order.\n// An execution that cannot be read now is left for the next hour.\n// Mode: Run Once for All Items.\n\nconst MODEL = 'Google Gemini Chat Model';\nconst num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);\nconst usage = [];\nfor (const item of $input.all()) {\n  const res = item.json;\n  const id = res.body?.id;\n  if (res.statusCode !== 200 || !id || !res.body.finished) continue;\n  const calls = (res.body.data?.resultData?.runData?.[MODEL] || []).map((r) => {\n    const t = r.data?.ai_languageModel?.[0]?.[0]?.json || {};\n    const u = t.tokenUsage || t.tokenUsageEstimate || {};\n    return { step: num(r.source?.[0]?.previousNodeRun), requests: 1, tokens_in: num(u.promptTokens),\n             tokens_out: num(u.completionTokens), latency_ms: num(r.executionTime) };\n  });\n  const byStep = new Map();\n  const several = new Set(calls.map((c) => c.step)).size > 1;\n  calls.forEach((c, i) => {\n    const key = several ? c.step : i;\n    const s = byStep.get(key) || { requests: 0, tokens_in: 0, tokens_out: 0, latency_ms: 0 };\n    for (const k of Object.keys(s)) s[k] += c[k];\n    byStep.set(key, s);\n  });\n  usage.push({ execution_id: String(id), runs: [...byStep.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s) });\n}\nreturn [{ json: { usage } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "id": "0a382031-f337-5c92-8869-b38ee45babfb",
+      "name": "Sum Gemini usage"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT cyber_sentinel_ai.llm_usage_record($1::jsonb) AS stored;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.usage) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        300
+      ],
+      "id": "0e0219c5-e9d6-5c07-b25c-45fa55d10b41",
+      "name": "Store Gemini usage",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "pinData": {},
@@ -282,6 +387,11 @@
         [
           {
             "node": "Virus total API TOKEN",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Executions without token counts",
             "type": "main",
             "index": 0
           }
@@ -383,6 +493,11 @@
             "node": "Virus total API TOKEN",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Executions without token counts",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -392,6 +507,39 @@
         [
           {
             "node": "Any alerts?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executions without token counts": {
+      "main": [
+        [
+          {
+            "node": "Read execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read execution": {
+      "main": [
+        [
+          {
+            "node": "Sum Gemini usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sum Gemini usage": {
+      "main": [
+        [
+          {
+            "node": "Store Gemini usage",
             "type": "main",
             "index": 0
           }

@@ -108,7 +108,7 @@ erDiagram
 | Object | What it does |
 |---|---|
 | `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
-| `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
+| `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome; for Gemini also execution, prompt version, model, requests, tokens and time. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
 | `v_vt_budget` | VirusTotal calls used today (the higher of the local count and VirusTotal's counter), in the last minute, calls left, reserve, next reset. |
@@ -140,12 +140,16 @@ erDiagram
 | Object | What it does |
 |---|---|
 | `compute_threat_score()` | Deterministic 1–5 score from VirusTotal, ThreatFox and URLhaus results, with a step-by-step trace. |
+| `score_features()` | Turns the evidence of one domain into the input of `compute_threat_score()`; the same for the workflow, the preview of settings and the prompt tests. |
+| `settings_impact()` | Scores recent domains with other settings and returns both results; changes nothing. |
 | `is_allowlisted()` | Allow-list check; the most specific rule wins. |
 | `setting()` | Reads one value from `ai_settings`; fails on a missing key. |
 | `setting_text()` | Reads one text value (`ai_model`) from `ai_settings`; fails on a missing key. |
 | `sp_sync_domain_allowlist()` | Applies the weekly Tranco list as a delta; aborts if the list is suspiciously short. |
 | `claim_next_observable()` | Returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
 | `api_call_result()` | Fills in the HTTP status of the main workflow's VirusTotal claim. |
+| `claim_domain_report()` | Claims a VirusTotal call for the report about a domain, within the budget. |
+| `llm_usage_open()` / `llm_usage_record()` | Gemini calls without token counts, and their result (*API Usage Monitor*). |
 | `api_calls_record()` | Logs a batch of calls (the *Log API calls* nodes). |
 | `api_claim()` / `api_call_finish()` | VirusTotal claim and result for the simulator; the only way the UI writes the log. |
 | `api_quota_record()` / `api_usage_alerts_due()` | Stores a provider counter; returns the providers to e-mail today and marks them. |
@@ -164,6 +168,8 @@ Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukas
 | `fact_verdict` | One row per verdict: domain, IP, VirusTotal detections, rule, final and proposed score, `score_changed_by_ai`, `prompt_sha256`, AI status, model, prompt version, error, cited history count, and the latest finished Deep Recon (page status, confirms / contradicts, confidence, proposed score, recon prompt version). No evidence JSON. Kept when the verdict is reset. |
 | `fact_dns_daily` | DNS queries per day, `query_type` and `record_type` (`*` = whole day, `-` = no record type): queries, distinct domains, distinct clients. **Counts only — no domain names, no client IPs.** An empty day has a `*` row with zeros. |
 | `fact_api_daily` | Outgoing API calls per day, provider, caller and outcome. |
+| `fact_llm_daily` | Gemini per day, step, prompt version and model: calls, requests, errors, tokens, average time. |
+| `eval_cases`, `eval_batches`, `eval_runs` | [Prompt tests](ai-pipeline.md#prompt-tests): the known cases, the tests started in the panel, and each answer. Views `v_eval_results` and `v_eval_summary`. |
 | `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
 | `verdict_review` | Labels from the panel's *Review verdicts* page: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
 | `etl_log` | One row per loaded day (`ok` / `error`, row counts, error text) and per prompt snapshot. |
