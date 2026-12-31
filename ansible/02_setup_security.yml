@@ -28,8 +28,18 @@
     # rule type, not insertion order. Comments are visible via `ufw status`.
     # SSH from ssh_allow_from (host var, kept in the vault file);
     # default: anywhere.
+    # cs_ssh_clients (host var, local.yml): service accounts that log in
+    # from one address, e.g. Sentinel Engram's read-only tunnel:
+    #   [{ user: engram-tunnel, from: <engram-ip> }]
+    cs_ssh_client_ports: >-
+      {%- set r = [] -%}
+      {%- for c in cs_ssh_clients | default([]) -%}
+      {%- set _ = r.append({'port': 22, 'proto': 'tcp', 'comment': 'SSH ' ~ c.user, 'from': c['from']}) -%}
+      {%- endfor -%}
+      {{ r }}
     allow_ports: >-
       {{ [{'port': 22, 'proto': 'tcp', 'comment': 'SSH Management', 'from': ssh_allow_from | default('any')}]
+         + (cs_ssh_client_ports if ssh_allow_from is defined else [])
          + ([{'port': 80, 'proto': 'tcp', 'comment': 'Nginx HTTP Redirect'},
              {'port': 443, 'proto': 'tcp', 'comment': 'Nginx HTTPS Proxy'}] if 'app' in cs_roles else [])
          + ([{'port': 53, 'proto': 'udp', 'comment': 'Pi-hole DNS UDP'},
@@ -97,7 +107,7 @@
           PermitRootLogin no
           PasswordAuthentication no
           KbdInteractiveAuthentication no
-          AllowUsers {{ ansible_user }}
+          AllowUsers {{ ([ansible_user] + cs_ssh_clients | default([]) | map(attribute='user') | list) | join(' ') }}
           MaxAuthTries 3
           X11Forwarding no
           AllowAgentForwarding no
