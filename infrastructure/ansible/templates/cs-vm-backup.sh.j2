@@ -10,8 +10,7 @@ MAP={{ vm_backup_label }}
 MNT=/run/cs-vm-backup
 PROJECT={{ incus_project | quote }}
 VMS=({{ vm_backup_vms | map('quote') | join(' ') }})
-KEEP_DAYS={{ vm_backup_keep_daily }}
-KEEP_WEEKS={{ vm_backup_keep_weekly }}
+KEEP={{ vm_backup_keep }}
 STATE=/var/lib/cs-vm-backup
 umask 077
 
@@ -32,14 +31,10 @@ disk_close() {
 }
 sets() { find "$MNT" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort -r; }
 
-# Newest KEEP_DAYS sets, plus the newest set of each of the last KEEP_WEEKS weeks.
+# The newest KEEP sets stay (one per night), also after days with the host off.
 prune() {
-  local s w n=0 kept=0; declare -A weeks=()
-  for s in $(sets); do
-    n=$((n+1)); w=$(date -d "${s:0:8}" +%G-%V)
-    if [ -z "${weeks[$w]:-}" ] && [ "$kept" -lt "$KEEP_WEEKS" ]; then weeks[$w]=1; kept=$((kept+1)); continue; fi
-    [ "$n" -le "$KEEP_DAYS" ] || { echo "removing $s"; rm -rf "${MNT:?}/$s"; }
-  done
+  local s
+  for s in $(sets | tail -n +$((KEEP+1))); do echo "removing $s"; rm -rf "${MNT:?}/$s"; done
 }
 
 run() {

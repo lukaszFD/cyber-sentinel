@@ -125,7 +125,7 @@ With a second disk on the Incus host, for example an SSD on USB, the host saves 
 
 | | |
 |---|---|
-| Kept | the 7 newest backups and the newest one of each of the last 4 weeks; when the disk is full the oldest go first |
+| Kept | the 7 newest backups, one per night; when the disk is full the oldest go first |
 | Checked | every file is read back from the disk; the acceptance test (H5) fails when the last good backup is older than 26 hours |
 | Helps with | a broken system disk, a failed update, a deleted VM |
 | Does not help with | fire or theft of both devices: the disk is next to the host |
