@@ -7,9 +7,9 @@
 #
 #   pass 1 (clean DB):  db_deployment.sql → db_partitioning_retention.sql
 #                       → db_ai_pipeline.sql → db_blocklists.sql
-#                       → db_sandbox.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql (04.3)
+#                       → db_sandbox.sql → db_retro_hunt.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql (04.3)
 #                       → db_ai_config_editor.sql (04.5)
-#   pass 2 (same DB):   all eight again, same order
+#   pass 2 (same DB):   all of them again, same order (SCRIPTS below)
 #
 # after each pass the checks 04.3 [04.3.2.1] and 04.5 [04.5.1.4] run too.
 # Any SQL error fails the test (psql -v ON_ERROR_STOP=1); timing is printed
@@ -25,6 +25,8 @@
 #   run --sql-dir DIR --image TAG    run the rendered SQL in a fresh container
 #                                    (needs docker; Python stdlib only)
 #   all --image TAG                  render into a temp dir, then run
+#   ... --ui-image TAG               afterwards start the AI Config UI on that
+#                                    database and open every page, see UI_CHECK
 #
 # Local run (no docker on the Mac): render on the Mac with the Ansible venv,
 # run on the dev VM:
@@ -136,14 +138,74 @@ def render(out_dir):
             f.write(text)
     with open(os.path.join(out_dir, "ai_config_db_user"), "w") as f:
         f.write(TEST_VARS["ai_config_db_user"])
+    with open(os.path.join(out_dir, "ai_config_db_password"), "w") as f:  # made up for this run
+        f.write(TEST_VARS["vault_ai_config_db_password"])
     print(f"rendered {len(SCRIPTS)} SQL files into {out_dir}")
+
+
+# Runs inside the ai-config-ui image, with the real role of the panel. Opens
+# every page that needs no argument, saves one setting and reads it back.
+UI_CHECK = r"""
+import html, re, sys
+import app as m
+c = m.app.test_client()
+bad = 0
+def check(name, ok, detail=""):
+    global bad
+    bad += not ok
+    print(f"   {'PASS' if ok else 'FAIL'}  panel {name}{': ' + detail if detail else ''}")
+check("asks for a password", c.get("/settings").status_code == 302)
+with c.session_transaction() as s:
+    s["user"], s["csrf"] = "ci", "t"
+pages = sorted({r.rule for r in m.app.url_map.iter_rules() if "GET" in r.methods and not r.arguments} - {"/login"})
+wrong = []
+for p in pages:
+    r = c.get(p)
+    text = html.unescape(r.get_data(as_text=True))
+    if r.status_code != 200 or "run playbook" in text or "Database error" in text:
+        wrong.append(f"{p} {r.status_code}")
+check(f"opens {len(pages)} pages", not wrong and len(pages) > 15, ", ".join(wrong))
+page = c.get("/settings").get_data(as_text=True)
+form = {"_csrf": "t", "ack_warnings": "1"}
+for tag in re.findall(r"<input[^>]*name=\"[ov]__[^>]*>", page):
+    form[re.search(r'name="([^"]*)"', tag)[1]] = html.unescape(re.search(r'value="([^"]*)"', tag)[1])
+for name, body in re.findall(r'<select name="(v__[^"]*)">(.*?)</select>', page, re.S):
+    form[name] = re.search(r'value="([^"]*)"[^>]*selected', body)[1]
+new = "4" if form["v__email_min_score"] != "4" else "5"
+form["v__email_min_score"] = new
+r = c.post("/settings", data=form, follow_redirects=True)
+with m.app.test_request_context(), m.db(readonly=True) as conn:
+    saved = conn.execute("SELECT value::int AS v FROM ai_settings WHERE key = 'email_min_score'").fetchone()["v"]
+check("saves a setting", saved == int(new), "" if saved == int(new) else re.sub(r"\s+", " ", " ".join(re.findall(r'class="flash[^>]*>(.*?)<', r.get_data(as_text=True), re.S)))[:300])
+check("shows it in the change log", "email_min_score" in c.get("/audit").get_data(as_text=True))
+sys.exit(bad)
+"""
+
+
+def check_ui(db_container, sql_dir, image):
+    """Number of failed panel checks."""
+    def secret(name):
+        with open(os.path.join(sql_dir, name)) as f:
+            return f.read().strip()
+    env = {"AI_UI_DB_HOST": "127.0.0.1", "AI_UI_DB_USER": secret("ai_config_db_user"), "AI_UI_DB_PASSWORD": secret("ai_config_db_password"),
+           "AI_UI_SECRET_KEY": secrets.token_hex(32), "AI_UI_USERS": '{"ci": "%s"}' % secrets.token_hex(16)}
+    print("-- AI Config UI on this database")
+    r = subprocess.run(["docker", "run", "--rm", "-i", "--network", f"container:{db_container}"]
+                       + [a for k in env for a in ("-e", k)] + [image, "python", "-"],
+                       input=UI_CHECK, text=True, capture_output=True, env={**os.environ, **env})
+    print(r.stdout, end="")
+    if r.returncode and "FAIL" not in r.stdout:
+        print(f"   FAIL  panel did not start: {r.stderr.strip()[-600:]}")
+    elif r.returncode:
+        print("\n".join("         " + x for x in r.stderr.splitlines() if "Error" in x or "ERROR" in x)[-1500:])
+    return r.returncode
 
 
 def sh(cmd, **kw):
     return subprocess.run(cmd, text=True, capture_output=True, **kw)
 
 
-def run(sql_dir, image, keep=False):
+def run(sql_dir, image, keep=False, ui_image=None):
     name = f"cs-sql-test-{uuid.uuid4().hex[:8]}"
     ui_user = open(os.path.join(sql_dir, "ai_config_db_user")).read().strip()
     start = sh([
@@ -210,6 +272,9 @@ def run(sql_dir, image, keep=False):
             if failed:
                 break
 
+        if ui_image and not failed:
+            failed += check_ui(name, sql_dir, ui_image)
+
         objs = sh(["docker", "exec", name, "psql", "-U", "postgres", "-d", "cyber_intelligence", "-XAtqc",
                    "SELECT count(*) FILTER (WHERE c.relkind IN ('r','p')) || ' tables, ' || "
                    "count(*) FILTER (WHERE c.relkind IN ('v','m')) || ' views' FROM pg_class c "
@@ -232,15 +297,17 @@ def main():
     x = sub.add_parser("run"); x.add_argument("--sql-dir", required=True); x.add_argument("--image", required=True)
     x.add_argument("--keep", action="store_true")
     a = sub.add_parser("all"); a.add_argument("--image", required=True); a.add_argument("--keep", action="store_true")
+    for p in (x, a):
+        p.add_argument("--ui-image")
     args = ap.parse_args()
     if args.cmd == "render":
         render(args.out)
         return 0
     if args.cmd == "run":
-        return run(args.sql_dir, args.image, args.keep)
+        return run(args.sql_dir, args.image, args.keep, args.ui_image)
     with tempfile.TemporaryDirectory() as d:
         render(d)
-        return run(d, args.image, args.keep)
+        return run(d, args.image, args.keep, args.ui_image)
 
 
 if __name__ == "__main__":

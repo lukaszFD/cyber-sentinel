@@ -10,6 +10,9 @@
 # pinned base from images.yml, pg_cron preloaded as in the compose file).
 # Details: ansible/tools/test_sql_migration.py.
 #
+# Panel and database: the same, then the AI Config UI opens every page and
+# saves a setting with its own database role, on amd64 and arm64.
+#
 # Runs on every pull request so it can be a required check on `main`. When
 # a PR touches none of the paths that can change the schema, the job ends
 # at once with success (a `paths:` filter would leave a required check
@@ -80,6 +83,67 @@ jobs:
       - name: Run SQL migration test (clean DB, then re-run)
         if: steps.changes.outputs.run == 'true'
         run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci
+
+  # The panel on a real, empty database, on both architectures: prod is arm64.
+  panel:
+    name: Panel and database (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Changed paths that can affect the panel
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "push to main: full test"; exit 0
+          fi
+          pattern='^(config/postgres/|config/ai_config_ui/|ansible/04_3_db_postgres\.yml|ansible/04_5_ai_config_editor\.yml|ansible/group_vars/all/images\.yml|ansible/tools/test_sql_migration\.py|ansible/tools/requirements-sql-test\.txt|\.github/workflows/ci\.yml)'
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "related files changed:"; echo "$changed" | grep -E "$pattern"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no related file changed — test not needed, passing"
+          fi
+
+      - name: Build postgres_db image (pinned base)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          base=$(sed -nE 's/^ *postgres_db: *"([^"]+)".*/\1/p' ansible/group_vars/all/images.yml)
+          case "$base" in *@sha256:*) ;; *) echo "cs_base_images.postgres_db is not pinned by digest: '$base'"; exit 1 ;; esac
+          echo "base: $base"
+          docker build -f config/postgres/Dockerfile.postgres --build-arg "PGVECTOR_IMAGE=$base" -t cs-postgres:ci config/postgres
+
+      - name: Build the ai-config-ui image
+        if: steps.changes.outputs.run == 'true'
+        run: docker build -t cs-ui:ci config/ai_config_ui
+
+      - name: Install the template renderer (hash-pinned)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          python3 -m venv /tmp/sqltest
+          /tmp/sqltest/bin/pip install --quiet --no-deps --require-hashes -r ansible/tools/requirements-sql-test.txt
+
+      - name: Create the schema twice, then open every page
+        if: steps.changes.outputs.run == 'true'
+        run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci --ui-image cs-ui:ci
 
   unit-tests:
     name: Python unit tests
