@@ -85,6 +85,7 @@ class SampleDb:
     def answers():
         return [
             ("to_regclass", [{"ok": True}]),
+            ("WITH s AS", [{"in": 34, "gate": 9, "ai": 9, "changed": 2, "mail": 7, "blocked": 4}]),
             ("WHERE category = 'pipeline'", [r for r in settings_rows() if r["category"] == "pipeline"]),
             ("FROM ai_settings", settings_rows()),
             ("FROM v_vt_budget", [{"used_today": 212, "daily_limit": 500, "remaining_today": 288, "reserve": 35,
@@ -93,8 +94,8 @@ class SampleDb:
                 {"created_at": v["at_tz"], "fqdn": v["fqdn"], "observable_ip": "192.0.2.10", "vt_malicious": n,
                  "status": "blocked", "message": None}
                 for v, n in zip(VERDICTS, (12, 9, 0, 6, 14)) if n]),
-            ("SELECT analysis_result_id FROM pihole_block_log",
-             [{"analysis_result_id": n} for n in (105, 104, 102, 101)]),
+            ("SELECT analysis_result_id, status FROM pihole_block_log",
+             [{"analysis_result_id": n, "status": "blocked"} for n in (105, 104, 102, 101)]),
             ("max(analyzed_at) AS age", [{"age": timedelta(minutes=18), "n7": 41, "failed7": 0, "mail7": 9}]),
             ("FROM v_verdicts_ui ORDER BY", VERDICTS),
             ("max(day) AS d", [{"d": date(2026, 1, 14)}]),

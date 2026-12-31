@@ -9,7 +9,9 @@
 </div>
 <p class="muted">What the AI decided for each domain past the VirusTotal gate (and rule-only verdicts), newest first. Read-only. Stats below cover the same filter and the long-term history (verdicts reset since are still counted).</p>
 
+{% if step_label %}<p class="flash" data-step-filter="{{ f.step }}">Last 24 hours, step “{{ step_label }}”. <a href="{{ url_for('verdicts_page') }}">Show all</a></p>{% endif %}
 <form method="get" class="card filters">
+  {% if f.step %}<input type="hidden" name="step" value="{{ f.step }}">{% endif %}
   <label>From <input type="date" name="date_from" value="{{ f.date_from }}"></label>
   <label>To <input type="date" name="date_to" value="{{ f.date_to }}"></label>
   <label>AI status

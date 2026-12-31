@@ -135,6 +135,30 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.etl_log (
 );
 CREATE INDEX IF NOT EXISTS idx_dw_etl_log_day ON cyber_sentinel_dw.etl_log (job, day, finished_at DESC);
 
+-- One row per verdict a person has labelled (#79): the ground truth for the
+-- prompts. It holds a copy of what was judged, and no FK, so a label survives
+-- a reset of the verdict (.db/reset_ai_verdicts.sql). Written by the AI Config UI.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.verdict_review (
+    analysis_result_id   INT         NOT NULL,
+    analyzed_at          TIMESTAMPTZ NOT NULL,
+    fqdn                 TEXT        NOT NULL,
+    prompt_version       VARCHAR(20),
+    rule_score           INT         NOT NULL,
+    final_score          INT         NOT NULL,
+    ai_status            VARCHAR(20) NOT NULL,
+    recon_prompt_version VARCHAR(20),
+    recon_proposed_score INT,
+    recon_confidence     VARCHAR(10),
+    recon_page_status    VARCHAR(20),
+    expected_score       INT         NOT NULL CHECK (expected_score BETWEEN 1 AND 5),
+    explanation_ok       BOOLEAN,
+    hallucination        BOOLEAN     NOT NULL DEFAULT FALSE,
+    notes                TEXT,
+    reviewed_by          TEXT        NOT NULL,
+    reviewed_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (analysis_result_id, analyzed_at)
+);
+
 -- ============================================
 -- SECTION 2: LOAD FUNCTIONS
 -- ============================================

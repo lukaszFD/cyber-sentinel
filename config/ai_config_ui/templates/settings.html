@@ -142,7 +142,7 @@
             <tbody>
             {% for b in blocks[:8] %}
               <tr><td class="small nowrap">{{ b.created_at|dt }}</td><td class="mono small">{{ b.fqdn }}</td>
-                <td><span class="tag {{ 'ok' if b.status == 'blocked' else ('bad' if b.status == 'error' else '') }}" title="{{ b.message or '' }} · {{ b.vt_malicious }} detections">{{ {'blocked': 'blocked', 'already_blocked': 'already', 'error': 'failed'}[b.status] }}</span></td></tr>
+                <td><span class="tag {{ 'ok' if b.status == 'blocked' else ('bad' if b.status == 'error' else '') }}" title="{{ b.message or '' }} · {{ b.vt_malicious }} detections">{{ {'blocked': 'blocked', 'already_blocked': 'already', 'error': 'failed', 'skipped_score': 'kept'}.get(b.status, b.status) }}</span></td></tr>
             {% endfor %}
             </tbody>
           </table>
