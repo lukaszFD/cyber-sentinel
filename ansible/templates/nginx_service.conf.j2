@@ -18,6 +18,13 @@ server {
     ssl_certificate /etc/nginx/certs/{{ item.name }}.crt;
     ssl_certificate_key /etc/nginx/certs/{{ item.name }}.key;
 
+    # The variables come from 00-hardening.conf (nginx_hardening.conf.j2).
+    add_header Strict-Transport-Security "max-age={{ nginx_hsts_seconds }}" always;
+    add_header X-Frame-Options $cs_frame_options always;
+    add_header X-Content-Type-Options $cs_content_type_options always;
+    add_header Referrer-Policy $cs_referrer_policy always;
+    limit_req zone=cs_login burst={{ nginx_login_burst }} nodelay;
+
     resolver 127.0.0.11 valid=30s;
 
 {% for path in item.refuse_paths | default([]) %}
@@ -29,6 +36,7 @@ server {
     location / {
         resolver 127.0.0.11 valid=30s;
         set $upstream_host {{ item.internal_host }};
+        proxy_hide_header Strict-Transport-Security;
         proxy_pass http://$upstream_host:{{ item.port }};
 
         proxy_set_header Host $host;

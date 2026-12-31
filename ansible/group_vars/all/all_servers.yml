@@ -82,6 +82,12 @@ nginx_services:
   - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault", hostname: "vault", legacy_hostnames: ["hashicorp_vault"],
       refuse_paths: ["^/v1/auth/approle/login"] }
   - { name: "ai_config",       port: 8000, internal_host: "ai-config-ui", hostname: "ai-config" }
+# Sign-in attempts per client address, for every web UI: a burst, then the
+# rate; more get HTTP 429. HSTS is short on purpose: after a new root CA a
+# browser refuses the page until the CA is imported or this time is over.
+nginx_login_rate: "10r/m"
+nginx_login_burst: 10
+nginx_hsts_seconds: 604800      # 7 days
 
 # ------------------------------------------------------------
 # [VARS.PKI] TLS certificates from HashiCorp Vault PKI (06.4)

@@ -144,7 +144,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 04.5 | `04_5_ai_config_editor.yml` | Database role for AI Config UI, rebuilds `ai-config-ui` |
 | 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, n8n owner account, workflow import |
 | 04.7 | `04_7_postgres_backup.yml` | Nightly dump of PostgreSQL, 7 days ([backup and restore](database.md#backup-and-restore)) |
-| 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS; removes server blocks and certificates of retired services |
+| 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS, [security headers and a sign-in limit](secrets-and-tls.md#web-protection); removes server blocks and certificates of retired services |
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |
 | 06.3 | `06_3_n8n_api_key.yml` | Failure Guard: n8n API key (rotated on every run, stored as an n8n credential) and activation. Run after every 04.6. |
