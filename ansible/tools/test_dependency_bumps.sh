@@ -2,7 +2,7 @@
 # ============================================================
 # Cyber Sentinel — acceptance test for the Dependabot bumps
 # (PRs #124 #125 #127 #128 #129: Python 3.13 base of the self-built
-# services, gunicorn 27.0.1, psycopg 3.3.9)
+# services, gunicorn 27.0.1, psycopg 3.3.10)
 # ============================================================
 # Run from the control machine against dev (never prod):
 #
@@ -13,7 +13,7 @@
 #
 # Version checks (fail on the old version = baseline):
 #   V1  ai-config-ui runs Python 3.13
-#   V2  ai-config-ui has gunicorn 27.0.1 and psycopg 3.3.9
+#   V2  ai-config-ui has gunicorn 27.0.1 and psycopg 3.3.10
 #   V3  dns_log_processor runs Python 3.13
 # Function checks (must pass before AND after = no regression):
 #   F1  ai-config-ui healthy; GET /healthz?deep=1 (DB round trip with
@@ -50,7 +50,7 @@ c() { curl -sk --max-time 10 --resolve "$fqdn:443:127.0.0.1" -o /dev/null -w '%{
 
 v=$(pyv ai-config-ui);           ok V1 "$([[ $v == 3.13.* ]] && echo 1)" "ai-config-ui Python $v (want 3.13.x)"
 g=$(pkgv gunicorn); p=$(pkgv psycopg)
-ok V2 "$([ "$g" = 27.0.1 ] && [ "$p" = 3.3.9 ] && echo 1)" "ai-config-ui gunicorn $g, psycopg $p (want 27.0.1, 3.3.9)"
+ok V2 "$([ "$g" = 27.0.1 ] && [ "$p" = 3.3.10 ] && echo 1)" "ai-config-ui gunicorn $g, psycopg $p (want 27.0.1, 3.3.10)"
 v=${dlp_py:-none};      ok V3 "$([[ $v == 3.13.* ]] && echo 1)" "dns_log_processor Python $v (want 3.13.x)"
 
 h=$(docker inspect -f '{{.State.Health.Status}}' ai-config-ui 2>/dev/null); d=$(c '/healthz?deep=1'); l=$(c /login)
@@ -59,7 +59,7 @@ n=$(tb ai-config-ui);            ok F2 "$([ "$n" -eq 0 ] && echo 1)" "ai-config-
 
 q() { docker exec -i postgres_db sh -c 'psql -U "$POSTGRES_USER" -d cyber_intelligence -XAtq' 2>/dev/null; }
 t0=$(echo "SELECT to_char(localtimestamp - interval '5 seconds', 'YYYY-MM-DD HH24:MI:SS');" | q)
-dig +short +time=3 +tries=1 @"$DNS" example.org >/dev/null 2>&1 || nslookup example.org "$DNS" >/dev/null 2>&1 || true
+host -W 3 -t A example.org "$DNS" >/dev/null 2>&1 || true
 rows=0
 for _ in $(seq 1 12); do
   rows=$(echo "SELECT count(*) FROM cyber_sentinel.dns_queries WHERE domain = 'example.org' AND created_at >= '$t0';" | q)

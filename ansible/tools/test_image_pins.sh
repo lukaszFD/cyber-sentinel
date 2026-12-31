@@ -80,7 +80,7 @@ while IFS='|' read -r ctr _ st hl rc; do
 done <<<"$dns_ctr"
 ok F1 "$([ -z "$bad" ] && echo 1)" "containers running/healthy, no restarts; problems:${bad:- none}"
 
-a=$(dig +short +time=3 +tries=2 @"$DNS" example.org A 2>/dev/null | grep -Ec '^[0-9.]+$')
+a=$(host -W 3 -R 2 -t A example.org "$DNS" 2>/dev/null | grep -c 'has address')
 ok F2 "$([ "${a:-0}" -gt 0 ] && echo 1)" "example.org via Pi-hole -> Unbound: ${a:-0} A record(s)"
 
 r="pihole/admin/=$(c pihole /admin/) n8n/healthz=$(c n8n /healthz) n8n/rest/login=$(c n8n /rest/login) vault=$(c vault /ui/) ai-config/login=$(c ai-config /login)"

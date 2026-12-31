@@ -93,7 +93,7 @@ for ctr in unbound pihole dns_log_processor n8n-server postgres_db ai-config-ui 
   case "$st" in running/healthy|running/-) n=$((n+1));; *) bad="$bad $ctr($st)";; esac
 done
 t0=$(echo "SELECT to_char(localtimestamp - interval '5 seconds', 'YYYY-MM-DD HH24:MI:SS');" | q)
-dig +short +time=3 +tries=1 @"$DNS" example.org >/dev/null 2>&1
+host -W 3 -t A example.org "$DNS" >/dev/null 2>&1
 rows=0
 for _ in $(seq 1 15); do
   rows=$(echo "SELECT count(*) FROM cyber_sentinel.dns_queries WHERE domain = 'example.org' AND created_at >= '$t0';" | q)
