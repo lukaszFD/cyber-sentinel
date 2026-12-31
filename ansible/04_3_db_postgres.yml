@@ -27,6 +27,7 @@
 #                                                 ingest role ({{ sandbox_db_user }})
 #               6. db_dw.sql                    — long-term facts, labels, alerts
 #               7. db_prompt_eval.sql           — golden set and prompt tests
+#               8. db_unblock.sql               — unblock proposals
 #
 # Depends on: - Playbook 04.2 (postgres_db container running, built from
 #               Dockerfile.postgres with pg_cron preloaded)
@@ -60,6 +61,7 @@
       - { name: "sandbox",      src: "db_sandbox.sql" }
       - { name: "dw",           src: "db_dw.sql" }
       - { name: "prompt_eval",  src: "db_prompt_eval.sql" }
+      - { name: "unblock",      src: "db_unblock.sql" }
 
   tasks:
     # ============================================================
@@ -200,6 +202,17 @@
               docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_prompt_eval_rendered.sql >> {{ postgres_init_log }} 2>&1
           register: pg_prompt_eval_result
           until: (pg_prompt_eval_result.rc | default(-1)) == 0
+          retries: 3
+          delay: 10
+
+        # Unblock proposals (#197): needs pihole_block_log and blocklist_entries.
+        - name: "[04.3.1.11] Execute unblock proposals script (db_unblock.sql)"
+          ansible.builtin.shell:
+            cmd: |
+              echo "--- Unblock proposals Execution Date: $(date) ---" >> {{ postgres_init_log }}
+              docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_unblock_rendered.sql >> {{ postgres_init_log }} 2>&1
+          register: pg_unblock_result
+          until: (pg_unblock_result.rc | default(-1)) == 0
           retries: 3
           delay: 10
 

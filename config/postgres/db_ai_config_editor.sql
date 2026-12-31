@@ -70,6 +70,7 @@
 --   fact_api_daily / etl_log                   SELECT (long-term facts, #74)
 --   cyber_sentinel_ai.v_verdicts_ui            SELECT (Verdicts page, #76)
 --   cyber_sentinel_dw.verdict_review           SELECT, INSERT, UPDATE (labels, #79)
+--   cyber_sentinel_ai.unblock_reviews          SELECT; a proposal is decided with unblock_decide() (#197)
 --   cyber_sentinel_dw.eval_*, v_eval_*         SELECT; a test is started with eval_request() (#81)
 --   cyber_sentinel_ai.settings_snapshots       SELECT, INSERT (#141)
 --   cyber_sentinel_ai.settings_presets         SELECT (#140)
@@ -824,6 +825,8 @@ GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
     TO "{{ ai_config_db_user }}";
 -- Gemini usage per prompt version (#143): days from the table, today from the
 -- call log. Prompt tests (#80, #81): read the results, start and stop a test.
+GRANT SELECT ON cyber_sentinel_ai.unblock_reviews TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.unblock_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_dw.fact_llm_daily, cyber_sentinel_dw.eval_cases, cyber_sentinel_dw.eval_batches, cyber_sentinel_dw.eval_runs,
                 cyber_sentinel_dw.v_eval_results, cyber_sentinel_dw.v_eval_summary TO "{{ ai_config_db_user }}";

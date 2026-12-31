@@ -98,7 +98,23 @@ Every verdict is recorded in `verdict_audit`: rule score, final score, the model
 
 A domain that only the last rule kept off the denylist is written to `pihole_block_log` as `skipped_score` with its final score. It does not reach the public malicious list either.
 
-The workflow logs in with a Pi-hole application password, adds the domain with a comment, logs out and writes the result (`blocked`, `already_blocked` or `error`) to `pihole_block_log`. To unblock, remove the domain in Pi-hole.
+The workflow logs in with a Pi-hole application password, adds the domain with a comment, logs out and writes the result (`blocked`, `already_blocked` or `error`) to `pihole_block_log`. To unblock, remove the domain in Pi-hole, or let the AI propose it.
+
+### Unblock proposals
+
+A domain that was blocked weeks ago may be harmless now: the shared server was cleaned, the detection was a mistake. With `unblock_review_enabled = 1` (default off) the workflow *Unblock Review* checks such domains again, the longest blocked first.
+
+1. **Rules.** The IP and the domain are looked up at VirusTotal, the domain at URLhaus and ThreatFox. If the number of engines still reaches `pihole_block_min_vt_malicious`, or a list knows it as active, it stays blocked and the AI is not asked.
+2. **AI.** Otherwise Gemini gets the evidence and the first verdict and answers *unblock* or *keep* with a reason.
+3. **You.** *Unblock* becomes a proposal on the panel's page *Unblock proposals*. Nothing changes in Pi-hole before you click.
+
+| Setting | Default | |
+|---|---|---|
+| `unblock_daily_limit` | 5 | domains a day, two VirusTotal requests each |
+| `unblock_min_age_days` | 14 | only domains blocked at least this long ago |
+| `unblock_keep_days` | 90 | no new question after *keep*, by you or the AI |
+
+After *Unblock* the workflow removes the entry within a few minutes, but only one that Cyber Sentinel wrote itself. The domain also leaves the public malicious list. The pipeline blocks it again only when more engines flag its IP than when you decided. Every check and decision, with the user name, is in `cyber_sentinel_ai.unblock_reviews`.
 
 ## Verdict review
 
@@ -169,7 +185,7 @@ flowchart TD
 
 ## Workflows
 
-Nine workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
+Ten workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -180,6 +196,7 @@ Nine workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-se
 | Sandbox Scan | every 2 minutes | [checks stored data](blocklists-and-links.md#checks-of-stored-data) from before v2.7.0 |
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
+| Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).

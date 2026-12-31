@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Unblock proposals{% endblock %}
+{% block content %}
+<h1>Unblock proposals</h1>
+{% if ready %}
+<p class="muted">Domains that Cyber Sentinel blocked in Pi-hole and that look harmless now. The AI only proposes: nothing is unblocked before you click. The switch and the limits are in <a href="{{ url_for('settings_page') }}#stage-6">Pipeline settings</a>.
+{% if settings.unblock_review_enabled == 1 %}<span class="tag ok">ON</span> Checked today: <span class="mono">{{ today }} / {{ settings.unblock_daily_limit|num }}</span>{% else %}<span class="tag">OFF</span>{% endif %}</p>
+
+<section class="card">
+  <h2>Waiting for you</h2>
+  <table class="list">
+    <thead><tr><th>Domain</th><th>Blocked</th><th>Engines then</th><th>Engines now</th><th>Why the AI proposes it</th><th></th></tr></thead>
+    <tbody>
+    {% for r in open_rows %}
+      <tr data-proposal="{{ r.id }}">
+        <td class="mono">{{ r.fqdn }}<div class="muted small">{{ r.observable_ip or '' }}</div></td>
+        <td class="nowrap small">{{ r.blocked_at|dt }}</td>
+        <td class="mono">{{ r.blocked_vt if r.blocked_vt is not none else '—' }}</td>
+        <td class="small nowrap">IP <span class="mono">{{ r.vt_ip if r.vt_ip is not none else 'unknown' }}</span><br>domain <span class="mono">{{ r.vt_domain if r.vt_domain is not none else 'unknown' }}</span></td>
+        <td class="small">{{ r.reason }}{% if r.evidence and r.evidence.urlhaus_urls %}<div class="muted">URLhaus knows {{ r.evidence.urlhaus_urls }} old malware URL(s) on it, none online.</div>{% endif %}
+          <div><a href="https://www.virustotal.com/gui/domain/{{ r.fqdn|urlencode }}" target="_blank" rel="noopener noreferrer">VirusTotal</a></div></td>
+        <td>
+          <form method="post" class="row-actions">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ r.id }}">
+            <button class="btn small primary" name="decision" value="unblock">Unblock</button>
+            <button class="btn small ghost" name="decision" value="keep">Keep blocked</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="muted">Nothing to decide.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small"><em>Unblock</em> removes only the entry Cyber Sentinel made, never one you made by hand. The domain is blocked again automatically only when more engines flag it than before. <em>Keep blocked</em> hides it for {{ settings.unblock_keep_days|num }} days.</p>
+</section>
+
+<section class="card">
+  <h2>Checked before</h2>
+  <table class="list">
+    <thead><tr><th>Checked</th><th>Domain</th><th>Result</th><th>Reason</th><th>Decided</th></tr></thead>
+    <tbody>
+    {% for r in history %}
+      <tr>
+        <td class="nowrap small">{{ r.checked|dt }}</td><td class="mono">{{ r.fqdn }}</td>
+        <td><span class="tag {{ names[r.status][1] }}">{{ names[r.status][0] }}</span></td>
+        <td class="small">{{ r.reason or '' }}{% if r.message %}<div class="muted">{{ r.message }}</div>{% endif %}{% if r.hidden %}<div class="muted">not asked again before {{ r.hidden|dt }}</div>{% endif %}</td>
+        <td class="small nowrap muted">{% if r.decided_by %}{{ r.decided_by }}<div>{{ r.decided|dt }}</div>{% else %}—{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="5" class="muted">No domain was checked yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

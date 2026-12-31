@@ -1,0 +1,951 @@
+{
+  "name": "Unblock Review",
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "name": "Note",
+      "id": "1c300ff3-69d2-537d-9016-ff957de9358b",
+      "position": [
+        -420,
+        -420
+      ],
+      "parameters": {
+        "width": 900,
+        "height": 360,
+        "content": "# Cyber Sentinel — Unblock Review (#197)\n\nEvery 2 minutes, two independent jobs:\n\n1. **Carry out decisions.** A domain a person unblocked on the page *Unblock proposals* is removed from Pi-hole's exact denylist, but only the entry Cyber Sentinel wrote itself (recognised by its comment).\n2. **Check one blocked domain again** (`unblock_review_enabled`, default off; at most `unblock_daily_limit` a day). VirusTotal, URLhaus and ThreatFox first. Still flagged or listed: it stays blocked and the AI is not asked. Otherwise the AI answers *unblock* or *keep*; *unblock* becomes a proposal.\n\nThe AI never changes Pi-hole."
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -420,
+        100
+      ],
+      "id": "86467353-a2e5-5f98-afd0-2acb1f671df9"
+    },
+    {
+      "parameters": {},
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        300
+      ],
+      "id": "262c8e19-e250-521f-916a-50242da2ee5a"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- One domain a person decided to unblock. No row = this branch ends.\nSELECT id, fqdn FROM cyber_sentinel_ai.unblock_approved();",
+        "options": {}
+      },
+      "name": "Approved by a person",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -160,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "a40c4a46-b1d8-52b5-9798-167dca1c810c"
+    },
+    {
+      "parameters": {
+        "secretPath": "cyber-sentinel/credentials/pihole-api",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
+      "typeVersion": 1,
+      "position": [
+        80,
+        0
+      ],
+      "id": "7d444967-de0c-510b-8aaa-677795d62564",
+      "name": "Pi-hole API password",
+      "credentials": {
+        "hashiCorpVaultApi": {
+          "id": "1QU8HZJWvrIPg75B",
+          "name": "HashiCorp Vault account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://pihole/api/auth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ password: $json.data?.password ?? '' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        0
+      ],
+      "id": "e80316b3-88d8-59e8-80c1-6cc3149d4545",
+      "name": "Pi-hole login",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://pihole/api/domains/deny/exact/{{ encodeURIComponent($('Approved by a person').first().json.fqdn) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-FTL-SID",
+              "value": "={{ $('Pi-hole login').item.json.body?.session?.sid ?? '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "d9754d52-2ddb-5b4e-84fc-97d989992c82",
+      "name": "Read deny entry",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Is it our entry?",
+      "id": "a8f13f69-2577-5d2a-b1f2-d7bc8bfcbbaf",
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Is it our entry?\n// Only the exact entry Cyber Sentinel wrote may go: its comment starts with\n// \"Cyber Sentinel auto-block\". An entry made by hand stays.\n//   remove   delete it\n//   error    why it was not removed (null with remove = false: nothing there)\n// Mode: Run Once for All Items.\n\nconst fqdn = $('Approved by a person').first().json.fqdn;\nconst vault = $('Pi-hole API password').first().json;\nconst login = $('Pi-hole login').first().json;\nconst res = $input.first().json;\nconst body = (r) => { let b = r?.body; if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } } return b || {}; };\n\nlet remove = false, error = null, message = null;\nif (vault.error || !vault.data?.password) error = 'The Pi-hole password is missing in Vault (playbook 06.1).';\nelse if (login.statusCode !== 200 || !body(login).session?.valid) error = `Pi-hole login refused (HTTP ${login.statusCode ?? 'no answer'}).`;\nelse if (res.statusCode !== 200) error = `Pi-hole did not answer the question for the entry (HTTP ${res.statusCode ?? 'no answer'}).`;\nelse {\n  const entry = (body(res).domains || []).find((d) => d.domain === fqdn);\n  if (!entry) message = 'The entry was no longer in Pi-hole.';\n  else if (!String(entry.comment || '').startsWith('Cyber Sentinel auto-block')) error = 'Not removed: the entry in Pi-hole was made by hand.';\n  else remove = true;\n}\nreturn [{ json: { remove, error, message } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "744d86b6-a289-56e3-8294-2cff69a91284",
+              "leftValue": "={{ $json.remove === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "0010bc85-ae7c-5ce4-b797-0e02173d4a58",
+      "name": "Remove it?"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=http://pihole/api/domains/deny/exact/{{ encodeURIComponent($('Approved by a person').first().json.fqdn) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-FTL-SID",
+              "value": "={{ $('Pi-hole login').item.json.body?.session?.sid ?? '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -100
+      ],
+      "id": "b0fd3729-61e0-528a-878a-782e7593125e",
+      "name": "Remove deny entry",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "http://pihole/api/auth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-FTL-SID",
+              "value": "={{ $('Pi-hole login').item.json.body?.session?.sid ?? '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        0
+      ],
+      "id": "935d72c0-abcf-51c4-b094-70956ef389e4",
+      "name": "Pi-hole logout",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Result",
+      "id": "c3d7149f-275b-5102-8d2f-f228df29c3e5",
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Result\n// Pi-hole answers 204 when the entry is gone.\n// Mode: Run Once for All Items.\n\nconst plan = $('Is it our entry?').first().json;\nlet { error, message } = plan;\nif (plan.remove) {\n  const status = $('Remove deny entry').first().json.statusCode;\n  if (status === 204) message = 'Removed from the Pi-hole denylist.';\n  else error = `Pi-hole did not remove the entry (HTTP ${status ?? 'no answer'}).`;\n}\nreturn [{ json: { id: $('Approved by a person').first().json.id, error, message } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT cyber_sentinel_ai.unblock_done($1::bigint, $2, $3) AS status;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.error, $json.message ] }}"
+        }
+      },
+      "name": "Store result",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2000,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "79d5c1ad-69fd-53a4-9b0f-53adb5ee7b7d"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- The next blocked domain to check again. No row (switch off, limit reached,\n-- nothing old enough) = the run ends.\nSELECT * FROM cyber_sentinel_ai.unblock_claim();",
+        "options": {}
+      },
+      "name": "Claim a domain",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -160,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "1fa28c8f-4e36-5a57-98f6-c9dfc207b91a"
+    },
+    {
+      "parameters": {
+        "secretPath": "cyber-sentinel/api-keys/virustotal",
+        "additionalFields": {}
+      },
+      "name": "VirusTotal API TOKEN",
+      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
+      "typeVersion": 1,
+      "position": [
+        80,
+        400
+      ],
+      "credentials": {
+        "hashiCorpVaultApi": {
+          "id": "1QU8HZJWvrIPg75B",
+          "name": "HashiCorp Vault account"
+        }
+      },
+      "id": "c88ede57-af5c-53a2-be9d-39cd997afff8"
+    },
+    {
+      "parameters": {
+        "secretPath": "cyber-sentinel/api-keys/abuse/api-key",
+        "additionalFields": {}
+      },
+      "name": "Abuse API TOKEN",
+      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
+      "typeVersion": 1,
+      "position": [
+        320,
+        400
+      ],
+      "credentials": {
+        "hashiCorpVaultApi": {
+          "id": "1QU8HZJWvrIPg75B",
+          "name": "HashiCorp Vault account"
+        }
+      },
+      "id": "be22dd95-e05f-5599-9a41-689dfbd0ba0a"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Plan requests",
+      "id": "c68e8891-78ce-532c-add6-113f317cb304",
+      "position": [
+        560,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Plan requests\n// Fresh evidence for one blocked domain: its IP and its name at VirusTotal,\n// its name at URLhaus and ThreatFox.\n// Mode: Run Once for All Items.\n\nconst { fqdn, observable_ip: ip } = $('Claim a domain').first().json;\nconst VT = 'https://www.virustotal.com/api/v3';\nconst get = (endpoint, url) => ({ json: { provider: 'virustotal', endpoint, method: 'GET', url, body: '', content_type: 'text/plain', auth: 'vt' } });\nconst post = (endpoint, url, body, content_type) => ({ json: { provider: 'abusech', endpoint, method: 'POST', url, body, content_type, auth: 'abuse' } });\nconst out = [get('domain_report', `${VT}/domains/${encodeURIComponent(fqdn)}`)];\nif (ip) out.push(get('ip_report', `${VT}/ip_addresses/${encodeURIComponent(ip)}`));\nout.push(post('urlhaus_host', 'https://urlhaus-api.abuse.ch/v1/host/', `host=${encodeURIComponent(fqdn)}`, 'application/x-www-form-urlencoded'));\nout.push(post('threatfox_ioc', 'https://threatfox-api.abuse.ch/api/v1/', JSON.stringify({ query: 'search_ioc', search_term: fqdn, exact_match: true }), 'application/json'));\nreturn out;\n"
+      }
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.method }}",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apikey",
+              "value": "={{ $json.auth === 'vt' ? $('VirusTotal API TOKEN').first().json.data.token : '' }}"
+            },
+            {
+              "name": "Auth-Key",
+              "value": "={{ $json.auth === 'abuse' ? $('Abuse API TOKEN').first().json.data.token : '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "={{ $json.content_type }}",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          }
+        }
+      },
+      "name": "CTI request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        400
+      ],
+      "id": "83c6e2a2-91c4-5f55-8ac4-24ee59c1a063",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Evaluate evidence",
+      "id": "4c74bde5-a7fd-5b99-87dc-6385335fed33",
+      "position": [
+        1040,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Evaluate evidence\n// Counts and short facts for unblock_evidence(). One source that does not\n// answer = no decision today (\"error\"). 404 at VirusTotal = no report.\n//   listed   an online URLhaus URL on the host, or any ThreatFox entry\n// Mode: Run Once for All Items.\n\nconst plan = $('Plan requests').all().map((i) => i.json);\nconst { id, fqdn, observable_ip } = $('Claim a domain').first().json;\nconst parse = (b) => { if (typeof b !== 'string') return b || {}; try { return JSON.parse(b); } catch (e) { return {}; } };\nconst evidence = { vt_ip: null, vt_domain: null, listed: null, error: null };\nconst calls = [];\n\n$input.all().forEach((item, i) => {\n  const p = plan[i];\n  const status = item.json.statusCode ?? null;\n  const body = parse(item.json.body);\n  calls.push({ provider: p.provider, caller: 'unblock_review', endpoint: p.endpoint, http_status: status, fqdn, observable_ip });\n  if (status !== 200 && !(status === 404 && p.provider === 'virustotal')) {\n    evidence.error ??= `${p.endpoint}: HTTP ${status ?? 'no answer'}`;\n    return;\n  }\n  if (p.provider === 'virustotal') {\n    if (status === 404) return;\n    const a = body.data?.attributes || {};\n    const s = a.last_analysis_stats || {};\n    const key = p.endpoint === 'ip_report' ? 'ip' : 'domain';\n    evidence[`vt_${key}`] = Number(s.malicious) || 0;\n    evidence[`vt_${key}_suspicious`] = Number(s.suspicious) || 0;\n    evidence[`vt_${key}_harmless`] = Number(s.harmless) || 0;\n    evidence[`vt_${key}_reputation`] = Number(a.reputation) || 0;\n    if (key === 'domain' && a.creation_date) evidence.domain_registered = new Date(a.creation_date * 1000).toISOString().slice(0, 10);\n    if (key === 'ip') evidence.ip_owner = String(a.as_owner || '').slice(0, 80) || null;\n  } else if (p.endpoint === 'urlhaus_host') {\n    if (body.query_status === 'no_results') { evidence.urlhaus_urls = 0; return; }\n    if (body.query_status !== 'ok') { evidence.error ??= 'URLhaus: unexpected answer'; return; }\n    const online = (body.urls || []).filter((u) => u.url_status === 'online').length;\n    evidence.urlhaus_urls = Number(body.url_count) || (body.urls || []).length;\n    if (online) evidence.listed = `URLhaus, ${online} malware URL(s) online`;\n  } else {\n    if (body.query_status === 'no_result') { evidence.threatfox_entries = 0; return; }\n    if (body.query_status !== 'ok' || !Array.isArray(body.data)) { evidence.error ??= 'ThreatFox: unexpected answer'; return; }\n    evidence.threatfox_entries = body.data.length;\n    if (body.data.length) evidence.listed = `ThreatFox, ${String(body.data[0].malware_printable || 'malware').slice(0, 60)}`;\n  }\n});\nreturn [{ json: { id, evidence, calls } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.calls) ] }}"
+        }
+      },
+      "name": "Log API calls",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1280,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "bcb676db-cf4f-5b32-b8fc-bc8d6e7067a9",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Decides by the rules. ask = true: nothing speaks against the domain any\n-- more, the AI is asked; prompt and input come with the answer.\nSELECT cyber_sentinel_ai.unblock_evidence($1::bigint, $2::jsonb) AS review;",
+        "options": {
+          "queryReplacement": "={{ [ $('Evaluate evidence').first().json.id, JSON.stringify($('Evaluate evidence').first().json.evidence) ] }}"
+        }
+      },
+      "name": "Store evidence",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1520,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "004fbb15-9573-5018-9279-0ee30a406da5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "78325a8a-2de9-565f-a828-4397cd19664f",
+              "leftValue": "={{ $json.review.ask === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        400
+      ],
+      "id": "d004003a-0963-5100-8e7b-8a9e22d39276",
+      "name": "Ask the AI?"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json.review.input, null, 2) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "={{ $json.review.prompt }}"
+            }
+          ]
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        2000,
+        400
+      ],
+      "id": "31315f2a-6ae2-50bb-b872-8e9589e40218",
+      "name": "Unblock reviewer",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "={{ 'models/' + $('Store evidence').first().json.review.ai_model }}",
+        "options": {
+          "maxOutputTokens": 1024,
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        620
+      ],
+      "id": "9b117265-ef68-59fa-bb98-d7d49678ea4e",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JJXaAGWm6Kg1DmUJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"unblock\",\n        \"keep\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"description\": \"One or two short English sentences\"\n    }\n  },\n  \"required\": [\n    \"decision\",\n    \"reason\"\n  ]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2160,
+        620
+      ],
+      "id": "c8acd09d-2a01-5554-86d3-5a01989e4c5d",
+      "name": "Structured Output Parser"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Read answer",
+      "id": "680e393a-f716-5e67-94ad-652984b38c5e",
+      "position": [
+        2320,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Read answer\n// Anything but a clear \"unblock\" or \"keep\" is an error: no proposal.\n// Mode: Run Once for All Items.\n\nconst review = $('Store evidence').first().json.review;\nconst ai = $input.first().json; // { output: {...} } | { text: '...' } | { error: ... }\nlet decision = null, reason = null, error = null;\ntry {\n  if (ai.error) throw new Error(typeof ai.error === 'string' ? ai.error : ai.error.message || JSON.stringify(ai.error));\n  let out = ai.output ?? ai.text;\n  if (typeof out === 'string') out = JSON.parse(out.replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n  if (out?.output && typeof out.output === 'object') out = out.output;\n  decision = String(out?.decision ?? '').trim().toLowerCase();\n  reason = String(out?.reason ?? '').replace(/\\s+/g, ' ').trim().slice(0, 1000);\n  if (!['unblock', 'keep'].includes(decision) || !reason) throw new Error('the AI gave no usable answer');\n} catch (e) {\n  decision = null;\n  error = String(e.message || e).slice(0, 300);\n}\nreturn [{ json: { id: review.id, decision, reason, error, ai_model: review.ai_model, prompt_version: review.prompt_version,\n  calls: [{ provider: 'gemini', caller: 'unblock_review', endpoint: 'reviewer', http_status: error ? null : 200, message: error,\n            fqdn: $('Claim a domain').first().json.fqdn, execution_id: $execution.id, prompt_version: review.prompt_version, ai_model: review.ai_model }] } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT cyber_sentinel_ai.unblock_answer($1::bigint, $2, $3, $4, $5, $6) AS status;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.decision, $json.reason, $json.error, $json.ai_model, $json.prompt_version ] }}"
+        }
+      },
+      "name": "Store answer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2560,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "3bc186c7-9b19-500a-a573-0f5270cf704b"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($('Read answer').first().json.calls) ] }}"
+        }
+      },
+      "name": "Log AI call",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2800,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "7517241a-3c32-579f-8477-be76ce1efb9b",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Approved by a person": {
+      "main": [
+        [
+          {
+            "node": "Pi-hole API password",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pi-hole API password": {
+      "main": [
+        [
+          {
+            "node": "Pi-hole login",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pi-hole login": {
+      "main": [
+        [
+          {
+            "node": "Read deny entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read deny entry": {
+      "main": [
+        [
+          {
+            "node": "Is it our entry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it our entry?": {
+      "main": [
+        [
+          {
+            "node": "Remove it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove it?": {
+      "main": [
+        [
+          {
+            "node": "Remove deny entry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pi-hole logout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove deny entry": {
+      "main": [
+        [
+          {
+            "node": "Pi-hole logout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pi-hole logout": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Store result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim a domain": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal API TOKEN",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal API TOKEN": {
+      "main": [
+        [
+          {
+            "node": "Abuse API TOKEN",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abuse API TOKEN": {
+      "main": [
+        [
+          {
+            "node": "Plan requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan requests": {
+      "main": [
+        [
+          {
+            "node": "CTI request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CTI request": {
+      "main": [
+        [
+          {
+            "node": "Evaluate evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate evidence": {
+      "main": [
+        [
+          {
+            "node": "Log API calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log API calls": {
+      "main": [
+        [
+          {
+            "node": "Store evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store evidence": {
+      "main": [
+        [
+          {
+            "node": "Ask the AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the AI?": {
+      "main": [
+        [
+          {
+            "node": "Unblock reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unblock reviewer": {
+      "main": [
+        [
+          {
+            "node": "Read answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read answer": {
+      "main": [
+        [
+          {
+            "node": "Store answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store answer": {
+      "main": [
+        [
+          {
+            "node": "Log AI call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Unblock reviewer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Unblock reviewer",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Approved by a person",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Claim a domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Approved by a person",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Claim a domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "FailureGuard0001"
+  },
+  "versionId": "11db59b3-b816-54e6-9a9a-1bb4d2d0c900",
+  "meta": {
+    "instanceId": "4efa9d51e8a3979b61633a85e297802c7247ebfbaaec1d5e3e34069621598208"
+  },
+  "id": "UnblockReview001",
+  "tags": []
+}

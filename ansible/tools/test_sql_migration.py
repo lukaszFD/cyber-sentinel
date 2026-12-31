@@ -7,7 +7,7 @@
 #
 #   pass 1 (clean DB):  db_deployment.sql → db_partitioning_retention.sql
 #                       → db_ai_pipeline.sql → db_blocklists.sql
-#                       → db_sandbox.sql → db_dw.sql → db_prompt_eval.sql (04.3)
+#                       → db_sandbox.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql (04.3)
 #                       → db_ai_config_editor.sql (04.5)
 #   pass 2 (same DB):   all eight again, same order
 #
@@ -56,6 +56,7 @@ SCRIPTS = [
     ("04.3", "db_sandbox.sql"),
     ("04.3", "db_dw.sql"),
     ("04.3", "db_prompt_eval.sql"),
+    ("04.3", "db_unblock.sql"),
     ("04.5", "db_ai_config_editor.sql"),
 ]
 
