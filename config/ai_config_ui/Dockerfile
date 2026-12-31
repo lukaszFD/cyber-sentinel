@@ -32,6 +32,7 @@ EXPOSE 8000
 
 # Shallow check only — DB outages show up in the UI, they must not make
 # Docker restart-loop the container.
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"
 

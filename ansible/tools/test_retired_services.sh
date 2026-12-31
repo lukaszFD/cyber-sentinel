@@ -49,7 +49,7 @@ grep -qE "\"(portainer|sandbox|sandbox_dns)\"" /etc/cyber-sentinel/pki-renew.jso
 echo ROOT_END
 EOS
 root_out=$(cd "$ansible_dir" && ANSIBLE_NOCOLOR=1 "$ansible_bin" -i hosts.ini "$inv" -b -m ansible.builtin.shell -a "$ROOT_CMD" 2>&1)
-if echo "$root_out" | grep -q ROOT_END; then
+if echo "$root_out" | grep ROOT_END >/dev/null; then
   left=$(echo "$root_out" | sed -n '/ROOT_BEGIN/,/ROOT_END/p' | sed '1d;$d')
 else
   left="root checks did not run"

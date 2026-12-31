@@ -71,14 +71,14 @@ ok T2 "$([ "$r" = ok ] && echo 1)" "config.yml: ${r/ok/blank issues off, securit
 pr=$(show .github/pull_request_template.md)
 miss=""
 for pat in 'Closes #' 'passes on dev' 'CI' '\| *dev *\|' 'Baseline'; do
-  printf '%s' "$pr" | grep -qE "$pat" || miss="$miss [$pat]"
+  printf '%s' "$pr" | grep -E "$pat" >/dev/null || miss="$miss [$pat]"
 done
 ok T3 "$([ -n "$pr" ] && [ -z "$miss" ] && echo 1)" "PR template:$( [ -z "$pr" ] && echo ' missing' || echo "${miss:- Closes, DoD dev, CI, results table}")"
 
 # T4 security policy supports the major version of the latest release
 latest=$(gh release view --json tagName -q .tagName 2>/dev/null | sed 's/^v//')
-pol=$(show docs/security.md)
-ok T4 "$(printf '%s' "$pol" | grep -qE "^\| ${latest%%.*}\.x \|.*✅" && echo 1)" "security policy supports ${latest%%.*}.x (latest release $latest)"
+pol=$(show SECURITY.md)
+ok T4 "$(printf '%s' "$pol" | grep -E "^\| ${latest%%.*}\.x \|.*✅" >/dev/null && echo 1)" "security policy supports ${latest%%.*}.x (latest release $latest)"
 
 # T5 default branch, via the API
 if [ "$api" = api ]; then

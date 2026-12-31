@@ -1,0 +1,54 @@
+# ============================================================
+# Cyber Sentinel — checks before a commit (#60)
+# ============================================================
+# Install once per clone:   pipx install pre-commit && pre-commit install
+# All files, by hand:       pre-commit run --all-files
+# Advisory checks:          pre-commit run --all-files --hook-stage manual
+#
+# Stage 1 (every commit, blocking in CI): secrets, shell scripts, YAML,
+# Dockerfiles. Stage 2 (manual, only reported in CI): Ansible and SQL style.
+# Hooks are pinned by commit; the comment is the version.
+# hadolint runs in a container; without Docker: SKIP=hadolint-docker git commit
+# ============================================================
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+exclude: ^docs/assets/
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # v0.12.0.1
+    hooks:
+      - id: shellcheck
+        args: [--severity=warning, --external-sources]
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: cba56bcde1fdd01c1deb3f945e69764c291a6530  # v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict]
+        # Jinja templates, not YAML until they are rendered.
+        exclude: ^docker/docker-compose-
+
+  - repo: https://github.com/hadolint/hadolint
+    rev: 9d75f797d356d495aa12dc0d4d0afc03f418d57b  # v2.20.0
+    hooks:
+      - id: hadolint-docker
+        args: [--failure-threshold, warning]
+
+  - repo: https://github.com/ansible/ansible-lint
+    rev: b5609548ec49df35aabb89b6cb71de8f398cd195  # v26.11.1
+    hooks:
+      - id: ansible-lint
+        stages: [manual]
+        language_version: python3   # the hook asks for one exact version
+
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 5e6c6e8b3ad21f038c1b5c6233f09b55a990140b  # 4.6.1
+    hooks:
+      - id: sqlfluff-lint
+        stages: [manual]

@@ -190,7 +190,7 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | `sandbox_ingest` (`sandbox_db_user`) | EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. `NOLOGIN` without a password since v2.7.0: `sandbox_log_processor`, its only user, left the stack (#168). |
 | `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`; a link check only through `adhoc_scan_request()`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
-Passwords come from `vault.yml` and are copied to HashiCorp Vault.
+Passwords come from `vault.yml` and are copied to HashiCorp Vault. All accounts and keys of the stack: [Accounts and keys](identities.md).
 
 ## Partitioning and Retention
 

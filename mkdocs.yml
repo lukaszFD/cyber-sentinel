@@ -54,6 +54,7 @@ nav:
       - Platforms and VMs: platforms.md
       - Docker services: docker-compose.md
       - Secrets and TLS: secrets-and-tls.md
+      - Accounts and keys: identities.md
   - Project:
       - Releases:
           - releases/index.md

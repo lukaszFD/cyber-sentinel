@@ -143,6 +143,19 @@ Order matters in two places: 04.1 must run before 04.2 (it stages the build cont
 
 04.3 and 04.5 also deploy the AI Config UI code and the database together: run both after a schema change, or the UI may not understand a new column (for example the `ai_model` text setting).
 
+## Checks before a commit
+
+The repository has [pre-commit](https://pre-commit.com) hooks: they look for secrets (gitleaks) and for mistakes in shell scripts, YAML files and Dockerfiles. GitHub runs the same hooks on every pull request (`lint.yml`).
+
+```bash
+pipx install pre-commit
+pre-commit install                                          # once per clone
+pre-commit run --all-files                                  # everything, by hand
+pre-commit run --all-files --hook-stage manual              # Ansible and SQL style, only advice
+```
+
+The Dockerfile check runs in a container. On a machine without Docker: `SKIP=hadolint-docker git commit ...`
+
 ## Proxmox Restore (optional)
 
 ??? note "How to set it up"

@@ -1,0 +1,74 @@
+# ============================================================
+# Cyber Sentinel — pre-commit checks (#60)
+# ============================================================
+# The hooks of .pre-commit-config.yaml on every file.
+#   blocking:  gitleaks (also over the new commits), shellcheck,
+#              yamllint, hadolint
+#   advisory:  ansible-lint, sqlfluff — reported in the log, never fail
+# ============================================================
+name: Lint
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blocking:
+    name: Secrets, shell, YAML, Dockerfiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pre-commit (hash-pinned)
+        run: |
+          python3 -m venv /tmp/lint
+          /tmp/lint/bin/pip install --quiet --no-deps --require-hashes -r .github/requirements-lint.txt
+
+      # The gitleaks hook reads staged changes only; in CI nothing is staged.
+      - name: Secrets in the new commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo \
+            --log-opts="${BASE_SHA}..HEAD" --redact --no-banner --verbose
+
+      - name: Run the hooks on every file
+        run: /tmp/lint/bin/pre-commit run --all-files --show-diff-on-failure
+
+  advisory:
+    name: Ansible and SQL style (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pre-commit (hash-pinned)
+        run: |
+          python3 -m venv /tmp/lint
+          /tmp/lint/bin/pip install --quiet --no-deps --require-hashes -r .github/requirements-lint.txt
+
+      - name: Report
+        run: |
+          for hook in ansible-lint sqlfluff-lint; do
+            /tmp/lint/bin/pre-commit run "$hook" --all-files --hook-stage manual \
+              || echo "::notice::$hook has findings (advisory, see the log)"
+          done

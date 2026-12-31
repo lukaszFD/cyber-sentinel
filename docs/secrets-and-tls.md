@@ -15,52 +15,10 @@ There is no `group_vars/all/vault.yml`. A new key goes into **every** host's fil
 
 Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the second one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
 
-```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — shared keys"
-ansible_become_password: ""        # omit if the user has passwordless sudo
-
-# Service logins
-vault_pihole_admin_password: ""
-vault_n8n_password: ""
-
-# PostgreSQL
-vault_postgres_root_password: ""
-vault_postgres_password: ""
-vault_ai_config_db_password: ""    # openssl rand -hex 24 (hex only)
-
-# AI Config UI
-vault_ai_ui_secret_key: ""         # openssl rand -hex 32
-vault_ai_ui_users:                 # password (>= 12 chars) or werkzeug hash
-  lukasz: ""
-
-# API keys
-vault_virus_total_token: ""
-vault_abuse_api_key: ""            # abuse.ch: ThreatFox + URLhaus
-vault_gemini_api_key: ""
-vault_urlscanio_api_key: ""        # urlscan.io: search (main workflow) + page scans (Deep Recon)
-vault_github_blocklists_token: ""  # fine-grained PAT, sentinel-blocklists only: Contents + Pull requests read/write
-
-# Email alerts (Gmail)
-vault_n8n_user: ""                 # sender address
-vault_n8n_gmail: ""                # Gmail app password
-vault_n8n_alert_to: ""             # alert recipient (defaults to the sender)
-
-# TLS certificates are not kept here: each host's Vault PKI issues them
-# (playbook 06.4). The vault_<svc>_cert / _key keys of v2.5.x are no longer read.
-
-```
-
-```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — the same file, this host's Vault"
-# Shown once by playbook 06.1 on this host's first Vault init
-vault_root_token: ""
-vault_unseal_keys: []
-# n8n's Vault token: 06.1 prints only the accessor (never the token).
-# The token is optional: a standalone 06.2 imports it only when Vault
-# says it is valid; a stale or empty value leaves n8n's own token alone
-# (read the current one with export:credentials --id=1QU8HZJWvrIPg75B
-# --decrypted on the host if you want to store it)
-vault_n8n_vault_token: ""
-vault_n8n_token_accessor: ""
-```
+??? note "Every key: `ansible/host_vars/rpi5/vault.yml.example`"
+    ```yaml
+    --8<-- "ansible/host_vars/rpi5/vault.yml.example"
+    ```
 
 Encrypt each host's file and keep the password in `ansible/.vault_pass` (ignored by git, referenced from `ansible.cfg`):
 
