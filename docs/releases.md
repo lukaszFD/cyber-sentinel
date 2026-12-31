@@ -77,7 +77,7 @@ New acceptance tests in `ansible/tools/`: `test_ui_grouped_nav.sh` (menu groups,
 
 **Deadline: before 2027-01-01** — on that day pg_cron drops the September 2026 partitions of `dns_queries` and `api_call_log`; deploy before it, or September is missing from the long-term facts. No new key in `vault.yml`; `vault_portainer_password`, `vault_sandbox_db_password` and `vault_sandbox_pihole_admin_password` are no longer used and can stay.
 
-**1. Before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`):
+**1. Before the upgrade** (on the RPi, `ssh hunter@<rpi5-ip>`):
 
 ```bash
 docker exec postgres_db psql -U postgres -d cyber_intelligence -Atc "SHOW timezone"   # must be Etc/UTC (the DW day boundary assumes UTC)
@@ -193,7 +193,7 @@ Open code scanning alerts at release time: 718. Almost all are Trivy findings in
 
 Vault must be unsealed before you start.
 
-**1. Before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`):
+**1. Before the upgrade** (on the RPi, `ssh hunter@<rpi5-ip>`):
 
 ```bash
 docker exec postgres_db sh -c '. /etc/os-release; echo "$VERSION_CODENAME"; ldd --version | head -1'   # bookworm, glibc 2.36
@@ -287,7 +287,7 @@ Open code scanning alerts at release time: 31 (4 high, 25 medium, 2 low), the sa
 
 Vault must be unsealed.
 
-**1. Read-only check before the upgrade** (on the RPi, `ssh hunter@192.168.0.2`). Note the output:
+**1. Read-only check before the upgrade** (on the RPi, `ssh hunter@<rpi5-ip>`). Note the output:
 
 ```bash
 docker exec postgres_db sh -c '. /etc/os-release; echo "$VERSION_CODENAME"; ldd --version | head -1'
@@ -357,7 +357,7 @@ Nginx certificates now come from each environment's own HashiCorp Vault CA and r
 
 ### UAT environment
 
-- **New environment UAT** ([#94](https://github.com/lukaszFD/cyber-sentinel/issues/94), [#98](https://github.com/lukaszFD/cyber-sentinel/pull/98)) — `vm-prox-uat` / `uat_vm` (Proxmox VM `192.168.0.7`, suffix `.uat`) gets every change exactly as prod will, before prod; it is never restored from a backup. Release path: dev → UAT → prod. See [Deployment](deployment.md).
+- **New environment UAT** ([#94](https://github.com/lukaszFD/cyber-sentinel/issues/94), [#98](https://github.com/lukaszFD/cyber-sentinel/pull/98)) — `vm-prox-uat` / `uat_vm` (Proxmox VM, suffix `.uat`) gets every change exactly as prod will, before prod; it is never restored from a backup. Release path: dev → UAT → prod. See [Deployment](deployment.md).
 - `domain_suffix` is a host variable (`prod` by default, `local` for dev, `uat` for UAT in `hosts.ini`).
 - Working rules: reliable tests before any merge — a reproducible check run as a baseline on the old version and again on dev and UAT (`CLAUDE.md` → *Testing*); `ansible/tools/test_tls_pki.sh` and `ansible/tools/proxmox_backup_vm.yml` (backup of a VM before a risky change).
 
@@ -574,7 +574,7 @@ Create `ansible/host_vars/<host>/vault.yml` with every key (templates above) and
 
 ### Tested
 
-- Dev (2026-11-23): full `00_main.yml`. Sandbox: Chromium viewer, traffic only through mitmproxy (direct egress refused), `http://192.168.0.1` blocked, `urls.jsonl` with server IP and upstream TLS, nothing in the main `dns_queries`, processor following both logs, rows in `url_events` / `dns_queries` / `observables`, allow-listed hosts `skipped_trusted`. Sandbox Scan: URLhaus / ThreatFox `no_hit` and a private urlscan.io scan for a clean page; two offline URLhaus entries → `hit` on host and URL, e-mail flagged, both hosts in `v_blocklist_hits` and on the rendered malicious list (sync tested in a rolled-back transaction; publishing is off on dev). A dead phishing page (`error`) now gives a URL observable and an urlscan.io search hit. View fix: same results, Blocklists queries pass under the UI role's 15 s limit. Open: `sandbox-reset` (needs sudo) and the Sandbox page in the browser.
+- Dev (2026-11-23): full `00_main.yml`. Sandbox: Chromium viewer, traffic only through mitmproxy (direct egress refused), the router's address blocked, `urls.jsonl` with server IP and upstream TLS, nothing in the main `dns_queries`, processor following both logs, rows in `url_events` / `dns_queries` / `observables`, allow-listed hosts `skipped_trusted`. Sandbox Scan: URLhaus / ThreatFox `no_hit` and a private urlscan.io scan for a clean page; two offline URLhaus entries → `hit` on host and URL, e-mail flagged, both hosts in `v_blocklist_hits` and on the rendered malicious list (sync tested in a rolled-back transaction; publishing is off on dev). A dead phishing page (`error`) now gives a URL observable and an urlscan.io search hit. View fix: same results, Blocklists queries pass under the UI role's 15 s limit. Open: `sandbox-reset` (needs sudo) and the Sandbox page in the browser.
 - Prod (RPi 5, 2026-11-23), upgrade from v2.4.0 with the steps above: memory cgroup on (sandbox browser capped at 1.5 GB), Vault unsealed by hand after the reboot, all playbooks `failed=0`; the four sandbox containers up, `sandbox_log_processor` connected and following both logs, schema and the `sandbox` blocklist source in place, all workflows published, `sandbox.prod` and `sandbox-dns.prod` answering through Nginx. The view fix was found on prod right after the upgrade (main queue 51 s, Blocklists page 503, Postgres at 100% CPU) and applied with 04.3 + 04.5: 3.9 s and 2.6 s, Postgres at ~5% CPU.
 
 ---
@@ -585,7 +585,7 @@ Create `ansible/host_vars/<host>/vault.yml` with every key (templates above) and
 
 ### Highlights
 
-- **Real client IPs** — `source_ip` is the device that asked (e.g. `192.168.0.69`), for queries and answers. Before, every query came from `10.10.10.4` (Pi-hole) and every answer had `'N/A'`.
+- **Real client IPs** — `source_ip` is the device that asked (e.g. `192.0.2.69`), for queries and answers. Before, every query came from `10.10.10.4` (Pi-hole) and every answer had `'N/A'`.
 - **Cached and blocked answers** — new `query_type` values `cached` (answered from Pi-hole's cache) and `blocked` (gravity / denylist), next to `query` and `reply`.
 - **`passive_dns` removed** — Pi-hole forwards straight to Unbound (`10.10.10.2#53`); `Dockerfile.pdns` and the dnsmasq container are gone.
 - **LAN clients accepted** — Pi-hole `dns.listeningMode = ALL`, so devices on the LAN are answered and logged.

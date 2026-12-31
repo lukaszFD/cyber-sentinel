@@ -42,7 +42,7 @@ def test_not_secret(segment):
 
 
 @pytest.mark.parametrize("link", [
-    "", "ftp://example.com/a", "javascript:alert(1)", "http://192.168.0.1/", "http://10.10.10.12:8200/",
+    "", "ftp://example.com/a", "javascript:alert(1)", "http://192.168.1.1/", "http://10.10.10.12:8200/",
     "http://127.0.0.1/", "https://pihole.prod/admin", "https://nas.local/", "http://[::1]/", "https://exa mple.com/",
 ])
 def test_refused(link):

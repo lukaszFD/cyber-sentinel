@@ -34,8 +34,14 @@ set -euo pipefail
 
 # --- Your inventory ---
 SSH_USER="hunter"
-DEV_VM_HOST="192.168.0.5"
-PROD_HOST="192.0.2.44"
+# Addresses: ansible/host_vars/<host>/local.yml (git-ignored).
+HOST_VARS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ansible/host_vars" && pwd)"
+host_address() {
+    local ip
+    ip="$(sed -nE 's/^ansible_host:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "${HOST_VARS}/$1/local.yml" 2>/dev/null || true)"
+    [[ -n "${ip}" ]] || { echo "No ansible_host in ansible/host_vars/$1/local.yml (see local.yml.example)." >&2; return 1; }
+    echo "${ip}"
+}
 # YubiKey PKCS#11 module, same as your normal SSH login
 # (ssh -I /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so hunter@...)
 PKCS11_MODULE="/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
@@ -54,10 +60,10 @@ fi
 
 case "${ENV_NAME}" in
     dev)
-        REMOTE_HOST="${DEV_VM_HOST}"
+        REMOTE_HOST="$(host_address dev_vm)"
         ;;
     prod)
-        REMOTE_HOST="${PROD_HOST}"
+        REMOTE_HOST="$(host_address rpi5_app)"
         ;;
     *)
         echo "Unknown environment '${ENV_NAME}' — expected 'dev' or 'prod'"

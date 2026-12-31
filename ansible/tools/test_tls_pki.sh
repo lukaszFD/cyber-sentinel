@@ -6,8 +6,8 @@
 # ~/.ssh/config). Prints PASS/FAIL per check and a summary line;
 # exit code = number of failed checks.
 #
-#   ansible/tools/test_tls_pki.sh dev  local 192.168.0.5 dev_vm
-#   ansible/tools/test_tls_pki.sh uat  uat   192.168.0.7 uat_vm
+#   ansible/tools/test_tls_pki.sh dev  local <dev-ip> dev_vm
+#   ansible/tools/test_tls_pki.sh uat  uat   <uat-ip> uat_vm
 #
 # Checks
 #   T1  every Nginx service presents a certificate issued by

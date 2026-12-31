@@ -28,10 +28,12 @@ The whole stack is deployed with Ansible from a control machine. One master play
 | Group | Host | Purpose | Domain suffix | SSH login |
 |---|---|---|---|---|
 | `rpi5-prod` | `rpi5_app`, `rpi5_dns` | production, VMs on a Raspberry Pi 5 (`arm64`) | `.prod` | YubiKey (touch + PIN) |
-| `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox (`192.168.0.7`): the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
+| `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox: the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
 | `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
 | `vm-zima` | `zima_app`, `zima_dns` | spare, VMs on a ZimaBoard 2 (`amd64`) | `.zima` | YubiKey (touch + PIN) |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
+
+Addresses are not in the repository: put each host's `ansible_host` in `ansible/host_vars/<host>/local.yml` (git-ignored, template `local.yml.example`).
 
 The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's Vault PKI issues its TLS certificates for those names only (playbook 06.4, see [TLS certificates](#tls-certificates)).
 

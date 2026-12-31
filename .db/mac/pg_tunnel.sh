@@ -30,8 +30,14 @@ set -euo pipefail
 
 # --- Inventory ---
 SSH_USER="hunter"
-DEV_VM_HOST="192.168.0.5"
-PROD_HOST="192.0.2.44"
+# Addresses: ansible/host_vars/<host>/local.yml (git-ignored).
+HOST_VARS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ansible/host_vars" && pwd)"
+host_address() {
+    local ip
+    ip="$(sed -nE 's/^ansible_host:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "${HOST_VARS}/$1/local.yml" 2>/dev/null || true)"
+    [[ -n "${ip}" ]] || { echo "No ansible_host in ansible/host_vars/$1/local.yml (see local.yml.example)." >&2; return 1; }
+    echo "${ip}"
+}
 PKCS11_MODULE="/opt/homebrew/lib/opensc-pkcs11.so"
 # -----------------
 
@@ -42,11 +48,11 @@ ENV_NAME="${1:-}"
 
 case "${ENV_NAME}" in
     dev)
-        REMOTE_HOST="${DEV_VM_HOST}"
+        REMOTE_HOST="$(host_address dev_vm)"
         DEFAULT_PORT="5432"
         ;;
     prod)
-        REMOTE_HOST="${PROD_HOST}"
+        REMOTE_HOST="$(host_address rpi5_app)"
         DEFAULT_PORT="5433"
         ;;
     *)

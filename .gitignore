@@ -8,6 +8,7 @@
 /.tmp/vault/vault.yml
 /.tmp/vault/vault.yml.bak
 /ansible/host_vars/*/vault.yml
+/ansible/host_vars/*/local.yml
 /ansible/host_vars/*/vault.yml.bak
 .tmp
 ai/.

@@ -11,7 +11,7 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 ## Layout
 
 - `ansible/` — numbered playbooks, run in order by `00_main.yml`; each one can be re-run on its own.
-  - `hosts.ini` — inventory: `rpi5` (prod, `.prod`), `uat_vm` (Proxmox UAT VM 192.168.0.7, `.uat`), `dev_vm` (Proxmox test VM, `.local`), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`).
+  - `hosts.ini` — inventory: `rpi5` (prod, `.prod`), `uat_vm` (Proxmox UAT VM, `.uat`), `dev_vm` (Proxmox test VM, `.local`), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`). Addresses (`ansible_host`) live only in `host_vars/<host>/local.yml` (gitignored; template `local.yml.example`): the repo is public, so never commit an address of the home network — docs use `<rpi5-ip>` or `192.0.2.x`.
   - `group_vars/all/images.yml` — pinned container images (`cs_images.*`).
   - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev, UAT and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
   - `templates/` — Jinja2 templates (`env.j2`, Nginx config, Tranco allowlist sync).

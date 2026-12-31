@@ -75,8 +75,8 @@ log = logging.getLogger("dns_log_processor")
 # Parsing
 # ------------------------------------------------------------
 # Pi-hole v6 (FTL) with extraLogging:
-# "Nov 17 10:00:01 dnsmasq[193]: UDP 4711 192.168.0.10/53123 query[A] example.com from 192.168.0.10"
-# "Nov 17 10:00:01 dnsmasq[193]: UDP 4711 192.168.0.10/53123 reply example.com is 93.184.216.34"
+# "Nov 17 10:00:01 dnsmasq[193]: UDP 4711 192.0.2.10/53123 query[A] example.com from 192.0.2.10"
+# "Nov 17 10:00:01 dnsmasq[193]: UDP 4711 192.0.2.10/53123 reply example.com is 93.184.216.34"
 # Plain dnsmasq log-queries=extra has no protocol word; without extraLogging
 # the whole "[<proto>] <id> <client>/<port> " part is missing.
 LINE_RE = re.compile(

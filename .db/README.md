@@ -1,6 +1,6 @@
 # .db — database helpers
 
-Postgres (`postgres_db`, `10.10.10.9:5432`) has no published port. These scripts open an SSH tunnel through the host, so a local client can reach it on `localhost`. Prod authenticates with the YubiKey; dev uses the Mac key `~/.ssh/cs_dev_ed25519` (via `~/.ssh/config`, loaded with `csk`). UAT (192.168.0.7) has no tunnel script yet — use `ssh uat 'docker exec -i postgres_db …'`.
+Postgres (`postgres_db`, `10.10.10.9:5432`) has no published port. These scripts open an SSH tunnel through the host, so a local client can reach it on `localhost`. Prod authenticates with the YubiKey; dev uses the Mac key `~/.ssh/cs_dev_ed25519` (via `~/.ssh/config`, loaded with `csk`). The addresses come from `ansible/host_vars/<host>/local.yml`. UAT has no tunnel script yet — use `ssh uat 'docker exec -i postgres_db …'`.
 
 | Folder | For | YubiKey PKCS#11 module (prod) |
 |---|---|---|

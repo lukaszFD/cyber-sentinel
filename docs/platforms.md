@@ -121,11 +121,17 @@ The last two rows are handled by `sentinel-airlock`.
 
     ```ini title="ansible/hosts.ini"
     [my-env]
-    my_app ansible_host=192.0.2.44 ansible_user=admin domain_suffix=example cs_roles="['app']" cs_dns_host=my_dns
-    my_dns ansible_host=192.0.2.42 ansible_user=admin domain_suffix=example cs_roles="['dns']"
+    my_app ansible_user=admin domain_suffix=example cs_roles="['app']" cs_dns_host=my_dns
+    my_dns ansible_user=admin domain_suffix=example cs_roles="['dns']"
     ```
 
     Add the group to `[all_servers:children]` as well.
+
+    The address of each host goes into `ansible/host_vars/<host>/local.yml`, which git ignores:
+
+    ```yaml
+    ansible_host: 192.0.2.44
+    ```
 
 3. **Variables:** each host has its own encrypted `ansible/host_vars/<host>/vault.yml`. On top of the [usual keys](deployment.md#secrets):
 
