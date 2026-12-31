@@ -292,6 +292,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cs-green); outl
 .cs-score__chart:focus-within { outline: 2px solid var(--cs-green); outline-offset: 4px; border-radius: .2rem; }
 .cs-score__axis { display: flex; justify-content: space-between; padding: .25rem .4rem 0; font: .5rem var(--md-code-font), monospace; color: var(--cs-faint); }
 
+.cs-score__limit { display: flex; align-items: center; gap: .4rem; margin-top: .8rem; font-size: .65rem; color: var(--cs-muted); }
+.cs-score__limit output { min-width: 1rem; font: 600 .7rem var(--md-code-font), monospace; text-align: center; color: var(--cs-green); }
+.cs-score__limit button { width: 1.2rem; height: 1.2rem; padding: 0; font: 500 .75rem/1 var(--md-text-font), sans-serif; color: var(--cs-text); background: var(--cs-bg); border: 1px solid var(--cs-line); border-radius: .25rem; cursor: pointer; }
+.cs-score__limit button:hover { border-color: rgba(var(--cs-green-rgb), .5); }
 .cs-score__toggles { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .8rem; }
 .cs-score__toggles button { padding: .25rem .6rem; font: 500 .6rem/1.4 var(--md-text-font), sans-serif; color: var(--cs-muted); background: var(--cs-bg); border: 1px solid var(--cs-line); border-radius: 5rem; cursor: pointer; transition: .15s; }
 .cs-score__toggles button:hover { color: #fff; border-color: #3f3f46; }
