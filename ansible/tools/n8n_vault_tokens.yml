@@ -14,6 +14,7 @@
 #
 # Needs Vault unsealed and vault_root_token in the host's vault.yml.
 # The last line is machine-readable for tools/test_n8n_vault_token.sh:
+#   N8N_CAPS app_manager=<capabilities> virustotal=<capabilities>
 #   N8N_VT cred=<accessor or -> count=<n> orphans=<a,b or ->
 # ============================================================
 
@@ -24,6 +25,10 @@
     vault_url: "http://127.0.0.1:8200"
     n8n_vt_root_token: "{{ vault_root_token }}"
     revoke: "{{ n8n_vault_revoke_orphans | default(false) | bool }}"
+
+    n8n_vt_paths:
+      app_manager: secret/data/cyber-sentinel/credentials/postgres/app_manager
+      virustotal: secret/data/cyber-sentinel/api-keys/virustotal
 
   tasks:
     - name: Read the token state
@@ -56,6 +61,18 @@
       when: revoke
       changed_when: true
 
+    - name: What n8n's token may do
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/capabilities-accessor"
+        method: POST
+        headers: { X-Vault-Token: "{{ n8n_vt_root_token }}" }
+        body_format: json
+        body:
+          accessor: "{{ n8n_vt_cred_accessor }}"
+          paths: "{{ n8n_vt_paths.values() | list }}"
+      register: n8n_vt_caps
+      when: n8n_vt_cred_accessor | default('') | length > 0
+
     - name: Report
       ansible.builtin.debug:
         msg:
@@ -66,3 +83,4 @@
           - "{{ n8n_vt_readonly_accessors | map(attribute='accessor') | zip(n8n_vt_readonly_accessors | map(attribute='creation_time')) | map('join', ' created ') | list }}"
           - "{{ ('revoked ' if revoke else 'orphans (revoke with -e n8n_vault_revoke_orphans=true): ') ~ (n8n_vt_orphans | join(', ') | default('none', true)) }}"
           - "N8N_VT cred={{ n8n_vt_cred_accessor | default('-', true) }} count={{ (n8n_vt_readonly_accessors | length) - ((n8n_vt_orphans | length) if revoke else 0) }} orphans={{ (n8n_vt_orphans | join(',')) if (n8n_vt_orphans and not revoke) else '-' }}"
+          - "N8N_CAPS {% for k, p in n8n_vt_paths.items() %}{{ k }}={{ (n8n_vt_caps.json[p] | default(['-'])) | join(',') }} {% endfor %}"

@@ -323,3 +323,23 @@ svg.vt-scale .mk-pihole { stroke: var(--text); stroke-width: 3; stroke-dasharray
 @media (max-width: 900px) {
   .editor-grid { grid-template-columns: 1fr; }
 }
+
+/* Overview (#82): the path of a domain with counters */
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 1.1rem; list-style: none; margin: .4rem 0 .8rem; padding: 0; }
+.flow li { position: relative; }
+.flow li + li::before { content: "→"; position: absolute; left: -1rem; top: 1rem; color: var(--muted); }
+.flow a { display: flex; flex-direction: column; gap: .3rem; height: 100%; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); color: var(--text); }
+.flow a:hover { border-color: var(--accent); text-decoration: none; }
+.flow-n { font: 700 1.5rem var(--mono); }
+.flow a.none .flow-n { color: var(--muted); }
+.flow-label { font-size: .82rem; color: var(--muted); }
+.flow svg { width: 100%; height: 4px; margin-top: auto; }
+.flow-bg { fill: var(--line); }
+.flow-bar { fill: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-bar { transform-origin: left; animation: flow-in .6s ease-out; }
+  @keyframes flow-in { from { transform: scaleX(0); } }
+}
+.review-form { display: flex; flex-direction: column; gap: .8rem; max-width: 40rem; }
+.review-form label.check { display: flex; flex-direction: row; align-items: center; gap: .45rem; }
+.review-form label.check input { width: auto; }

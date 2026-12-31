@@ -323,6 +323,14 @@ SETTING_HELP = {
         "raise": "Only domains many engines agree on are blocked — fewer sites blocked by mistake.",
         "lower": "Blocking starts earlier — more protection, but a legitimate site may be blocked now and then.",
     },
+    "pihole_block_min_score": {
+        "min": 1, "max": 5, "integer": True, "stage": 6,
+        "label": "Block only from (final score)",
+        "what": "The final score, after the AI had its say, must be at least this high as well. A domain with "
+                "enough detections that the AI judged harmless stays reachable and is listed as 'kept'.",
+        "raise": "Only domains with a high final score are blocked — fewer mistakes, less automatic protection.",
+        "lower": "1 — the antivirus detections alone decide, whatever the AI says.",
+    },
     "recon_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 7, "switch": True,
         "label": "Take a second look at high-scored domains",
@@ -781,10 +789,12 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 NAV_GROUPS = [
     ("Monitor", [("dashboard", "Overview", ()),
                  ("verdicts_page", "Verdicts", ("verdict",)),
+                 ("review_page", "Review verdicts", ()),
                  ("recon_page", "Deep recon", ("recon_",)),
                  ("api_usage_page", "API usage", ()),
                  ("audit_page", "Change log", ())]),
     ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
+                   ("sets_page", "Saved settings", ("sets_",)),
                    ("prompts_page", "Prompts", ("prompt",)),
                    ("threat_levels_page", "Threat scale", ())]),
     ("Lists", [("allowlist_page", "Allow-list", ()),
@@ -963,6 +973,32 @@ def _ago(td):
     return f"{mins // 1440} days"
 
 
+# The path of a domain on the Overview (#82). Each step: id, label, SQL condition
+# on a verdict row (the columns of _VERDICT_SRC); the Verdicts page takes the same id
+# as ?step=, so a number and the list behind it always agree.
+FLOW_STEPS = (
+    ("in", "Checked", "TRUE"),
+    ("gate", "Past the VirusTotal gate", "(ai_status <> 'skipped' OR ai_error LIKE 'AI switched off%%')"),
+    ("ai", "Sent to the AI", "ai_status <> 'skipped'"),
+    ("changed", "Score changed by the AI", "ai_status = 'ok' AND final_score <> rule_score"),
+    ("mail", "E-mail threshold reached", "(ai_status <> 'skipped' OR ai_error LIKE 'AI switched off%%') AND final_score >= "
+                            "(SELECT value FROM ai_settings WHERE key = 'email_min_score')"),
+    ("blocked", "Blocked in Pi-hole", "analysis_result_id IN (SELECT analysis_result_id FROM pihole_block_log "
+                                      "WHERE status IN ('blocked', 'already_blocked'))"),
+)
+FLOW_SQL = {k: cond for k, _, cond in FLOW_STEPS}
+LAST_24H = "at_tz >= now() - interval '24 hours'"
+
+
+def _flow(conn):
+    """Counters of the last 24 hours for the pipeline diagram."""
+    cols = ", ".join(f"count(*) FILTER (WHERE {cond}) AS {key}".replace("AS in", 'AS "in"')
+                     for key, _, cond in FLOW_STEPS)
+    n = conn.execute(f"WITH s AS ({_VERDICT_SRC}) SELECT {cols} FROM s WHERE {LAST_24H}".replace("%%", "%")).fetchone()
+    top = max(n["in"], 1)
+    return [{"key": k, "label": label, "n": n[k], "pct": round(100 * n[k] / top)} for k, label, _ in FLOW_STEPS]
+
+
 def _overview(conn, active_prompt):
     """Status tiles, 'needs your attention' and latest verdicts for the Overview (#161).
     Read-only; every source is optional so an older database still renders."""
@@ -973,6 +1009,7 @@ def _overview(conn, active_prompt):
 
     # Main workflow: age of the newest verdict (naive UTC in verdict_audit).
     if _readable(conn, "cyber_sentinel_ai.v_verdicts_ui"):
+        ov["flow"] = _flow(conn)
         r = conn.execute(
             "SELECT (now() AT TIME ZONE 'UTC') - max(analyzed_at) AS age, "
             "count(*) FILTER (WHERE analyzed_at >= (now() AT TIME ZONE 'UTC') - interval '7 days') AS n7, "
@@ -989,11 +1026,12 @@ def _overview(conn, active_prompt):
             "SELECT analysis_result_id, analyzed_at AT TIME ZONE 'UTC' AS at_tz, fqdn, rule_score, final_score, "
             "score_delta, ai_status, recon_status, recon_proposed_score "
             "FROM v_verdicts_ui ORDER BY analyzed_at DESC, analysis_result_id DESC LIMIT 5").fetchall()
-        blocked = set()
+        blocked, kept = set(), set()
         if rows and _readable(conn, "cyber_sentinel_ai.pihole_block_log"):
-            blocked = {b["analysis_result_id"] for b in conn.execute(
-                "SELECT analysis_result_id FROM pihole_block_log WHERE status IN ('blocked', 'already_blocked') "
-                "AND analysis_result_id = ANY(%s)", ([r["analysis_result_id"] for r in rows],)).fetchall()}
+            for b in conn.execute(
+                    "SELECT analysis_result_id, status FROM pihole_block_log WHERE status <> 'error' "
+                    "AND analysis_result_id = ANY(%s)", ([r["analysis_result_id"] for r in rows],)).fetchall():
+                (kept if b["status"] == "skipped_score" else blocked).add(b["analysis_result_id"])
         for r in rows:
             what = []
             if r["ai_status"] == "skipped":
@@ -1005,6 +1043,8 @@ def _overview(conn, active_prompt):
                 what.append("E-mail threshold reached")
             if r["analysis_result_id"] in blocked:
                 what.append("Blocked in Pi-hole")
+            elif r["analysis_result_id"] in kept:
+                what.append("Not blocked: low final score")
             if r["recon_status"]:
                 what.append(f"Deep recon {r['recon_status']}")
             r["what"] = " · ".join(what) or "Recorded"
@@ -1106,7 +1146,7 @@ def _validate_settings(values):
 # form, so a hidden value is saved unchanged).
 DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
-    "pihole_block_min_vt_malicious": "pihole_block_enabled",
+    "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
     "urlscan_search_days": "urlscan_search_enabled",
     "recon_min_score": "recon_enabled", "recon_lookback_days": "recon_enabled",
     "recon_reuse_days": "recon_enabled", "recon_daily_limit": "recon_enabled",
@@ -1149,6 +1189,10 @@ def _dependency_checks(v, with_keys=False):
         errors.append((f"'{setting_label('pihole_block_min_vt_malicious')}' ({fmt_num(pmin)}) must not be lower than "
                       f"'{setting_label('vt_gate_min_malicious')}' ({fmt_num(gate)}) — Pi-hole would block domains "
                       f"that never get a verdict from the AI and never get an e-mail", PIHOLE_GATE_KEYS))
+    if on("pihole_block_enabled") and "pihole_block_min_score" in v and "email_min_score" in v \
+            and g("pihole_block_min_score") < g("email_min_score"):
+        warnings.append(f"Pi-hole blocks from a final score of {fmt_num(g('pihole_block_min_score'))}, the e-mail starts at "
+                        f"{fmt_num(g('email_min_score'))}: some domains are blocked without an e-mail")
     if on("ai_enabled") and "vt_low_max" in v and gate <= g("vt_low_max"):
         warnings.append(f"The AI also analyses LOW-level domains ({fmt_num(gate)} detections or more, LOW ends at "
                         f"{fmt_num(g('vt_low_max'))}): many more Gemini requests, mostly about noise")
@@ -1176,7 +1220,8 @@ def _path_summary(v):
              + (f"AI analyst ({v.get('ai_model') or 'Gemini'}, may move the rule score by ±{n(g('ai_max_deviation'))})"
                 if g("ai_enabled", 1) == 1 else "rule score only (AI off, nothing sent to Gemini)"),
              f"E-mail when the final score is ≥ {n(g('email_min_score'))} (only domains past the AI gate)",
-             (f"Pi-hole blocks at ≥ {n(g('pihole_block_min_vt_malicious'))} detections"
+             (f"Pi-hole blocks at ≥ {n(g('pihole_block_min_vt_malicious'))} detections "
+              f"and a final score ≥ {n(g('pihole_block_min_score', 1))}"
               if g("pihole_block_enabled") == 1 else "Pi-hole blocking off"),
              (f"Deep Recon re-checks final scores ≥ {n(g('recon_min_score'))}"
               if g("recon_enabled") == 1 else "Deep Recon off")]
@@ -1210,7 +1255,7 @@ def _step_values(v):
         3: f"LOW ≤ {n(g('vt_low_max'))} · MEDIUM ≤ {n(g('vt_medium_max'))}",
         4: f"{model} · ±{n(g('ai_max_deviation'))}" if on("ai_enabled") else "Off — rule score only",
         5: f"score ≥ {n(g('email_min_score'))}",
-        6: f"≥ {n(g('pihole_block_min_vt_malicious'))} detections" if on("pihole_block_enabled") else "Off",
+        6: f"≥ {n(g('pihole_block_min_vt_malicious'))} detections · score ≥ {n(g('pihole_block_min_score', 1))}" if on("pihole_block_enabled") else "Off",
         7: (f"score ≥ {n(g('recon_min_score'))} · {n(g('recon_daily_limit'))} scans a day"
             if on("recon_enabled") else "Off"),
         8: f"publish {'on' if on('blocklist_publish_enabled') else 'off'} · AI {'on' if on('blocklist_ai_enabled') else 'off'}",
@@ -1408,6 +1453,97 @@ def settings_page():
     return render_template("settings.html", stages=stages, other=other, blocks=blocks, vt_budget=vt_budget,
                            summary=_path_summary(values), warnings=warnings, cards=_step_cards(values),
                            scale=_vt_scale(values), fixes=_quick_fixes(values))
+
+
+# ------------------------------------------------------------
+# Saved settings (#141 snapshots, #140 presets). Both are a set of values
+# that goes through the same checks and the same save as the Settings page.
+# ------------------------------------------------------------
+
+def _plan_set(conn, wanted, lock=False):
+    """What applying {key: value} would do: changes, errors and warnings that need a confirmation."""
+    rows = conn.execute("SELECT key, value, text_value FROM ai_settings" + (" FOR UPDATE" if lock else "")).fetchall()
+    cur = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"]) for r in rows}
+    new, errors = dict(cur), []
+    for key, val in wanted.items():
+        if key not in cur:
+            continue    # a setting that no longer exists
+        if isinstance(cur[key], str):
+            pattern = SETTING_HELP.get(key, {}).get("pattern")
+            if not isinstance(val, str) or not val or (pattern and not re.fullmatch(pattern, val)):
+                errors.append(f"{setting_label(key)}: '{val}' is not a valid value")
+                continue
+            new[key] = val
+        else:
+            try:
+                new[key] = Decimal(str(val))
+            except InvalidOperation:
+                errors.append(f"{setting_label(key)}: '{val}' is not a number")
+    changed = {k: v for k, v in new.items() if v != cur[k]}
+    errors += _validate_settings({k: v for k, v in new.items() if not isinstance(v, str)})
+    dep_errors, warnings = _dependency_checks(new)
+    old_warnings = _dependency_checks(cur)[1]
+    show = lambda v: v if isinstance(v, str) else fmt_num(v)
+    return {"changed": changed, "errors": errors + dep_errors,
+            "new_warnings": [w for w in warnings if w not in old_warnings],
+            "diff": [{"key": k, "label": setting_label(k), "old": show(cur[k]), "new": show(v)}
+                     for k, v in sorted(changed.items())]}
+
+
+@app.route("/settings/sets", methods=["GET", "POST"])
+@login_required
+def sets_page():
+    if request.method == "POST":
+        action = request.form.get("action")
+        try:
+            with db() as conn:
+                if action == "save":
+                    note = request.form.get("note", "").strip()[:200]
+                    if not note:
+                        raise ValueError("Write a short note, so you recognise the snapshot later.")
+                    n = conn.execute(
+                        "INSERT INTO settings_snapshots (created_by, note, settings) SELECT %s, %s, "
+                        "jsonb_object_agg(key, COALESCE(to_jsonb(text_value), to_jsonb(value))) FROM ai_settings RETURNING id",
+                        (session.get("user"), note)).fetchone()["id"]
+                    flash(f"Snapshot {n} saved.", "ok")
+                elif action in ("restore", "preset"):
+                    ref = request.form.get("ref", "")
+                    if action == "restore":
+                        row = conn.execute("SELECT settings, 'snapshot ' || id AS name FROM settings_snapshots WHERE id = %s",
+                                           (int(ref) if ref.isdigit() and len(ref) < 9 else 0,)).fetchone()
+                    else:
+                        row = conn.execute("SELECT settings, 'preset ' || title AS name FROM settings_presets WHERE name = %s",
+                                           (ref[:30],)).fetchone()
+                    if row is None:
+                        raise ValueError("That set no longer exists — reload the page.")
+                    plan = _plan_set(conn, row["settings"], lock=True)
+                    if plan["errors"]:
+                        raise ValueError("\n".join(["Nothing was changed:"] + plan["errors"]))
+                    if plan["new_warnings"] and request.form.get("ack_warnings") != "1":
+                        raise ValueError("\n".join(["Nothing was changed — confirm the warnings and try again:"]
+                                                   + plan["new_warnings"]))
+                    for key, val in plan["changed"].items():
+                        col = "text_value" if isinstance(val, str) else "value"
+                        conn.execute(f"UPDATE ai_settings SET {col} = %s WHERE key = %s", (val, key))
+                    if plan["changed"]:
+                        flash(f"Applied {row['name']}: {len(plan['changed'])} setting(s) changed. It counts from the next run.", "ok")
+                    else:
+                        flash(f"No changes: the settings already equal {row['name']}.", "info")
+                else:
+                    abort(400)
+        except ValueError as exc:
+            for line in str(exc).splitlines():
+                flash(line, "error")
+        except psycopg.Error as exc:
+            flash(f"Database error: {db_error(exc)}", "error")
+        return redirect(url_for("sets_page"))
+
+    with db(readonly=True) as conn:
+        presets = conn.execute("SELECT * FROM settings_presets ORDER BY sort").fetchall()
+        snapshots = conn.execute("SELECT * FROM settings_snapshots ORDER BY id DESC LIMIT 50").fetchall()
+        for r in presets + snapshots:
+            r["plan"] = _plan_set(conn, r["settings"])
+    return render_template("sets.html", presets=presets, snapshots=snapshots)
 
 
 # ============================================================
@@ -2203,8 +2339,13 @@ def _verdict_filters():
     """Filters from the query string -> (dict for the form, WHERE sql, params)."""
     a = request.args
     f = {k: (a.get(k) or "").strip() for k in ("date_from", "date_to", "ai_status", "final_score", "changed",
-                                               "ai_model", "prompt_version", "domain")}
+                                               "ai_model", "prompt_version", "domain", "step")}
     where, params = [], []
+    if f["step"] in FLOW_SQL:
+        where.append(LAST_24H)
+        where.append(FLOW_SQL[f["step"]])
+    else:
+        f["step"] = ""
     for key, op in (("date_from", ">="), ("date_to", "<=")):
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", f[key]):
             where.append(f"(at_tz AT TIME ZONE 'Europe/Warsaw')::date {op} %s::date")
@@ -2275,6 +2416,7 @@ def verdicts_page():
         stats = _verdict_stats(conn, where, params)
     query = {k: v for k, v in f.items() if v}
     return render_template("verdicts.html", rows=rows, f=f, limit=limit, stats=stats, query=query,
+                           step_label=dict((k, l) for k, l, _ in FLOW_STEPS).get(f["step"]),
                            models=sorted(options["models"] or []), versions=sorted(options["versions"] or []),
                            statuses=VERDICT_STATUSES)
 
@@ -2308,10 +2450,101 @@ def verdict_detail(result_id):
             abort(404, f"Verdict {result_id} does not exist (or was reset).")
         cited = conn.execute("SELECT analysis_result_id, fqdn, final_score FROM v_verdicts_ui "
                              "WHERE analysis_result_id = ANY(%s)", (v["historical_match_ids"] or [],)).fetchall()
+        review = None
+        if _readable(conn, "cyber_sentinel_dw.verdict_review"):
+            review = conn.execute("SELECT * FROM cyber_sentinel_dw.verdict_review WHERE analysis_result_id = %s "
+                                  "AND analyzed_at = %s::timestamp AT TIME ZONE 'UTC'",
+                                  (result_id, v["analyzed_at"])).fetchone() or {}
     pretty = lambda x: json.dumps(x, indent=2, ensure_ascii=False, default=str) if x is not None else ""
     evidence = {k: pretty(val) for k, val in (v["evidence"] or {}).items()} if isinstance(v["evidence"], dict) else {}
-    return render_template("verdict_detail.html", v=v, cited=cited, rule_trace=pretty(v["rule_trace"]),
+    return render_template("verdict_detail.html", v=v, cited=cited, review=review, rule_trace=pretty(v["rule_trace"]),
                            evidence=evidence)
+
+
+# ------------------------------------------------------------
+# Verdict review (#79): labels by hand, the ground truth for the prompts
+# ------------------------------------------------------------
+_REVIEWED = ("EXISTS (SELECT 1 FROM cyber_sentinel_dw.verdict_review w WHERE w.analysis_result_id = v.analysis_result_id "
+             "AND w.analyzed_at = v.analyzed_at AT TIME ZONE 'UTC')")
+# Deep Recon disagrees first, then the scores the AI changed, then the rest in a
+# fixed random order (md5), so the sample does not follow the domain or the day.
+_REVIEW_QUEUE = (
+    "SELECT v.analysis_result_id, v.analyzed_at, v.fqdn, v.rule_score, v.final_score, v.prompt_version, "
+    "v.recon_supports_verdict, v.recon_proposed_score, "
+    "CASE WHEN v.recon_supports_verdict = 'contradicts' OR v.recon_proposed_score <> v.final_score THEN 0 "
+    "     WHEN v.final_score <> v.rule_score THEN 1 ELSE 2 END AS prio "
+    f"FROM v_verdicts_ui v WHERE v.ai_status = 'ok' AND NOT {_REVIEWED} "
+    "ORDER BY prio, md5(v.analysis_result_id::text) LIMIT 50")
+
+
+def _review_stats(conn):
+    main = conn.execute(
+        "SELECT COALESCE(prompt_version, '—') AS version, count(*) AS n, "
+        "round(100.0 * avg((final_score = expected_score)::int), 0) AS exact_pct, "
+        "round(avg(abs(final_score - expected_score)), 2) AS mae_ai, "
+        "round(avg(abs(rule_score - expected_score)), 2) AS mae_rule, "
+        "count(*) FILTER (WHERE abs(final_score - expected_score) < abs(rule_score - expected_score)) AS helped, "
+        "count(*) FILTER (WHERE abs(final_score - expected_score) > abs(rule_score - expected_score)) AS hurt, "
+        "count(*) FILTER (WHERE hallucination) AS hallucinations, "
+        "round(100.0 * avg(explanation_ok::int), 0) AS explained_pct "
+        "FROM cyber_sentinel_dw.verdict_review WHERE ai_status = 'ok' GROUP BY 1 ORDER BY 1 DESC").fetchall()
+    recon = conn.execute(
+        "SELECT recon_prompt_version AS version, recon_confidence AS confidence, count(*) AS n, "
+        "count(*) FILTER (WHERE recon_proposed_score <> final_score) AS changed, "
+        "count(*) FILTER (WHERE recon_proposed_score <> final_score AND recon_page_status <> 'scanned') AS changed_blind, "
+        "count(*) FILTER (WHERE recon_proposed_score = expected_score) AS right_n, "
+        "count(*) FILTER (WHERE final_score = expected_score) AS main_right_n "
+        "FROM cyber_sentinel_dw.verdict_review WHERE recon_proposed_score IS NOT NULL "
+        "GROUP BY 1, 2 ORDER BY 1 DESC, 2").fetchall()
+    return main, recon
+
+
+@app.route("/review")
+@login_required
+def review_page():
+    with db(readonly=True) as conn:
+        queue = conn.execute(_REVIEW_QUEUE).fetchall()
+        waiting = conn.execute("SELECT count(*) AS n FROM v_verdicts_ui v WHERE v.ai_status = 'ok' "
+                               f"AND NOT {_REVIEWED}").fetchone()["n"]
+        done = conn.execute("SELECT * FROM cyber_sentinel_dw.verdict_review ORDER BY reviewed_at DESC LIMIT 20").fetchall()
+        main, recon = _review_stats(conn)
+    return render_template("review.html", queue=queue, waiting=waiting, done=done, main=main, recon=recon)
+
+
+@app.route("/verdicts/<int:result_id>/review", methods=["POST"])
+@login_required
+def verdict_review(result_id):
+    score = request.form.get("expected_score", "")
+    explained = request.form.get("explanation_ok", "")
+    if score not in {"1", "2", "3", "4", "5"} or explained not in {"", "0", "1"}:
+        flash("Choose the score this domain should have got.", "error")
+        return redirect(url_for("verdict_detail", result_id=result_id) + "#review")
+    try:
+        with db() as conn:
+            saved = conn.execute(
+                "INSERT INTO cyber_sentinel_dw.verdict_review AS w (analysis_result_id, analyzed_at, fqdn, prompt_version, "
+                "rule_score, final_score, ai_status, recon_prompt_version, recon_proposed_score, recon_confidence, "
+                "recon_page_status, expected_score, explanation_ok, hallucination, notes, reviewed_by) "
+                "SELECT v.analysis_result_id, v.analyzed_at AT TIME ZONE 'UTC', v.fqdn, v.prompt_version, v.rule_score, "
+                "v.final_score, v.ai_status, v.recon_prompt_version, v.recon_proposed_score, v.recon_confidence, "
+                "v.recon_page_status, %s, %s, %s, %s, %s FROM v_verdicts_ui v WHERE v.analysis_result_id = %s "
+                "ON CONFLICT (analysis_result_id, analyzed_at) DO UPDATE SET expected_score = EXCLUDED.expected_score, "
+                "explanation_ok = EXCLUDED.explanation_ok, hallucination = EXCLUDED.hallucination, notes = EXCLUDED.notes, "
+                "recon_prompt_version = EXCLUDED.recon_prompt_version, recon_proposed_score = EXCLUDED.recon_proposed_score, "
+                "recon_confidence = EXCLUDED.recon_confidence, recon_page_status = EXCLUDED.recon_page_status, "
+                "reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now() RETURNING w.fqdn",
+                (int(score), None if explained == "" else explained == "1", request.form.get("hallucination") == "1",
+                 request.form.get("notes", "").strip()[:1000] or None, session.get("user"), result_id)).fetchone()
+            if saved is None:
+                abort(404, f"Verdict {result_id} does not exist (or was reset).")
+            nxt = conn.execute(_REVIEW_QUEUE).fetchone()
+        flash(f"Label saved for {saved['fqdn']}.", "ok")
+    except psycopg.Error as exc:
+        flash(f"Database error: {db_error(exc)}", "error")
+        return redirect(url_for("verdict_detail", result_id=result_id) + "#review")
+    if request.form.get("next") == "1" and nxt:
+        return redirect(url_for("verdict_detail", result_id=nxt["analysis_result_id"]) + "#review")
+    return redirect(url_for("review_page"))
 
 
 def _get_recon_prompt(conn, version):
@@ -2508,6 +2741,10 @@ def blocklists_page():
         prompt = conn.execute("SELECT version FROM blocklist_prompt_templates WHERE is_active").fetchone()
         runs = conn.execute("SELECT * FROM blocklist_publish_log ORDER BY run_at DESC, id DESC LIMIT 10").fetchall()
         matching = conn.execute("SELECT count(*) AS n FROM blocklist_entries e " + where, params).fetchone()["n"]
+        added = conn.execute(
+            "SELECT count(*) AS n FROM blocklist_entries WHERE list_name = 'malicious' AND source = 'pipeline' "
+            "AND status = 'approved' AND (expires_at IS NULL OR expires_at > LOCALTIMESTAMP) "
+            "AND created_at > LOCALTIMESTAMP - interval '7 days'").fetchone()["n"]
         rows = conn.execute(
             "SELECT e.*, c.category, c.vendor, c.confidence, c.breakage_risk, c.reason, c.matched_pattern, "
             "c.query_count, c.classified_at, blocklist_is_protected(e.fqdn) AS protected "
@@ -2519,7 +2756,7 @@ def blocklists_page():
     total = sum(counts.get(l, {}).get("candidate", 0) for l in BLOCKLISTS)
     return render_template("blocklists.html", settings=s, counts=counts, published=published, queue=queue,
                            today=today, prompt=prompt, runs=runs, rows=rows, files=files, lists=BLOCKLISTS,
-                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status,
+                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added,
                            pending_total=total, page_size=BLOCKLIST_PAGE_SIZE, page=page, matching=matching,
                            pages=max(1, -(-matching // BLOCKLIST_PAGE_SIZE)))
 

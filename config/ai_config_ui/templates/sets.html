@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Saved settings{% endblock %}
+{% block content %}
+{% macro plan(p, action, ref, button) %}
+  {% if p.diff %}
+  <table class="list compact">
+    <thead><tr><th>Setting</th><th>Now</th><th>After</th></tr></thead>
+    <tbody>{% for d in p.diff %}<tr data-diff="{{ d.key }}"><td>{{ d.label }}</td><td class="old">{{ d.old }}</td><td class="new">{{ d.new }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% if p.errors %}<ul class="errors">{% for e in p.errors %}<li><span class="tag bad">conflict</span> {{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if p.new_warnings %}<ul class="warnings">{% for w in p.new_warnings %}<li><span class="tag warn">warning</span> {{ w }}</li>{% endfor %}</ul>{% endif %}
+  {% if not p.errors %}
+  <form method="post" class="actions">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="ref" value="{{ ref }}">
+    {% if p.new_warnings %}<label class="ack small"><input type="checkbox" name="ack_warnings" value="1" required> I understand the warnings</label>{% endif %}
+    <button class="btn primary" type="submit">{{ button }}</button>
+  </form>
+  {% endif %}
+  {% else %}<p><span class="tag ok">in use</span> The current settings already have these values.</p>{% endif %}
+{% endmacro %}
+<h1>Saved settings</h1>
+<p class="muted">Change many <a href="{{ url_for('settings_page') }}">pipeline settings</a> in one step. Each set shows first what would change; nothing is saved before you press its button, and every change goes to the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
+
+<h2 class="section-title">Presets</h2>
+<div class="grid">
+  {% for p in presets %}
+  <section class="card" data-preset="{{ p.name }}">
+    <h2>{{ p.title }}</h2>
+    <p class="muted small">{{ p.description }}</p>
+    {{ plan(p.plan, 'preset', p.name, 'Apply this preset') }}
+  </section>
+  {% endfor %}
+</div>
+
+<h2 class="section-title">Snapshots</h2>
+<form method="post" class="card form-row">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="save">
+  <label class="grow">Save the current settings<input name="note" required maxlength="200" placeholder="e.g. before trying the Vigilant preset"></label>
+  <button class="btn primary" type="submit">Save snapshot</button>
+</form>
+{% for s in snapshots %}
+<section class="card" data-snapshot="{{ s.id }}">
+  <details{% if loop.first %} open{% endif %}>
+    <summary><strong>{{ s.id }} · {{ s.note }}</strong> — {{ s.created_at|dt }}, {{ s.created_by }} · {{ s.plan.diff|length }} difference{{ 's' if s.plan.diff|length != 1 }}</summary>
+    {{ plan(s.plan, 'restore', s.id, 'Restore this snapshot') }}
+  </details>
+</section>
+{% else %}<p class="muted">No snapshot yet.</p>{% endfor %}
+{% endblock %}

@@ -77,13 +77,30 @@ Every verdict is recorded in `verdict_audit`: rule score, final score, the model
 
 - `pihole_block_enabled = 1`,
 - VirusTotal answered and detections ≥ `pihole_block_min_vt_malicious`,
-- the IP is not trusted infrastructure.
+- the IP is not trusted infrastructure,
+- the final score, after the AI, is ≥ `pihole_block_min_score` (default 3; 1 = the detections alone decide).
+
+A domain that only the last rule kept off the denylist is written to `pihole_block_log` as `skipped_score` with its final score. It does not reach the public malicious list either.
 
 The workflow logs in with a Pi-hole application password, adds the domain with a comment, logs out and writes the result (`blocked`, `already_blocked` or `error`) to `pihole_block_log`. To unblock, remove the domain in Pi-hole.
+
+## Verdict review
+
+Whether a prompt is good cannot be read from its own verdicts. On the panel's *Review verdicts* page a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
+
+For each prompt version the page shows how often the score was exact, how far the AI and the rules alone were from the label, and how often the AI made the score better or worse. A label changes no verdict. It is kept in `cyber_sentinel_dw.verdict_review` and stays when the verdict is reset.
+
+`ansible/tools/test_prompt_replay.sh dev main <old> <new>` (or `recon`) sends stored evidence through two prompt versions and compares the scores, before a new version is activated in the panel.
+
+## Changing many settings at once
+
+*Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
 
 ## Deep Recon
 
 Runs hourly at minute 20. For verdicts with a final score ≥ `recon_min_score` (from the last `recon_lookback_days`) it collects what the main workflow does not, and lets an AI analyst re-assess the verdict. Verdicts are never changed automatically.
+
+The workflow itself keeps the score when the analyst calls the case inconclusive, or when the page only redirected to another site: then nobody saw what the domain itself does.
 
 ```mermaid
 flowchart TD
@@ -127,7 +144,7 @@ Eight workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 | Blocklist Candidates, Blocklist Publish | daily, 03:20 and 05:20 | [own Pi-hole blocklists](blocklists-and-links.md#own-blocklists) |
 | Adhoc Link Scan | every minute | [checks a link you paste](blocklists-and-links.md#check-a-link) |
 | Sandbox Scan | every 2 minutes | [checks stored data](blocklists-and-links.md#checks-of-stored-data) from before v2.7.0 |
-| API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage) and warns by e-mail |
+| API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -164,6 +181,19 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
 
     *API Usage Monitor* runs every hour at :05: it stores VirusTotal's counter in `api_provider_quota` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (80 %) of its daily limit (`vt_daily_limit`, `api_daily_limit_<provider>`; 0 = no limit). Only VirusTotal is stopped by its budget — the other providers are counted and alerted. The AI Config UI shows everything on the **API usage** page: today per provider and caller, per hour, the last 30 days, rate limits and errors.
 
+## Health alerts
+
+Failure Guard sees runs that fail. What simply stops produces no error, so the *API Usage Monitor* also asks `health_alerts_due()` every hour and adds the answer to its e-mail. Each problem is sent once a day.
+
+| Alert | When |
+|---|---|
+| DNS queries, Verdicts | a whole day (Europe/Warsaw) without one, found the next morning |
+| Statistics | the nightly load of that day is missing |
+| Certificate | less than 20 days left (the renewal starts at 30) |
+| Certificate renewal, Database backup | no success for 3 days |
+
+The jobs on the host report to `cyber_sentinel_ai.host_status`; `health_alert_log` holds what was sent. When n8n itself is down there is no e-mail.
+
 ## Failure Guard
 
 Every workflow above has *Failure Guard* as its Error Workflow (workflow settings). n8n starts it after each failed run. It reads the last `failure_guard_threshold` + 1 runs of that workflow through the n8n API:
@@ -181,14 +211,14 @@ Every workflow above has *Failure Guard* as its Error Workflow (workflow setting
 
 The workflows read their secrets from HashiCorp Vault at run time. How they get there: [Secrets and TLS](secrets-and-tls.md#secrets).
 
+PostgreSQL, Gemini and the e-mail server of the Failure Guard are the exception: n8n keeps those as its own encrypted credentials, written by playbook 06.2. No node reads their passwords from Vault.
+
 ??? note "Vault paths"
 
     | Vault path | Used for |
     |---|---|
-    | `cyber-sentinel/credentials/postgres/app_manager` | PostgreSQL |
     | `cyber-sentinel/api-keys/virustotal` | VirusTotal |
     | `cyber-sentinel/api-keys/abuse/api-key` | ThreatFox, URLhaus, MalwareBazaar (Sandbox Scan) |
-    | `cyber-sentinel/api-keys/gemini/home-network-guardian` | Gemini |
     | `cyber-sentinel/credentials/gmail` | Email: SMTP login and alert recipient (`to`) |
     | `cyber-sentinel/credentials/pihole-api` | Pi-hole API |
     | `cyber-sentinel/api-keys/urlscanio/api-key` | urlscan.io search (main, Sandbox Scan), page scans (Deep Recon) and private scans (Sandbox Scan) |

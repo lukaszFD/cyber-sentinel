@@ -132,15 +132,15 @@ n8n are logged with the database user.
 ## Pi-hole auto-block
 
 The workflow adds a domain to Pi-hole's exact denylist when `pihole_block_enabled = 1`,
-VirusTotal malicious >= `pihole_block_min_vt_malicious` (default 5) and the observable is not
-trusted infrastructure. Pi-hole blocks names, not IPs; the IP is kept in the log and in the
+VirusTotal malicious >= `pihole_block_min_vt_malicious` (default 5), the final score is >=
+`pihole_block_min_score` (default 3) and the observable is not trusted infrastructure. Pi-hole blocks names, not IPs; the IP is kept in the log and in the
 Pi-hole comment.
 
 - Credential: a Pi-hole **application password** (not the admin password), created by playbook
   06.1 Section 7b and stored in Vault at `credentials/pihole-api` (n8n policy: read).
   Rotate with `ansible-playbook 06_1_initialize_provision_vault.yml -e pihole_api_rotate=true`.
 - Pi-hole API base URL defaults to `http://10.10.10.4` (`pihole_api_base_url` in group_vars).
-- Every attempt — `blocked`, `already_blocked` or `error` with the reason — is written to
+- Every attempt — `blocked`, `already_blocked`, `skipped_score` or `error` with the reason — is written to
   `cyber_sentinel_ai.pihole_block_log`. To unblock, remove the domain in Pi-hole (Domains → Denylist).
 
 ## Deep recon

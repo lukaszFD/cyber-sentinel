@@ -3,7 +3,7 @@
 # Cyber Sentinel infrastructure — Playbook 03 — System setup
 # ============================================================
 # Purpose:    Packages, timezone, unattended security upgrades;
-#             IP forwarding (ts).
+#             clock of the Vault VM from the host; IP forwarding (ts).
 # ============================================================
 
 - import_playbook: 00_0_site.yml
@@ -40,6 +40,50 @@
           APT::Periodic::Update-Package-Lists "1";
           APT::Periodic::Unattended-Upgrade "1";
         mode: '0644'
+
+# The Vault VM reaches no time server. KVM shows it the clock of the Incus
+# host as a device; chrony follows that.
+- name: 03 - Clock from the Incus host (vault)
+  hosts: vault_vm
+  become: yes
+
+  tasks:
+    - name: "[03.1.4.1] Load the KVM clock at every start"
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/ptp_kvm.conf
+        content: "ptp_kvm\n"
+        mode: '0644'
+
+    - name: "[03.1.4.2] KVM clock device"
+      ansible.builtin.command: modprobe ptp_kvm       # built in on arm64
+      args:
+        creates: /dev/ptp_kvm
+
+    - name: "[03.1.4.3] chrony (replaces systemd-timesyncd)"
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+
+    - name: "[03.1.4.4] Only time source: the host"
+      ansible.builtin.copy:
+        dest: /etc/chrony/chrony.conf
+        mode: '0644'
+        content: |
+          # Managed by cyber-sentinel (03_setup_system.yml)
+          refclock PHC /dev/ptp_kvm poll 3 stratum 2
+          makestep 1 3
+          driftfile /var/lib/chrony/chrony.drift
+          rtcsync
+          # No time server for others, no remote control.
+          port 0
+          cmdport 0
+      register: chrony_conf
+
+    - name: "[03.1.4.5] chrony runs"
+      ansible.builtin.systemd_service:
+        name: chrony
+        state: "{{ 'restarted' if chrony_conf is changed else 'started' }}"
+        enabled: yes
 
 - name: 03 - Routing (ts)
   hosts: ts_vm

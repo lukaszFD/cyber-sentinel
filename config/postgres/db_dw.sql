@@ -135,6 +135,30 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.etl_log (
 );
 CREATE INDEX IF NOT EXISTS idx_dw_etl_log_day ON cyber_sentinel_dw.etl_log (job, day, finished_at DESC);
 
+-- One row per verdict a person has labelled (#79): the ground truth for the
+-- prompts. It holds a copy of what was judged, and no FK, so a label survives
+-- a reset of the verdict (.db/reset_ai_verdicts.sql). Written by the AI Config UI.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_dw.verdict_review (
+    analysis_result_id   INT         NOT NULL,
+    analyzed_at          TIMESTAMPTZ NOT NULL,
+    fqdn                 TEXT        NOT NULL,
+    prompt_version       VARCHAR(20),
+    rule_score           INT         NOT NULL,
+    final_score          INT         NOT NULL,
+    ai_status            VARCHAR(20) NOT NULL,
+    recon_prompt_version VARCHAR(20),
+    recon_proposed_score INT,
+    recon_confidence     VARCHAR(10),
+    recon_page_status    VARCHAR(20),
+    expected_score       INT         NOT NULL CHECK (expected_score BETWEEN 1 AND 5),
+    explanation_ok       BOOLEAN,
+    hallucination        BOOLEAN     NOT NULL DEFAULT FALSE,
+    notes                TEXT,
+    reviewed_by          TEXT        NOT NULL,
+    reviewed_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (analysis_result_id, analyzed_at)
+);
+
 -- ============================================
 -- SECTION 2: LOAD FUNCTIONS
 -- ============================================
@@ -306,6 +330,84 @@ SELECT cron.schedule(
 GRANT USAGE ON SCHEMA cyber_sentinel_dw TO "{{ postgres_user }}";
 GRANT SELECT ON ALL TABLES IN SCHEMA cyber_sentinel_dw TO "{{ postgres_user }}";
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA cyber_sentinel_dw FROM "{{ postgres_user }}";
+
+-- ============================================
+-- SECTION 5: HEALTH ALERTS (#145, #96)
+-- ============================================
+-- Finds what stops without an error: a collector or workflow that produces
+-- nothing, statistics that are not loaded, a host job that no longer runs.
+-- The API Usage Monitor workflow asks once an hour and sends the e-mail.
+
+-- State of the jobs that run on the host, outside the database. Written by
+-- the jobs themselves: cs-pki-renew (one row per certificate + 'tls_renew')
+-- and cs-pg-backup ('pg_backup').
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.host_status (
+    name        VARCHAR(100) PRIMARY KEY,
+    ok_at       TIMESTAMPTZ,                -- last success
+    expires_at  TIMESTAMPTZ,                -- certificates only
+    reported_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One row per check and day when the e-mail was sent.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.health_alert_log (
+    check_name VARCHAR(120) NOT NULL,
+    day        DATE NOT NULL,
+    detail     TEXT NOT NULL,
+    alerted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (check_name, day)
+);
+
+-- Problems that were not e-mailed yet. Marks them as sent: a day without
+-- data alerts once, a problem that lasts alerts once a day.
+-- The day checks look at the last day the nightly load (02:30 UTC) should
+-- have finished. They need older data, so a new installation is quiet.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.health_alerts_due(p_now TIMESTAMPTZ DEFAULT now())
+RETURNS SETOF cyber_sentinel_ai.health_alert_log
+LANGUAGE sql AS $$
+WITH d AS (
+    SELECT ((p_now - interval '3 hours') AT TIME ZONE 'UTC')::date - 1 AS day,
+           (p_now AT TIME ZONE 'UTC')::date                            AS today
+), loaded AS (
+    SELECT EXISTS (SELECT 1 FROM cyber_sentinel_dw.etl_log e
+                   WHERE e.job = 'load_day' AND e.status = 'ok' AND e.day = d.day) AS ok
+    FROM d
+), problems AS (
+    SELECT 'statistics' AS check_name, d.day, 'The nightly statistics of this day were not loaded.' AS detail
+    FROM d, loaded
+    WHERE NOT loaded.ok
+      AND EXISTS (SELECT 1 FROM cyber_sentinel_dw.etl_log e WHERE e.job = 'load_day' AND e.status = 'ok' AND e.day < d.day)
+    UNION ALL
+    SELECT 'dns_queries', d.day, 'No DNS query was collected on this day.'
+    FROM d, loaded
+    WHERE loaded.ok
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_dns_daily f WHERE f.day = d.day AND f.queries > 0)
+      AND EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_dns_daily f WHERE f.day < d.day)
+    UNION ALL
+    SELECT 'verdicts', d.day, 'No verdict was produced on this day.'
+    FROM d, loaded
+    WHERE loaded.ok
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_verdict f WHERE f.day = d.day)
+      AND EXISTS (SELECT 1 FROM cyber_sentinel_dw.fact_verdict f WHERE f.day < d.day)
+    UNION ALL
+    SELECT h.name, d.today,
+           'Certificate expires on ' || to_char(h.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || '.'
+    FROM d, cyber_sentinel_ai.host_status h
+    WHERE h.expires_at < p_now + interval '20 days'
+    UNION ALL
+    SELECT h.name, d.today,
+           'Last success: ' || COALESCE(to_char(h.ok_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'never') || '.'
+    FROM d, cyber_sentinel_ai.host_status h
+    WHERE h.expires_at IS NULL
+      AND COALESCE(h.ok_at, '-infinity') < p_now - interval '3 days'
+)
+INSERT INTO cyber_sentinel_ai.health_alert_log (check_name, day, detail)
+SELECT check_name, day, detail FROM problems
+ON CONFLICT (check_name, day) DO NOTHING
+RETURNING *;
+$$;
+
+GRANT SELECT         ON cyber_sentinel_ai.host_status      TO "{{ postgres_user }}";
+GRANT SELECT, INSERT ON cyber_sentinel_ai.health_alert_log TO "{{ postgres_user }}";
 
 -- ============================================
 -- VERIFICATION (run manually)
