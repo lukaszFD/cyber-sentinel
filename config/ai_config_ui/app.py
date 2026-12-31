@@ -2418,7 +2418,8 @@ def retro_page():
         settings = {r["key"]: r["value"] for r in conn.execute(
             "SELECT key, value FROM ai_settings WHERE starts_with(key, 'retro_hunt_')").fetchall()}
         rows = conn.execute(
-            "SELECT *, found_at AT TIME ZONE 'Europe/Warsaw' AS found, listed_at AT TIME ZONE 'Europe/Warsaw' AS listed "
+            "SELECT *, found_at AT TIME ZONE 'Europe/Warsaw' AS found, listed_at AT TIME ZONE 'Europe/Warsaw' AS listed, "
+            "first_query AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Warsaw' AS first, last_query AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Warsaw' AS last "
             "FROM retro_hits ORDER BY found_at DESC, queries - blocked DESC, id LIMIT 200").fetchall()
         last = conn.execute("SELECT max(called_at) AT TIME ZONE 'Europe/Warsaw' AS at FROM api_call_log "
                             "WHERE caller = 'retro_hunt' AND outcome = 'ok'").fetchone()["at"]
@@ -3015,7 +3016,7 @@ def unblock_page():
             return render_template("unblock.html", ready=False)
         settings = {r["key"]: r["value"] for r in conn.execute(
             "SELECT key, value FROM ai_settings WHERE starts_with(key, 'unblock_')").fetchall()}
-        cols = ("SELECT id, fqdn, observable_ip, blocked_at, blocked_vt, checked_at AT TIME ZONE 'Europe/Warsaw' AS checked, "
+        cols = ("SELECT id, fqdn, observable_ip, blocked_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Warsaw' AS blocked_at, blocked_vt, checked_at AT TIME ZONE 'Europe/Warsaw' AS checked, "
                 "status, vt_ip, vt_domain, evidence, reason, decided_by, decided_at AT TIME ZONE 'Europe/Warsaw' AS decided, "
                 "hidden_until AT TIME ZONE 'Europe/Warsaw' AS hidden, message FROM unblock_reviews ")
         open_rows = conn.execute(cols + "WHERE status = 'proposed' ORDER BY checked_at, id").fetchall()
