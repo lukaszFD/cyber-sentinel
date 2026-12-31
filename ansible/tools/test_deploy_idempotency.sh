@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# Cyber Sentinel — acceptance test for #106 (idempotent 04.1 + 04.2)
+# Cyber Sentinel — acceptance test for #106 + #135 (idempotent 04.1, 04.2, 04.6, 05)
 # ============================================================
 # A deploy with no changes must change nothing: no task `changed`,
 # no container recreated (Postgres restarting on every deploy was
@@ -12,9 +12,9 @@
 #   ansible/tools/test_deploy_idempotency.sh dev
 #
 # Steps
-#   1. run 04.1 + 04.2 once (settles state left by older deploys),
+#   1. run the playbooks once (settles state left by older deploys),
 #   2. record container ID + StartedAt of the watched containers,
-#   3. run 04.1 + 04.2 a second time,
+#   3. run them a second time,
 #   4. compare.
 #
 # Checks (exit code = number of failed checks)
@@ -23,6 +23,10 @@
 #   P3  watched containers have the same ID and StartedAt after run 2
 #   (P4 checked the data directory of a Vault container; in the split
 #       layout Vault is a VM of its own)
+#   P6  05 second run: PLAY RECAP changed=0 (nginx-proxy is in P3)
+#   P7  04.6 second run: Fail2Ban not restarted, no adlist added, the
+#       Pi-hole lists not reloaded (other tasks of 04.6 always report
+#       changed: they import the workflows)
 #   P5  Vault answers and is unsealed (sys/seal-status)
 #
 # Baseline (before the fix): P1 FAIL (changed=2), P2 FAIL (changed=2),
@@ -48,8 +52,9 @@ echo "== #106 deploy idempotency test on $env ($limit) — $(date '+%Y-%m-%d %H:
 
 # Runs one playbook with full output; prints the sum of `changed` over
 # all hosts of its PLAY RECAP on the last line of stdout as "CHANGED=<n>".
+# 05 alone has to be limited to the application host: Nginx runs only there.
 run_pb() {
-  local pb="$1" log
+  local pb="$1" limit="${2:-$limit}" log
   log="$(mktemp)"
   (cd "$ansible_dir" && "$playbook_bin" -i hosts.ini "$pb" --limit "$limit") 2>&1 | tee "$log" >&2
   local rc=${PIPESTATUS[0]}
@@ -71,6 +76,8 @@ snapshot() {
 echo "-- run 1 (settle)"
 r=$(run_pb 04_1_prepare_stack.yml | tail -1);    echo "   04.1 run 1: $r"
 r=$(run_pb 04_2_deploy_containers.yml | tail -1); echo "   04.2 run 1: $r"
+r=$(run_pb 05_deploy_proxy.yml "$DEV_APP_INV" | tail -1);       echo "   05 run 1: $r"
+r=$(run_pb 04_6_post_config.yml | tail -1);      echo "   04.6 run 1: $r"
 
 before=$(snapshot)
 echo "-- containers before run 2:"; echo "$before" | sed 's/^/   /'
@@ -78,6 +85,12 @@ echo "-- containers before run 2:"; echo "$before" | sed 's/^/   /'
 echo "-- run 2 (must change nothing)"
 c41=$(run_pb 04_1_prepare_stack.yml | tail -1)
 c42=$(run_pb 04_2_deploy_containers.yml | tail -1)
+c05=$(run_pb 05_deploy_proxy.yml "$DEV_APP_INV" | tail -1)
+log46=$(mktemp); run_pb 04_6_post_config.yml 2>"$log46" >/dev/null; cat "$log46" >&2
+# names of the watched 04.6 tasks that changed something
+c46=$(awk '/^TASK/ {t=$0} /^changed:/ {print t}' "$log46" | grep -oE '04\.6\.(1\.2|2\.4|2\.5)' | sort -u | xargs)
+grep -qE '^zima_dns .*failed=0' "$log46" || c46="run failed"
+rm -f "$log46"
 
 after=$(snapshot)
 
@@ -86,6 +99,12 @@ else echo "P1 FAIL  04.1 run 2 PLAY RECAP ${c41#CHANGED=} changed"; failed=$((fa
 
 if [ "$c42" = "CHANGED=0" ]; then echo "P2 PASS  04.2 run 2 PLAY RECAP changed=0"
 else echo "P2 FAIL  04.2 run 2 PLAY RECAP ${c42#CHANGED=} changed"; failed=$((failed+1)); fi
+
+if [ "$c05" = "CHANGED=0" ]; then echo "P6 PASS  05 run 2 PLAY RECAP changed=0"
+else echo "P6 FAIL  05 run 2 PLAY RECAP ${c05#CHANGED=} changed"; failed=$((failed+1)); fi
+
+if [ -z "$c46" ]; then echo "P7 PASS  04.6 run 2: Fail2Ban, adlists and gravity untouched"
+else echo "P7 FAIL  04.6 run 2 changed: $c46"; failed=$((failed+1)); fi
 
 recreated=$(diff <(echo "$before") <(echo "$after") | grep '^>' | awk '{print $2}' | tr -d / | xargs)
 if [ -z "$recreated" ]; then echo "P3 PASS  0 of $(echo $watched | wc -w | xargs) watched containers recreated/restarted in run 2"
