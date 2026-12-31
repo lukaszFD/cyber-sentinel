@@ -131,6 +131,7 @@ erDiagram
 
 | Object | What it does |
 |---|---|
+| `settings_snapshots`, `settings_presets` | Saved sets of all settings with a note, and the ready-made sets the panel offers. |
 | `config_change_log` | Who changed which setting, prompt or list, with old and new values. Append-only. |
 | `domain_allowlist_sync_log` | Result of each Tranco sync. |
 
@@ -164,6 +165,7 @@ Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukas
 | `fact_dns_daily` | DNS queries per day, `query_type` and `record_type` (`*` = whole day, `-` = no record type): queries, distinct domains, distinct clients. **Counts only — no domain names, no client IPs.** An empty day has a `*` row with zeros. |
 | `fact_api_daily` | Outgoing API calls per day, provider, caller and outcome. |
 | `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
+| `verdict_review` | Labels from the panel's *Review verdicts* page: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
 | `etl_log` | One row per loaded day (`ok` / `error`, row counts, error text) and per prompt snapshot. |
 | `load_day(date)` | Reloads one day: verdict facts are upserted (never deleted), DNS and API facts replaced. |
 | `load_recent(n)` | The last *n* completed days, each in its own sub-transaction — a failing day is logged and the others still load. Also takes a prompt snapshot. |
@@ -191,6 +193,31 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`; a link check only through `adhoc_scan_request()`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
 Passwords come from `vault.yml` and are copied to HashiCorp Vault. All accounts and keys of the stack: [Accounts and keys](identities.md).
+
+## Backup and restore
+
+`cs-pg-backup` (playbook 04.7) dumps the database and the roles every night at 01:00 to `/var/backups/cyber-sentinel/postgres` and keeps 7 days. Half an hour later the [backup of the VMs](platforms.md#backup-of-the-vms) copies the application VM, dumps included, to the encrypted disk. Without that disk the dumps are only on the host itself.
+
+The dump is for one lost table, a failed update or a move to another machine. A broken VM comes back faster from the VM backup.
+
+On the application host, as root:
+
+```bash
+cs-pg-backup list
+cs-pg-backup test     # restores the newest dump into a throwaway container and compares the number of rows
+```
+
+**Restore** the whole database (everything written after the dump is lost):
+
+```bash
+cd /var/backups/cyber-sentinel/postgres/<backup>
+docker stop n8n-server ai-config-ui          # and dns_log_processor, on the DNS host in the split layout
+docker exec -i postgres_db psql -U postgres < roles.sql        # "already exists" is fine
+docker exec -i postgres_db pg_restore -U postgres -d cyber_intelligence --clean --if-exists --exit-on-error < db.dump
+docker start n8n-server ai-config-ui
+```
+
+One table: `pg_restore --data-only --table=<name>` into an empty table.
 
 ## Partitioning and Retention
 

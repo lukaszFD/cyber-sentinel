@@ -69,6 +69,8 @@
   when: "'app' in cs_roles"
 - import_playbook: 04_6_post_config.yml              # [00.2.6] Fail2Ban, Pi-hole, n8n owner, workflow import
 
+- import_playbook: 04_7_postgres_backup.yml          # [00.2.7] Nightly dump of PostgreSQL
+
 # ------------------------------------------------------------
 # [00.3] Stage 3 — Edge layer (proxy + secret store)
 # ------------------------------------------------------------

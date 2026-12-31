@@ -105,11 +105,12 @@
         owner: root
         group: root
         mode: '0644'
+      register: fail2ban_conf
 
-    - name: "[04.6.1.2] Restart and enable Fail2Ban service"
+    - name: "[04.6.1.2] Enable Fail2Ban, restart it when its configuration changed"
       ansible.builtin.service:
         name: fail2ban
-        state: restarted
+        state: "{{ 'restarted' if fail2ban_conf is changed else 'started' }}"
         enabled: yes
 
     # ============================================================
@@ -203,22 +204,24 @@
         cmd: >
           sqlite3 -cmd ".timeout 10000" {{ remote_deploy_base }}/pihole/gravity.db
           "INSERT OR IGNORE INTO adlist (address, enabled, comment)
-          VALUES ('{{ item.strip() }}', 1, 'Added by Ansible Sentinel');"
+          VALUES ('{{ item.strip() }}', 1, 'Added by Ansible Sentinel');
+          SELECT 'added=' || changes();"
       loop: "{{ lookup('file', main_repo_source_dir + '/config/pihole/adlists.txt').splitlines() }}"
       when: "'dns' in cs_roles and (item.strip() | length > 0)"
       register: adlist_result
       until: adlist_result.rc == 0
       retries: 5
       delay: 3
-      changed_when: adlist_result.rc == 0
+      changed_when: "'added=1' in adlist_result.stdout"
 
     # `pihole -g` recompiles gravity.db's domain blocklists from all
     # active adlists. Only triggered when [04.6.2.4] actually changed
-    # state — gravity rebuilds are slow (1-3 minutes on RPi 5).
+    # state — gravity rebuilds are slow (up to 8 minutes). Pi-hole itself
+    # refreshes the lists once a week.
     - name: "[04.6.2.5] Refresh Pi-hole gravity database"
       ansible.builtin.shell:
         cmd: "docker exec pihole pihole -g"
-      when: "'dns' in cs_roles and (adlist_result.changed)"
+      when: "'dns' in cs_roles and (adlist_result is changed or adlist_removed is changed)"
 
     # ============================================================
     # SECTION 3 — Initial admin account provisioning

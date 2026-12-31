@@ -34,6 +34,10 @@
       errors.push("'" + label("pihole_block_min_vt_malicious") + "' (" + pmin + ") must not be lower than '" +
         label("vt_gate_min_malicious") + "' (" + gate + ") — Pi-hole would block domains that never get a verdict from the AI and never get an e-mail");
     }
+    if (on("pihole_block_enabled") && g("pihole_block_min_score") < g("email_min_score")) {
+      warnings.push("Pi-hole blocks from a final score of " + g("pihole_block_min_score") + ", the e-mail starts at " +
+        g("email_min_score") + ": some domains are blocked without an e-mail");
+    }
     if (on("ai_enabled") && gate <= g("vt_low_max")) {
       warnings.push("The AI also analyses LOW-level domains (" + gate + " detections or more, LOW ends at " +
         g("vt_low_max") + "): many more Gemini requests, mostly about noise");
@@ -60,7 +64,7 @@
         ? "AI analyst (" + (v.ai_model || "Gemini") + ", may move the rule score by ±" + g("ai_max_deviation") + ")"
         : "rule score only (AI off, nothing sent to Gemini)"),
       "E-mail when the final score is ≥ " + g("email_min_score") + " (only domains past the AI gate)",
-      g("pihole_block_enabled") === 1 ? "Pi-hole blocks at ≥ " + g("pihole_block_min_vt_malicious") + " detections" : "Pi-hole blocking off",
+      g("pihole_block_enabled") === 1 ? "Pi-hole blocks at ≥ " + g("pihole_block_min_vt_malicious") + " detections and a final score ≥ " + g("pihole_block_min_score") : "Pi-hole blocking off",
       g("recon_enabled") === 1 ? "Deep Recon re-checks final scores ≥ " + g("recon_min_score") : "Deep Recon off"
     ];
     if (gate > med) notes.push("Only the HIGH VirusTotal level (more than " + med + " detections) reaches the AI and e-mail.");
@@ -80,7 +84,7 @@
       3: "LOW ≤ " + g("vt_low_max") + " · MEDIUM ≤ " + g("vt_medium_max"),
       4: on("ai_enabled") ? String(v.ai_model || "Gemini").split("gemini-").join("") + " · ±" + g("ai_max_deviation") : "Off — rule score only",
       5: "score ≥ " + g("email_min_score"),
-      6: on("pihole_block_enabled") ? "≥ " + g("pihole_block_min_vt_malicious") + " detections" : "Off",
+      6: on("pihole_block_enabled") ? "≥ " + g("pihole_block_min_vt_malicious") + " detections · score ≥ " + g("pihole_block_min_score") : "Off",
       7: on("recon_enabled") ? "score ≥ " + g("recon_min_score") + " · " + g("recon_daily_limit") + " scans a day" : "Off",
       8: "publish " + word("blocklist_publish_enabled") + " · AI " + word("blocklist_ai_enabled"),
       9: "warn at " + g("api_alert_threshold_pct") + "% · stop after " + g("failure_guard_threshold") + " fails",

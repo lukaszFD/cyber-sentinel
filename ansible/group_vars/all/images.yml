@@ -18,6 +18,9 @@
 #             same index in the registry (except nginx, see below),
 #             and every index includes linux/arm64 (prod = RPi 5).
 #
+#             unbound, pihole, n8n and nginx: 2026-12-31, index digests
+#             from Docker Hub, linux/amd64 + linux/arm64 (#174).
+#
 # Updating:   1. Test the new version on dev.
 #             2. Read the digest of the multi-arch index (NOT a
 #                platform-specific manifest):
@@ -31,17 +34,17 @@
 
 cs_images:
   # DNS layer
-  unbound:        "klutchell/unbound:1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc"
-  pihole:         "pihole/pihole:2026.11.0@sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"
+  unbound:        "klutchell/unbound:1.26.3@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856"
+  pihole:         "pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026"
 
   # Automation
-  n8n:            "n8nio/n8n:2.50.9@sha256:04712e5f2308a6c102ac7ae8eaa733eafae2ef4270fc2333593da615ec4cc573"
+  n8n:            "n8nio/n8n:2.50.23@sha256:12af36fbd980376988d0e39d7cc047a60de844bcdc7463744442e4a5596163c4"
 
   # Secrets
   vault:          "hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569"
 
   # Reverse proxy (outside compose — playbook 05)
-  nginx:          "nginx:1.31.11@sha256:cacb487b866d9ff19a3c0080eff3cd5279eb9fdf7cb87a8d7b2a48670c558d05"
+  nginx:          "nginx:1.31.11@sha256:b7045cf4e8f06ed868be035be6769cf74868104a44c0f137edb65385c9ebbae1"
 
 # ------------------------------------------------------------
 # Base images for locally built services (FROM lines)
@@ -70,11 +73,11 @@ cs_images:
 # ------------------------------------------------------------
 
 cs_base_images:
-  # python 3.13-slim (Dependabot #124 #125 #127, Dockerfiles moved to 3.13):
-  # index digest from Docker Hub 2026-12-10, linux/amd64 + linux/arm64.
-  ai_config_ui:       "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  # python 3.15-slim, the FROM line of both Dockerfiles:
+  # index digest from Docker Hub 2026-12-31, linux/amd64 + linux/arm64.
+  ai_config_ui:       "python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
   # pgvector 0.8.7, PostgreSQL 16.16, Debian 12 bookworm (glibc 2.36) —
   # what the databases were created with. Checked 2026-12-09 on dev:
   # index digest, linux/amd64 + linux/arm64.
   postgres_db:        "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
-  dns_log_processor:  "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  dns_log_processor:  "python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"

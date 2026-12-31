@@ -41,6 +41,21 @@
   {% endif %}
 </section>
 
+{% if ov.flow %}
+<section class="card" aria-label="Pipeline, last 24 hours">
+  <h2>The last 24 hours</h2>
+  <ol class="flow">
+    {% for s in ov.flow %}
+    <li><a href="{{ url_for('verdicts_page', step=s.key) }}" data-flow="{{ s.key }}" data-value="{{ s.n }}"{% if not s.n %} class="none"{% endif %}>
+      <span class="flow-n">{{ s.n }}</span><span class="flow-label">{{ s.label }}</span>
+      <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="4" class="flow-bg"></rect><rect width="{{ s.pct }}" height="4" class="flow-bar"></rect></svg>
+    </a></li>
+    {% endfor %}
+  </ol>
+  <p class="muted small">Domains that went through each step. Click a step for its verdicts.</p>
+</section>
+{% endif %}
+
 <section class="card attention" aria-label="Needs your attention">
   <h2>Needs your attention</h2>
   {% for a in ov.attention %}

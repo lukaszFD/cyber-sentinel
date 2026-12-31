@@ -24,6 +24,10 @@ Metrics (Prometheus text format, <textfile_dir>/cs_tls.prom):
   cs_tls_renew_last_success_timestamp                last successful run
   cs_tls_renew_last_run_success                      1/0 for the last run
 
+The same facts go to cyber_sentinel_ai.host_status in PostgreSQL, where the
+API Usage Monitor workflow looks for certificates that expire soon and for
+renewals that stopped working.
+
 Usage: cs-pki-renew [--config PATH] [--force] [--service NAME]
 Exit:  0 ok · 1 error (details on stderr; cron sends them to journald)
 """
@@ -180,6 +184,40 @@ def write_metrics(conf, ok):
     os.replace(tmp, path)
 
 
+# ------------------------------------------------------------------ database
+def sql_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def status_sql(conf, ok):
+    """SQL that replaces this job's rows in host_status."""
+    rows = []
+    for svc in conf["services"]:
+        info = cert_info(os.path.join(conf["cert_dir"], f"{svc['name']}.crt"))
+        if info:
+            rows.append(f"({sql_literal('tls:' + svc['common_name'])}, NULL::timestamptz, to_timestamp({info['not_after']}))")
+    # A failed run keeps the time of the last success.
+    ok_at = "now()" if ok else "(SELECT ok_at FROM cyber_sentinel_ai.host_status WHERE name = 'tls_renew')"
+    rows.append(f"('tls_renew', {ok_at}, NULL::timestamptz)")
+    names = ", ".join(sql_literal("tls:" + s["common_name"]) for s in conf["services"])
+    return (f"BEGIN; DELETE FROM cyber_sentinel_ai.host_status WHERE name LIKE 'tls:%' AND name NOT IN ({names}); "
+            "INSERT INTO cyber_sentinel_ai.host_status (name, ok_at, expires_at) VALUES " + ", ".join(rows) +
+            " ON CONFLICT (name) DO UPDATE SET ok_at = EXCLUDED.ok_at, expires_at = EXCLUDED.expires_at, "
+            "reported_at = now(); COMMIT;")
+
+
+def write_status(conf, ok):
+    container = conf.get("postgres_container")
+    if not container:
+        return
+    res = subprocess.run(
+        ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", "cyber_intelligence",
+         "-Xq", "-v", "ON_ERROR_STOP=1"],
+        input=status_sql(conf, ok), capture_output=True, text=True, timeout=60)
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr.strip())
+
+
 # ------------------------------------------------------------------ main
 def run(conf, force, only):
     services = [s for s in conf["services"] if not only or s["name"] == only]
@@ -257,6 +295,10 @@ def main():
             write_metrics(conf, ok)
         except Exception as e:  # noqa: BLE001
             err(f"metrics: {e}")
+        try:
+            write_status(conf, ok)
+        except Exception as e:  # noqa: BLE001
+            err(f"host_status: {e}")
     sys.exit(0 if ok else 1)
 
 

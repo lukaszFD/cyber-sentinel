@@ -97,6 +97,7 @@ Nothing is merged to `main` untested on dev. A step that could not be tested is 
 - `add-cti-provider` — new threat-intel source end to end (Vault, SQL, n8n, prompt, UI, docs).
 - `db-schema-change` — idempotent Postgres changes and dev testing.
 - `add-stack-service` — new container behind Nginx TLS with a pinned multi-arch image.
+- `adr` — a decision record in `docs/adr/` when an architectural decision is made or replaced.
 - `release-docs` — release notes with upgrade path, version bumps, milestone, tag on the merge commit and GitHub Release.
 
 ## Claude.ai project notes
