@@ -1,0 +1,115 @@
+---
+# ============================================================
+# Cyber Sentinel — n8n encryption key out of the n8n volume (#97)
+# ============================================================
+# Included by 04.2 before the stack starts. n8n keeps the key of its stored
+# credentials in <volume>/config, next to the database it protects, and
+# writes it there again when the file is missing. With
+# vault_n8n_encryption_key in vault.yml the file becomes a link into the
+# container's memory (tmpfs /run/n8n); n8n fills it at every start from
+# N8N_ENCRYPTION_KEY.
+#
+# The SHA-256 of the key stays in the volume (cs_key.sha256), so a later run
+# notices another key in vault.yml. The key is random, the sum gives nothing away.
+#
+# Nothing changes without the variable. It stops before touching anything when
+# the variable and n8n's key differ, because n8n could then read none of its
+# credentials.
+# ============================================================
+
+- name: "[n8n-key.1] Find the n8n volume"
+  ansible.builtin.command:
+    argv: [docker, volume, inspect, "{{ project_name }}_n8n_data", --format, "{{ '{{' }}.Mountpoint{{ '}}' }}"]
+  register: n8n_key_volume
+  changed_when: false
+  failed_when: n8n_key_volume.rc != 0 and 'no such volume' not in n8n_key_volume.stderr | lower
+
+# A new host: Compose creates the volume, n8n is started later.
+- name: "[n8n-key.2] Create the n8n container and volume of a new host"
+  ansible.builtin.command:
+    cmd: "docker compose -f {{ docker_compose_file_name }} -p {{ project_name }} create n8n"
+    chdir: "{{ remote_deploy_base }}"
+  changed_when: true
+  when: n8n_key_volume.rc != 0 and (vault_n8n_encryption_key | default('')) | length > 0
+
+- name: "[n8n-key.3] Find the volume of a new host"
+  ansible.builtin.command:
+    argv: [docker, volume, inspect, "{{ project_name }}_n8n_data", --format, "{{ '{{' }}.Mountpoint{{ '}}' }}"]
+  register: n8n_key_volume_new
+  changed_when: false
+  when: n8n_key_volume.rc != 0 and (vault_n8n_encryption_key | default('')) | length > 0
+
+- name: "[n8n-key.4] Handle the settings file"
+  when: (n8n_key_volume.stdout or n8n_key_volume_new.stdout | default('')) | length > 0
+  vars:
+    n8n_key_file: "{{ n8n_key_volume.stdout or n8n_key_volume_new.stdout }}/config"
+  block:
+    - name: "[n8n-key.4.1] Look at the settings file"
+      ansible.builtin.stat:
+        path: "{{ n8n_key_file }}"
+      register: n8n_key_stat
+
+    - name: "[n8n-key.4.2] Read the key n8n uses today"
+      ansible.builtin.slurp:
+        src: "{{ n8n_key_file }}"
+      register: n8n_key_current
+      no_log: true
+      when: n8n_key_stat.stat.exists and n8n_key_stat.stat.isreg
+
+    - name: "[n8n-key.4.3] Stop when the key is only in vault.yml's past"
+      ansible.builtin.assert:
+        that: (vault_n8n_encryption_key | default('')) | length > 0
+        fail_msg: >-
+          n8n's key was moved to vault.yml, but vault_n8n_encryption_key is missing now.
+          Put it back: without it n8n makes a new key and cannot read its credentials.
+      when: n8n_key_stat.stat.exists and n8n_key_stat.stat.islnk
+
+    - name: "[n8n-key.4.4] Stop when vault.yml holds another key"
+      ansible.builtin.assert:
+        that: vault_n8n_encryption_key == (n8n_key_current.content | b64decode | from_json)['encryptionKey']
+        fail_msg: >-
+          vault_n8n_encryption_key differs from the key n8n uses. Nothing was changed.
+          Save the right one with ansible/tools/n8n_key_to_vault.sh.
+      no_log: true
+      when:
+        - n8n_key_current.content is defined
+        - (vault_n8n_encryption_key | default('')) | length > 0
+
+    - name: "[n8n-key.4.4a] Read the checksum of the moved key"
+      ansible.builtin.slurp:
+        src: "{{ n8n_key_file | dirname }}/cs_key.sha256"
+      register: n8n_key_sum
+      when: n8n_key_stat.stat.exists and n8n_key_stat.stat.islnk
+
+    - name: "[n8n-key.4.4b] Stop when vault.yml no longer holds the moved key"
+      ansible.builtin.assert:
+        that: (n8n_key_sum.content | b64decode | trim) == (vault_n8n_encryption_key | hash('sha256'))
+        fail_msg: >-
+          vault_n8n_encryption_key was changed. n8n cannot read its credentials with
+          another key. Put the old value back. Nothing was changed.
+      when: n8n_key_sum.content is defined
+
+    - name: "[n8n-key.4.5] Say that the key is still in the volume"
+      ansible.builtin.debug:
+        msg: "The n8n encryption key is still next to its database. To move it: ansible/tools/n8n_key_to_vault.sh, then 01 and 04.2."
+      when: (vault_n8n_encryption_key | default('')) | length == 0
+
+    - name: "[n8n-key.4.5a] Keep the checksum of the key in the volume"
+      ansible.builtin.copy:
+        content: "{{ vault_n8n_encryption_key | hash('sha256') }}\n"
+        dest: "{{ n8n_key_file | dirname }}/cs_key.sha256"
+        owner: "1000"
+        group: "1000"
+        mode: '0600'
+      when: (vault_n8n_encryption_key | default('')) | length > 0
+
+    - name: "[n8n-key.4.6] Replace the settings file with a link into memory"
+      ansible.builtin.file:
+        src: /run/n8n/config
+        dest: "{{ n8n_key_file }}"
+        state: link
+        force: true
+        follow: false
+        owner: "1000"
+        group: "1000"
+      when: (vault_n8n_encryption_key | default('')) | length > 0

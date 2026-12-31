@@ -97,9 +97,19 @@ services:
       # Express trusts that hop, so the login rate limiter keys real client
       # IPs instead of Nginx's, and no ERR_ERL_UNEXPECTED_X_FORWARDED_FOR (#93)
       - N8N_PROXY_HOPS=1
+{% if vault_n8n_encryption_key | default('') %}
+      # Key of the stored credentials, from vault.yml (#97). n8n copies it into
+      # its settings file; that file is a link to memory, so the volume and
+      # its backups hold the encrypted credentials without the key.
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+{% endif %}
       - GENERIC_TIMEZONE=Europe/Warsaw
       - N8N_RUNNERS_ENABLED=true
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+{% if vault_n8n_encryption_key | default('') %}
+    tmpfs:
+      - /run/n8n:uid=1000,gid=1000,mode=0700,size=64k
+{% endif %}
     restart: unless-stopped
 
   # [SVC.DB.POSTGRES] PostgreSQL 16 + pgvector + pg_cron — the only database

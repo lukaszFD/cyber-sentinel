@@ -46,6 +46,7 @@ RDAP, crt.sh and the block lists need no key.
 |---|---|---|---|---|
 | Pi-hole administrator | the owner | everything in Pi-hole | `vault.yml`, Vault | 04.6 |
 | Pi-hole application password | the main workflow | the API: add a domain to the denylist | Vault only | 06.1 with `-e pihole_api_rotate=true` |
+| n8n encryption key | n8n | decrypt the credentials stored in n8n | `vault.yml` (`vault_n8n_encryption_key`), `.env` | never on its own: n8n could not read its credentials. 04.2 stops when it changes |
 | n8n owner | the owner, the deployment | everything in n8n | `vault.yml`, Vault | in n8n, then `vault.yml` |
 | n8n API key | Failure Guard | read runs, switch workflows off | n8n credential only | every run of 06.3 makes a new one |
 | AI Config UI users | the owner | AI settings and prompts; every change is logged with the name | `vault.yml` | 01, 04.5 |
