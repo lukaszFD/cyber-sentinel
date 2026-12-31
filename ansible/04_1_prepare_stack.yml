@@ -166,6 +166,7 @@
         dest: "{{ remote_deploy_base }}/config/unbound/unbound.conf"
         owner: "{{ deployment_user }}"
         mode: '0644'
+      register: unbound_conf
 
     # ============================================================
     # SECTION 4 — Container UID/permission fixes

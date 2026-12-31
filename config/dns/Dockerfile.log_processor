@@ -7,13 +7,13 @@
 # Base image digest for reference: cs_base_images.dns_log_processor
 # in ansible/group_vars/all/images.yml.
 # ============================================================
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir psycopg2-binary==2.9.10
+RUN pip install --no-cache-dir psycopg2-binary==2.9.13
 
 COPY log_processor.py .
 

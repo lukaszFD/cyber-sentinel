@@ -440,6 +440,7 @@
             'owner_gid': getent_passwd[deployment_user][2] | int,
             'nginx_container': nginx_container,
             'textfile_dir': pki_textfile_dir,
+            'postgres_container': 'postgres_db',
             'services': pki_cert_services
           } | to_nice_json }}
       no_log: true

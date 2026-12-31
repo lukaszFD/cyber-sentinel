@@ -124,6 +124,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 04.4 | `04_4_tranco_allowlist.yml` | Tranco allow-list: initial load + weekly cron |
 | 04.5 | `04_5_ai_config_editor.yml` | Database role for AI Config UI, rebuilds `ai-config-ui` |
 | 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, n8n owner account, workflow import |
+| 04.7 | `04_7_postgres_backup.yml` | Nightly dump of PostgreSQL, 7 days ([backup and restore](database.md#backup-and-restore)) |
 | 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS; removes server blocks and certificates of retired services |
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |
@@ -137,7 +138,7 @@ Re-run a single step the same way:
 ansible-playbook 04_3_db_postgres.yml --limit rpi5-prod
 ```
 
-04.1 and 04.2 are idempotent: a re-run with nothing changed reports `changed=0` and restarts no container — Postgres included (the custom images are built with `BUILDX_NO_DEFAULT_ATTESTATIONS=1`: BuildKit's provenance attestation carries the build time and made every build a new image). `ansible/tools/test_deploy_idempotency.sh dev|uat` checks it.
+A re-run with nothing changed restarts no container: 04.1, 04.2 and 05 report `changed=0`, and 04.6 reloads the Pi-hole lists only when a list was added or removed. (The custom images are built with `BUILDX_NO_DEFAULT_ATTESTATIONS=1`: BuildKit's provenance attestation carries the build time and made every build a new image.) `ansible/tools/test_deploy_idempotency.sh dev` checks it.
 
 Order matters in two places: 04.1 must run before 04.2 (it stages the build contexts), and 04.5 must run after 04.3 (04.3 re-grants table privileges that 04.5 narrows again).
 

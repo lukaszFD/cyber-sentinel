@@ -154,7 +154,7 @@ incus start --project sentinel-airlock cyber-sentinel-app
 cs-vm-backup close
 ```
 
-Keep the name: under another one the VM makes new SSH host keys. The VM comes back as it was at the time of the backup, as after a power cut; PostgreSQL recovers by itself. On a new host run `infrastructure/deploy.sh` first. A backup starts only on the same architecture; between `amd64` and `arm64` use a [database dump](#moving-between-architectures).
+Keep the name: under another one the VM makes new SSH host keys. The VM comes back as it was at the time of the backup, as after a power cut; PostgreSQL recovers by itself; the VM also carries its own [database dumps](database.md#backup-and-restore). On a new host run `infrastructure/deploy.sh` first. A backup starts only on the same architecture; between `amd64` and `arm64` use a [database dump](#moving-between-architectures).
 
 ## Deploying the split layout
 

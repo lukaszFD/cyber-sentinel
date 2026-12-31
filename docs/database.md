@@ -194,6 +194,31 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 
 Passwords come from `vault.yml` and are copied to HashiCorp Vault.
 
+## Backup and restore
+
+`cs-pg-backup` (playbook 04.7) dumps the database and the roles every night at 01:00 to `/var/backups/cyber-sentinel/postgres` and keeps 7 days. Half an hour later the [backup of the VMs](platforms.md#backup-of-the-vms) copies the application VM, dumps included, to the encrypted disk. Without that disk the dumps are only on the host itself.
+
+The dump is for one lost table, a failed update or a move to another machine. A broken VM comes back faster from the VM backup.
+
+On the application host, as root:
+
+```bash
+cs-pg-backup list
+cs-pg-backup test     # restores the newest dump into a throwaway container and compares the number of rows
+```
+
+**Restore** the whole database (everything written after the dump is lost):
+
+```bash
+cd /var/backups/cyber-sentinel/postgres/<backup>
+docker stop n8n-server ai-config-ui          # and dns_log_processor, on the DNS host in the split layout
+docker exec -i postgres_db psql -U postgres < roles.sql        # "already exists" is fine
+docker exec -i postgres_db pg_restore -U postgres -d cyber_intelligence --clean --if-exists --exit-on-error < db.dump
+docker start n8n-server ai-config-ui
+```
+
+One table: `pg_restore --data-only --table=<name>` into an empty table.
+
 ## Partitioning and Retention
 
 `dns_queries`, `threat_indicators`, `network_events`, `cyber_sentinel_ai.api_call_log` and the sandbox's `url_events` and `dns_queries` are partitioned by month (`<table>_pYYYYMM`) with a default partition catching anything outside the range. The list lives in `cyber_sentinel.partitioned_tables()`. Two pg_cron jobs run on the 1st of each month:

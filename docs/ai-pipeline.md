@@ -144,7 +144,7 @@ Eight workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 | Blocklist Candidates, Blocklist Publish | daily, 03:20 and 05:20 | [own Pi-hole blocklists](blocklists-and-links.md#own-blocklists) |
 | Adhoc Link Scan | every minute | [checks a link you paste](blocklists-and-links.md#check-a-link) |
 | Sandbox Scan | every 2 minutes | [checks stored data](blocklists-and-links.md#checks-of-stored-data) from before v2.7.0 |
-| API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage) and warns by e-mail |
+| API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -180,6 +180,19 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
     | `monitor` | VirusTotal quota (`virustotal_quota` — free, does not count against the quota) |
 
     *API Usage Monitor* runs every hour at :05: it stores VirusTotal's counter in `api_provider_quota` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (80 %) of its daily limit (`vt_daily_limit`, `api_daily_limit_<provider>`; 0 = no limit). Only VirusTotal is stopped by its budget — the other providers are counted and alerted. The AI Config UI shows everything on the **API usage** page: today per provider and caller, per hour, the last 30 days, rate limits and errors.
+
+## Health alerts
+
+Failure Guard sees runs that fail. What simply stops produces no error, so the *API Usage Monitor* also asks `health_alerts_due()` every hour and adds the answer to its e-mail. Each problem is sent once a day.
+
+| Alert | When |
+|---|---|
+| DNS queries, Verdicts | a whole day (Europe/Warsaw) without one, found the next morning |
+| Statistics | the nightly load of that day is missing |
+| Certificate | less than 20 days left (the renewal starts at 30) |
+| Certificate renewal, Database backup | no success for 3 days |
+
+The jobs on the host report to `cyber_sentinel_ai.host_status`; `health_alert_log` holds what was sent. When n8n itself is down there is no e-mail.
 
 ## Failure Guard
 
