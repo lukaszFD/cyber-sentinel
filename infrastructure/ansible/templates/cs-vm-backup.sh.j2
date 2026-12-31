@@ -1,0 +1,83 @@
+#!/bin/bash
+# Managed by cyber-sentinel (05_vm_backup.yml)
+#   cs-vm-backup run     back up all VMs now (the timer does this every night)
+#   cs-vm-backup list    backups on the disk
+#   cs-vm-backup open    mount the disk at /run/cs-vm-backup for a restore
+#   cs-vm-backup close   unmount it
+set -euo pipefail
+DEV={{ vm_backup_device | quote }}
+MAP={{ vm_backup_label }}
+MNT=/run/cs-vm-backup
+PROJECT={{ incus_project | quote }}
+VMS=({{ vm_backup_vms | map('quote') | join(' ') }})
+KEEP_DAYS={{ vm_backup_keep_daily }}
+KEEP_WEEKS={{ vm_backup_keep_weekly }}
+STATE=/var/lib/cs-vm-backup
+umask 077
+
+die() { echo "cs-vm-backup: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+disk_open() {
+  [ -b "$DEV" ] || die "backup disk not connected ($DEV)"
+  [ -e "/dev/mapper/$MAP" ] || systemd-creds decrypt --name=vm-backup-key /etc/credstore.encrypted/vm-backup-key - \
+    | cryptsetup open --key-file - "$DEV" "$MAP"
+  if ! mountpoint -q "$MNT"; then
+    e2fsck -p "/dev/mapper/$MAP" >/dev/null || [ $? -le 1 ] || die "file system damaged, run e2fsck /dev/mapper/$MAP"
+    mkdir -p "$MNT"; mount -o noatime,nodev,nosuid,noexec "/dev/mapper/$MAP" "$MNT"
+  fi
+}
+disk_close() {
+  if mountpoint -q "$MNT"; then umount "$MNT"; fi
+  if [ -e "/dev/mapper/$MAP" ]; then cryptsetup close "$MAP"; fi
+}
+sets() { find "$MNT" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort -r; }
+
+# Newest KEEP_DAYS sets, plus the newest set of each of the last KEEP_WEEKS weeks.
+prune() {
+  local s w n=0 kept=0; declare -A weeks=()
+  for s in $(sets); do
+    n=$((n+1)); w=$(date -d "${s:0:8}" +%G-%V)
+    if [ -z "${weeks[$w]:-}" ] && [ "$kept" -lt "$KEEP_WEEKS" ]; then weeks[$w]=1; kept=$((kept+1)); continue; fi
+    [ "$n" -le "$KEEP_DAYS" ] || { echo "removing $s"; rm -rf "${MNT:?}/$s"; }
+  done
+}
+
+run() {
+  local set tmp vm t0=$SECONDS newest need used
+  mountpoint -q "$MNT" && die "$MNT is mounted (cs-vm-backup close)"
+  trap disk_close EXIT
+  disk_open
+  rm -rf "$MNT"/.partial-*
+  set=$(date +%Y%m%d-%H%M%S); tmp=$MNT/.partial-$set; mkdir "$tmp"
+  # Room for a set 30% larger than the last one; the oldest ones make way, never the last.
+  newest=$(sets | head -1); need=0
+  [ -z "$newest" ] || need=$(( $(du -s --block-size=1M "$MNT/$newest" | cut -f1) * 13 / 10 ))
+  while [ "$(df --output=avail --block-size=1M "$MNT" | tail -1)" -lt "$need" ] && [ "$(sets | wc -l)" -gt 1 ]; do
+    echo "disk full, removing $(sets | tail -1)"; rm -rf "${MNT:?}/$(sets | tail -1)"
+  done
+  for vm in "${VMS[@]}"; do
+    incus export -q --project "$PROJECT" "$vm" "$tmp/$vm.tar.zst" --instance-only --optimized-storage --compression zstd
+    sync -f "$tmp"
+    # Read it back from the disk, not from memory.
+    dd if="$tmp/$vm.tar.zst" iflag=direct bs=4M status=none | zstd -tq || die "$vm: the written backup is damaged"
+    echo "$vm: $(du -h "$tmp/$vm.tar.zst" | cut -f1)"
+  done
+  mv "$tmp" "$MNT/$set"
+  prune
+  used=$(du -sh "$MNT/$set" | cut -f1)
+  mkdir -p "$STATE"; printf 'last_ok=%s\nset=%s\nsize=%s\nseconds=%s\n' "$(date +%s)" "$set" "$used" "$((SECONDS-t0))" > "$STATE/status"
+  echo "done: $set, $used, $((SECONDS-t0)) s, free: $(df -h --output=avail "$MNT" | tail -1 | tr -d ' ')"
+}
+
+exec 9>/run/lock/cs-vm-backup.lock
+flock -n 9 || die "already running"
+case "${1:-}" in
+  run)   run ;;
+  open)  disk_open; echo "$MNT"; ls -1 "$MNT" ;;
+  close) disk_close ;;
+  list)  was=0; mountpoint -q "$MNT" && was=1
+         [ $was = 1 ] || trap disk_close EXIT
+         disk_open; n=$(sets | wc -l); echo "$n backup(s), free $(df -h --output=avail "$MNT" | tail -1 | tr -d ' ')"
+         for s in $(sets); do du -sh "$MNT/$s" | sed "s#$MNT/##"; done ;;
+  *)     sed -n '3,6s/^# *//p' "$0"; exit 2 ;;
+esac

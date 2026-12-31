@@ -1,0 +1,179 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 05 — Backup of the VMs
+# ============================================================
+# Purpose:    Every night the Incus host exports all its VMs to a second
+#             disk, for example an SSD on USB. Opt-in per host:
+#             vm_backup_device in host_vars/<host>/local.yml.
+#
+#   cs-vm-backup.timer  starts /usr/local/sbin/cs-vm-backup every night
+#   the disk            LUKS2 + ext4, opened only while a backup runs
+#   the key             vault_vm_backup_key (ansible-vault, this machine);
+#                       on the host encrypted by systemd-creds, root only
+#
+# Contents:   optimized exports (btrfs) of the running VMs: the state a VM
+#             has after a power cut; PostgreSQL and ext4 recover from it.
+# Protects:   a broken system disk, a failed update, a deleted VM; a stolen
+#             backup disk is unreadable.
+# Does NOT:   protect against the loss of the whole place. Without
+#             vault_vm_backup_key the backups cannot be opened elsewhere.
+#
+# First run:  the disk is ERASED, only with -e vm_backup_format=true:
+#   ansible-playbook -e incus_host=<name> -e vm_backup_format=true 05_vm_backup.yml
+# A disk this playbook prepared earlier is never erased again.
+#
+# Restore:    docs/platforms.md, "Backup of the VMs"
+# ============================================================
+
+- import_playbook: 00_0_site.yml
+
+- name: 05 - Backup of the VMs
+  hosts: "{{ incus_host }}"
+  become: yes
+  vars:
+    vm_backup_label: cs-vm-backup
+    vm_backup_vms: "{{ incus_vms | map('extract', hostvars, 'vm_name') | list }}"
+
+  tasks:
+    - name: "[05.0] Backup disk"
+      when: vm_backup_device | default('') | length > 0
+      block:
+        # --------------------------------------------------------
+        # SECTION 1 — Is it the right disk?
+        # --------------------------------------------------------
+        - name: "[05.1.1] Key and disk are set"
+          ansible.builtin.assert:
+            that:
+              - vault_vm_backup_key | default('') | length >= 32
+              - vm_backup_device is match('/dev/disk/by-id/') or vm_backup_device is match('/dev/loop')
+            fail_msg: >-
+              Set vault_vm_backup_key in group_vars/all/vault.yml (openssl rand -hex 32) and
+              vm_backup_device as /dev/disk/by-id/... (sda and sdb can swap after a restart).
+            quiet: true
+
+        - name: "[05.1.2] Tools"
+          ansible.builtin.apt:
+            name: [cryptsetup-bin, zstd]
+            state: present
+
+        - name: "[05.1.3] What is on the disk"
+          ansible.builtin.shell: |
+            set -eu
+            d={{ vm_backup_device | quote }}
+            [ -b "$d" ] || { echo missing; exit 0; }
+            if [ "$(blkid -p -s TYPE -o value "$d" || true)" = crypto_LUKS ] && [ "$(blkid -p -s LABEL -o value "$d" || true)" = {{ vm_backup_label }} ]; then echo ours; exit 0; fi
+            case "$(lsblk -dno TYPE "$d")" in disk|loop) ;; *) echo not-a-whole-disk; exit 0 ;; esac
+            [ -z "$(lsblk -no MOUNTPOINTS "$d" | tr -d ' \n')" ] || { echo in-use; exit 0; }
+            echo "other: $(lsblk -no SIZE,FSTYPE,LABEL "$d" | tr -s ' \n' ' ')"
+          register: bak_disk
+          changed_when: false
+
+        - name: "[05.1.4] Stop before anything is erased by accident"
+          ansible.builtin.assert:
+            that: >-
+              bak_disk.stdout == 'ours'
+              or (bak_disk.stdout is match('other:') and vm_backup_format | default(false) | bool)
+            fail_msg: >-
+              {{ vm_backup_device }}: {{ bak_disk.stdout }}. A disk with other contents is erased only with
+              -e vm_backup_format=true; a missing disk, a partition or a mounted disk never.
+            quiet: true
+
+        # --------------------------------------------------------
+        # SECTION 2 — Erase and encrypt (first run only)
+        # --------------------------------------------------------
+        - name: "[05.2.1] Erase the disk, create LUKS2 and ext4"
+          when: bak_disk.stdout != 'ours'
+          ansible.builtin.shell:
+            executable: /bin/bash
+            stdin: "{{ vault_vm_backup_key }}"
+            stdin_add_newline: false
+            cmd: |
+              set -euo pipefail
+              d=$(readlink -f {{ vm_backup_device | quote }}); IFS= read -r key || true
+              for p in $(lsblk -lnpo NAME,TYPE "$d" | awk '$2=="part"{print $1}'); do wipefs -aq "$p"; done
+              wipefs -aq "$d"; blockdev --rereadpt "$d" 2>/dev/null || true; udevadm settle
+              # The key is 256 random bits: a slow key derivation adds nothing.
+              printf %s "$key" | cryptsetup luksFormat -q --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - "$d"
+              printf %s "$key" | cryptsetup open --key-file - "$d" {{ vm_backup_label }}-new
+              trap 'cryptsetup close {{ vm_backup_label }}-new' EXIT
+              mkfs.ext4 -q -m 0 -L {{ vm_backup_label }} /dev/mapper/{{ vm_backup_label }}-new
+              # The label marks the disk as ready: last step.
+              cryptsetup config "$d" --label {{ vm_backup_label }}
+          no_log: true
+
+        # --------------------------------------------------------
+        # SECTION 3 — Key, script, timer
+        # --------------------------------------------------------
+        - name: "[05.3.1] Key on the host, encrypted by systemd-creds"
+          ansible.builtin.shell:
+            executable: /bin/bash
+            stdin: "{{ vault_vm_backup_key }}"
+            stdin_add_newline: false
+            cmd: |
+              set -euo pipefail
+              f=/etc/credstore.encrypted/vm-backup-key; IFS= read -r key || true
+              [ "$(systemd-creds decrypt --name=vm-backup-key "$f" - 2>/dev/null || true)" = "$key" ] && { echo same; exit 0; }
+              install -d -m 0700 /etc/credstore.encrypted
+              printf %s "$key" | systemd-creds encrypt --with-key=host --name=vm-backup-key - "$f"
+              chmod 0600 "$f"; echo written
+          register: bak_key
+          changed_when: bak_key.stdout | default('') == 'written'
+          no_log: true
+
+        - name: "[05.3.2] Script"
+          ansible.builtin.template:
+            src: cs-vm-backup.sh.j2
+            dest: /usr/local/sbin/cs-vm-backup
+            mode: '0755'
+            validate: /bin/bash -n %s
+
+        - name: "[05.3.3] Service"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/cs-vm-backup.service
+            mode: '0644'
+            content: |
+              # Managed by cyber-sentinel (05_vm_backup.yml)
+              [Unit]
+              Description=Backup of the VMs to the backup disk
+              After=incus.service
+
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/sbin/cs-vm-backup run
+              TimeoutStartSec=4h
+              Nice=15
+              IOSchedulingClass=idle
+          register: bak_unit
+
+        - name: "[05.3.4] Timer"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/cs-vm-backup.timer
+            mode: '0644'
+            content: |
+              # Managed by cyber-sentinel (05_vm_backup.yml)
+              [Unit]
+              Description=Nightly backup of the VMs
+
+              [Timer]
+              OnCalendar={{ vm_backup_time }}
+              Persistent=true
+
+              [Install]
+              WantedBy=timers.target
+          register: bak_timer
+
+        - name: "[05.3.5] Timer on"
+          ansible.builtin.systemd_service:
+            name: cs-vm-backup.timer
+            state: "{{ 'restarted' if bak_timer is changed else 'started' }}"
+            enabled: yes
+            daemon_reload: "{{ bak_unit is changed or bak_timer is changed }}"
+
+        - name: "[05.3.6] The key opens the disk"
+          ansible.builtin.command: /usr/local/sbin/cs-vm-backup list
+          register: bak_list
+          changed_when: false
+
+        - name: "[05.3.7] Backups on the disk"
+          ansible.builtin.debug:
+            msg: "{{ bak_list.stdout_lines }}"

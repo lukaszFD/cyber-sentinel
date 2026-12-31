@@ -36,6 +36,13 @@ debian_image_sha512:
   amd64: 95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42
   arm64: d9edec26f04bb196caa6d49e351be5b2b1e34db01cfb954b4a70da605b4c64e2128b7520c8ca25e226da2c504ca56c35df186c3ee62368aa62b5a615c283135c
 
+# ------------------------------------------------------------
+# [VARS.BACKUP] Backup of the VMs (05), hosts with vm_backup_device
+# ------------------------------------------------------------
+vm_backup_time: "01:30"          # systemd OnCalendar, local time of the host
+vm_backup_keep_daily: 7          # the newest N backups, and
+vm_backup_keep_weekly: 4         # the newest one of each of the last N weeks
+
 # Address range of the tailnet clients.
 tailnet_cgnat: "100.64.0.0/10"
 

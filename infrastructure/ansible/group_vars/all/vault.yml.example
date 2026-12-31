@@ -23,3 +23,8 @@ vault_zima_become_password: ""
 # values as vault_unseal_keys in cyber-sentinel, after its first 06.1.
 vault_rpi5_unseal_keys: []
 vault_zima_unseal_keys: []
+
+# --- Backup of the VMs ---
+# Key of the encrypted backup disk (05): openssl rand -hex 32.
+# Without it nobody can read the backups on another machine.
+vault_vm_backup_key: ""

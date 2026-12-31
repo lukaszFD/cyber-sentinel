@@ -119,6 +119,43 @@ The one-host layout needs only `ansible/`.
 
 The last two rows are handled by `infrastructure/`.
 
+## Backup of the VMs
+
+With a second disk on the Incus host, for example an SSD on USB, the host saves all its VMs every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.
+
+| | |
+|---|---|
+| Kept | the 7 newest backups and the newest one of each of the last 4 weeks; when the disk is full the oldest go first |
+| Checked | every file is read back from the disk; the acceptance test (H5) fails when the last good backup is older than 26 hours |
+| Helps with | a broken system disk, a failed update, a deleted VM |
+| Does not help with | fire or theft of both devices: the disk is next to the host |
+
+**Set up** (playbook `05_vm_backup.yml`, part of `infrastructure/deploy.sh` afterwards):
+
+1. `vault_vm_backup_key` in `infrastructure/ansible/group_vars/all/vault.yml`: `openssl rand -hex 32`. Keep a copy in a password manager. Without it the backups cannot be opened on another machine.
+2. `vm_backup_device` in `host_vars/<host>/local.yml`: the whole disk as `/dev/disk/by-id/...`.
+3. The first run **erases the disk**, so it has to be allowed. A disk that is already set up is never erased again.
+
+    ```bash
+    cd infrastructure/ansible
+    ansible-playbook -e incus_host=<host> -e vm_backup_format=true 05_vm_backup.yml
+    ```
+
+**On the host**, as root: `cs-vm-backup run` (now), `list`, `open` (mounts the disk at `/run/cs-vm-backup`), `close`. Log: `journalctl -u cs-vm-backup`.
+
+**Restore one VM**, here the application, as root on the host:
+
+```bash
+cs-vm-backup open                                   # prints the backups
+incus stop --project sentinel-airlock cyber-sentinel-app
+incus delete --project sentinel-airlock cyber-sentinel-app      # the damaged VM, for good
+incus import --project sentinel-airlock /run/cs-vm-backup/<backup>/cyber-sentinel-app.tar.zst
+incus start --project sentinel-airlock cyber-sentinel-app
+cs-vm-backup close
+```
+
+Keep the name: under another one the VM makes new SSH host keys. The VM comes back as it was at the time of the backup, as after a power cut; PostgreSQL recovers by itself. On a new host run `infrastructure/deploy.sh` first. A backup starts only on the same architecture; between `amd64` and `arm64` use a [database dump](#moving-between-architectures).
+
 ## Deploying the split layout
 
 1. **Create the host and the VMs** with `INCUS_HOST=<host> infrastructure/deploy.sh` ([step 1 of the deployment](deployment.md#step-1-the-machine-and-its-vms)). It also installs Vault, but does not initialise it.

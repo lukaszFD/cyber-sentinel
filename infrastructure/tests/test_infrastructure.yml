@@ -10,6 +10,8 @@
 #   H2  every VM of incus_vms running; CPU/RAM as in host_vars; autostart
 #   H3  host UFW active, default deny incoming
 #   H4  Vault: a VM on the internal network only
+#   H5  backup of the VMs: the last good one is less than 26 h old (hosts
+#       with vm_backup_device)
 #   V1  Vault open over TLS; V2 its own firewall; V3 opens itself
 #   T1  tailscale: running, online, subnet route + exit node approved
 #   T2  from ts: the DNS server answers; ip_forward on
@@ -50,6 +52,13 @@
       register: t_vault_host
       changed_when: false
 
+    - name: Last good backup of the VMs
+      when: vm_backup_device | default('') | length > 0
+      ansible.builtin.shell: '. /var/lib/cs-vm-backup/status && echo $(( ($(date +%s) - last_ok) / 3600 )) && systemctl is-enabled cs-vm-backup.timer'
+      register: t_backup
+      changed_when: false
+      failed_when: false
+
     - name: UFW status
       ansible.builtin.command: ufw status verbose
       register: t_ufw
@@ -89,7 +98,10 @@
               and t_vault_host.stdout | trim == '',
             'H3 UFW active, deny incoming':
               t_ufw.stdout is search('Status: active') and t_ufw.stdout is search('deny \(incoming\)'),
-          } }}
+          } | combine({
+            'H5 backup of the VMs: last good one ' ~ (t_backup.stdout_lines | default([]) | first | default('?')) ~ ' h ago, timer on':
+              t_backup.rc | default(1) == 0 and t_backup.stdout_lines | first | int < 26 and t_backup.stdout_lines | last == 'enabled',
+          } if vm_backup_device | default('') | length > 0 else {}) }}
 
 - name: Test — vault
   hosts: vault_vm

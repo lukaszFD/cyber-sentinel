@@ -17,7 +17,7 @@ deploy.sh                      host -> VMs -> inside Tailscale and Vault
 ansible/00_1_0_prepare_rpi5    Raspberry Pi only, once: 4K kernel, bridge
 ansible/00_1_bootstrap_host    Incus, storage pool, API, VM image, firewall
 terraform/incus/               the VMs (OpenTofu)
-ansible/00_main                01-04.3: inside the VMs
+ansible/00_main                01-04.3: inside the VMs; 05: nightly backup of the VMs (optional)
 ansible/host_vars/<host>/      what runs on a host, its addresses (local.yml)
 ansible/host_vars/<vm>/        CPU, RAM, disk of a VM
 tests/test_infrastructure.yml  acceptance test, read-only

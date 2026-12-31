@@ -31,3 +31,8 @@
 - import_playbook: 04_1_tailscale.yml            # [00.2.1] ts: subnet router + exit node
 - import_playbook: 04_2_vault.yml                # [00.2.2] HashiCorp Vault (internal network)
 - import_playbook: 04_3_vault_autounseal.yml     # [00.2.3] Vault opens itself after a restart (TPM)
+
+# ------------------------------------------------------------
+# [00.3] Stage 3 — Host
+# ------------------------------------------------------------
+- import_playbook: 05_vm_backup.yml              # [00.3.1] nightly backup of the VMs (hosts with vm_backup_device)
