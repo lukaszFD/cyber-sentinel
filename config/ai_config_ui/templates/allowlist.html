@@ -9,7 +9,8 @@
     <li><strong>Manual</strong> entries — your own additions (bank, employer, NAS vendor, ...). The weekly sync never touches them.</li>
     <li><strong>Exclusions</strong> — platforms where anyone can publish under a subdomain (github.io, pages.dev, ...). An exclusion beats every popular-site entry: <code>evil.github.io</code> is analysed even though <code>github.io</code> is a top site.</li>
     <li><strong>The most specific rule wins.</strong> A manual entry for one exact host overrides a broader exclusion: <code>yt3.googleusercontent.com</code> (manual) is skipped although <code>googleusercontent.com</code> is excluded. All other hosts on that platform are still analysed.</li>
-    <li>The whole mechanism can be switched off in <a href="{{ url_for('settings_page') }}#stage-1">Settings → Skip popular and trusted domains</a>. Changes apply to the next workflow run.</li>
+    <li><strong>Excluded devices</strong> — devices whose DNS queries are never analysed, whatever the domain (<a href="#devices">below</a>).</li>
+    <li>The domain allow-list can be switched off in <a href="{{ url_for('settings_page') }}#stage-1">Settings → Skip popular and trusted domains</a>. Changes apply to the next workflow run.</li>
   </ul>
 </div>
 
@@ -65,6 +66,35 @@
       </td>
     </tr>
     {% else %}<tr><td colspan="5" class="muted">No manual entries.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card" id="devices">
+  <h2>Excluded devices</h2>
+  <p class="muted small">Domains that <strong>only</strong> these devices ask for are not sent to VirusTotal, Shodan, urlscan.io or Gemini, and never reach the published blocklists. Use it for a work laptop, whose queries contain internal company names. A domain that another device asks for too is still analysed. Pi-hole keeps blocking ads and known bad domains for the device, but Cyber Sentinel will not warn you about new threats on it. It works even when the domain allow-list is switched off.</p>
+  <p class="muted small"><strong>The address must not change</strong> (DHCP reservation in the router; switch off the random Wi-Fi address on the device), and queries the router forwards count as the router's. If you know the company's domain, add it under <strong>Manual entries</strong> as well: that covers all its subdomains on every device.</p>
+  <form method="post" class="form-row">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="add_client">
+    <label class="grow">IP address<input name="ip" required maxlength="45" placeholder="e.g. 192.0.2.24" class="mono"></label>
+    <label class="grow">Note<input name="note" maxlength="200" placeholder="e.g. work laptop"></label>
+    <button class="btn primary" type="submit">Add device</button>
+  </form>
+  <table class="list">
+    <thead><tr><th>IP address</th><th>Note</th><th>Status</th><th>Added</th><th></th></tr></thead>
+    <tbody>
+    {% for r in clients %}
+    <tr class="{{ 'row-off' if not r.is_active }}">
+      <td class="mono">{{ r.ip }}</td><td>{{ r.note or '' }}</td>
+      <td>{% if r.is_active %}<span class="tag ok">excluded</span>{% else %}<span class="tag">disabled</span>{% endif %}</td>
+      <td class="muted small nowrap">{{ r.created_at|dt }}</td>
+      <td class="row-actions">
+        <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle_client"><input type="hidden" name="ip" value="{{ r.ip }}"><button class="btn small ghost" type="submit">{{ 'Disable' if r.is_active else 'Enable' }}</button></form>
+        <form method="post" data-confirm="Delete {{ r.ip }}? Its domains will be sent for analysis again."><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_client"><input type="hidden" name="ip" value="{{ r.ip }}"><button class="btn small danger" type="submit">Delete</button></form>
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">No excluded devices.</td></tr>{% endfor %}
     </tbody>
   </table>
 </section>

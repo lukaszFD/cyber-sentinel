@@ -1,0 +1,77 @@
+---
+# ============================================================
+# rpi5_host — site settings: copy to local.yml (gitignored) and edit.
+#   cp local.yml.example local.yml
+# Read by Ansible (host_vars) and by OpenTofu (terraform/incus).
+# Plain YAML: no Jinja in keys that OpenTofu reads (all except ansible_*).
+# Example addresses are from the documentation range 192.0.2.0/24.
+# ============================================================
+
+# --- Network ---------------------------------------------------------
+host_ip: 192.0.2.40                      # static, outside the router's DHCP pool
+host_lan_iface: br0                      # bridge on the only NIC
+host_lan_nic: eth0                       # the NIC in the bridge (00_1_0_prepare_rpi5.yml)
+host_prefix: 24
+host_gateway: 192.0.2.1
+host_dns: [192.0.2.42, 192.0.2.1]
+control_nets:                            # may reach SSH and the Incus API
+  - 192.0.2.50/32
+# Internal network (airlock-int): any private range not used elsewhere.
+int_gateway: 198.51.100.1
+int_prefix: 24
+
+# --- Disk ------------------------------------------------------------
+# Free NVMe partition left at install time; becomes the btrfs pool.
+# 00_1 refuses to touch a partition that already holds a filesystem
+# unless it is this pool.
+# incus_pool_device: /dev/nvme0n1p3
+incus_pool_size: 150GiB                  # loop file on / when there is no free partition
+
+# Second disk for the nightly backup of the VMs (05_vm_backup.yml), whole
+# disk, by id: ls -l /dev/disk/by-id. Leave out = no backup.
+# vm_backup_device: /dev/disk/by-id/usb-Vendor_Model_Serial-0:0
+
+# --- OpenTofu client (this machine, outside the repo) ------------------
+incus_remote_name: rpi5
+incus_client_dir: "~/.config/sentinel-airlock/incus-rpi5"
+
+# --- Ansible connection ------------------------------------------------
+host_user: piadmin
+host_ssh_key_file: "~/.ssh/id_ed25519"
+ansible_host: "{{ host_ip }}"
+ansible_user: "{{ host_user }}"
+ansible_ssh_private_key_file: "{{ host_ssh_key_file }}"
+# sudo password from the vault (optional; without it run with -K):
+# ansible_become_password: "{{ vault_rpi5_become_password }}"
+
+# --- VMs on this host ----------------------------------------------------
+# Addresses and MACs of the VMs (00_0_site.yml, OpenTofu). MACs: random,
+# locally administered (02:...); keep them only here.
+vm_site:
+  ts_vm:
+    vm_ip: 192.0.2.43
+    vm_hwaddr: "00:00:5e:00:53:c1"
+    vm_dns: [192.0.2.1]
+    tailscale_hostname: airlock-gateway-2
+  dns_vm:
+    vm_ip: 192.0.2.42
+    vm_hwaddr: "00:00:5e:00:53:c2"
+    vm_dns: [192.0.2.1]
+    vm_int_ip: 198.51.100.102
+    vm_int_hwaddr: "00:00:5e:00:53:c3"
+  app_vm:
+    vm_ip: 192.0.2.44
+    vm_hwaddr: "00:00:5e:00:53:c4"
+    vm_dns: [192.0.2.1]
+    vm_int_ip: 198.51.100.104
+    vm_int_hwaddr: "00:00:5e:00:53:c5"
+  vault_vm:
+    vm_int_ip: 198.51.100.10
+    vm_int_hwaddr: "00:00:5e:00:53:c6"
+    vault_ca_file: "~/.config/sentinel-airlock/vault-ca-rpi5.crt"
+
+# Reachable from the tailnet through ts_vm; the DNS server first.
+tailnet_routes: [192.0.2.42/32, 192.0.2.44/32]
+
+# Unseal keys of the Vault on this host (values in the ansible-vault file)
+# vault_hcv_unseal_keys: "{{ vault_rpi5_unseal_keys }}"

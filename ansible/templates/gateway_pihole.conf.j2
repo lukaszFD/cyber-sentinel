@@ -1,0 +1,7 @@
+# pihole-gateway (04.1): 10.10.10.4 on this host → Pi-hole on the dns host
+events {}
+stream {
+    server { listen 80;     proxy_pass {{ cs_dns_upstream }}:80; }
+    server { listen 53;     proxy_pass {{ cs_dns_upstream }}:53; }
+    server { listen 53 udp; proxy_pass {{ cs_dns_upstream }}:53; proxy_timeout 5s; proxy_responses 1; }
+}

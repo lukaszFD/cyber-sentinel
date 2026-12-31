@@ -1,0 +1,23 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: ts_vm (Tailscale gateway)
+# ============================================================
+# Committed: sizing and pinned Tailscale version. Site values:
+# local.yml (gitignored). OpenTofu reads both.
+# ============================================================
+
+# --- VM (OpenTofu) ----------------------------------------------------
+vm_name: tailscale-gateway
+vm_cpus: 2                  # WireGuard crypto for the exit node is CPU-bound
+vm_memory: 512MiB
+vm_disk_size: 8GiB
+vm_secureboot: true
+vm_description: "Tailscale subnet router + exit node. Managed by OpenTofu + Ansible."
+
+# --- Tailscale --------------------------------------------------------
+# Pinned package from pkgs.tailscale.com/stable (checked 2026-12-19).
+tailscale_version: "1.106.6"
+tailscale_tags: "tag:edge"
+
+# Address on the chosen host (known before 00_0_site.yml has run).
+ansible_host: "{{ hostvars[incus_host].vm_site[inventory_hostname].vm_ip }}"

@@ -26,17 +26,17 @@ body:
     id: test
     attributes:
       label: Test (defined before the change)
-      description: A reproducible check with a concrete pass/fail criterion. It must FAIL on today's version (baseline) and PASS after the change on dev AND UAT.
-      placeholder: "e.g. ansible/tools/test_<name>.sh dev|uat — P1 …, P2 …"
+      description: A reproducible check with a concrete pass/fail criterion. It must FAIL on today's version (baseline) and PASS after the change on dev.
+      placeholder: "e.g. ansible/tools/test_<name>.sh dev — P1 …, P2 …"
     validations:
       required: true
   - type: textarea
     id: done
     attributes:
       label: Done when
-      description: Checklist of what must be true — always including "tests pass on dev and UAT".
+      description: Checklist of what must be true — always including "tests pass on dev".
       value: |
-        - [ ] Baseline fails on dev and UAT; after the change the test passes on dev and UAT
+        - [ ] Baseline fails on dev; after the change the test passes on dev
         - [ ] docs/ updated
     validations:
       required: true

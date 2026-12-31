@@ -34,19 +34,18 @@ Put the change in the file that owns the object. In `db_ai_pipeline.sql` add a n
 - **Performance at prod volume.** `dns_queries` holds ~750k rows a week on prod, dev only a few thousand — a view that is instant on dev can take a minute on prod. When a view groups raw rows and then filters with a function (`is_allowlisted()`, `blocklist_is_protected()`, `NOT EXISTS`), write the grouping CTE `AS MATERIALIZED`: otherwise the planner pushes the filter below `GROUP BY` and runs it per raw row (v2.5.0: 51 s → 4 s). The UI role has `statement_timeout = 15s`; the n8n queue runs every minute.
 - Functions with side effects (`claim_*`, `record_*`, `*_sync_*`) are tested inside `BEGIN … ROLLBACK`, never called bare on a shared database.
 
-## Test on dev and UAT
+## Test on dev
 
-> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV (`vm-zima`) — ALWAYS.** Local-only, CI-only or "the code looks right" is NOT ready. If dev cannot be tested (the ZimaBoard is off, no YubiKey), the change is NOT READY: say so and why.
 
-- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+- **Report every deploy/test with a results table:** one row for dev (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
 
 
 Database access (or `ssh hunter@<host> 'docker exec -i postgres_db sh -c "psql -U \$POSTGRES_USER -d cyber_intelligence -X"' < file.sql`):
-- **Dev:** full. Tunnel with `.db/mac/pg_tunnel.sh dev` (on Linux `.db/linux/pg_tunnel.sh dev`) (run in background; dev uses the Mac key — if `ssh-add -l` lacks `cs-dev-mac`, ask the user to run `csk`) and use `psql -h localhost -p 5432 -d cyber_intelligence`. Or deploy with `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev`.
-- **UAT** (`vm-prox-uat`, 192.168.0.7): deploys and tests like dev, but it is never restored — ask before deleting data. No tunnel script; use `ssh uat 'docker exec -i postgres_db …'`.
+- **Dev:** full. Tunnel with `.db/mac/pg_tunnel.sh dev` (on Linux `.db/linux/pg_tunnel.sh dev`) (run in background; it goes to `zima_app`, the VM with Postgres, and needs the YubiKey in the agent — if `ssh-add -l` does not list it, ask the user to run `yk`) and use `psql -h localhost -p 5432 -d cyber_intelligence`. Or deploy with `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-zima`. Dev is not restored from a backup: take a `pg_dump` before a test that changes or deletes existing rows, and ask before wiping the database.
 - **Prod:** read-only. Only `SELECT` (e.g. `.db/db_inventory_check.sql`) through `.db/mac/pg_tunnel.sh prod` (Mac: localhost:5433; Linux: 5432). No DDL, no DML, no deploy. Timing a changed view on prod data is allowed: run the new query text as a plain `SELECT` (`\timing`, `EXPLAIN ANALYZE`) before shipping it.
 
-Checks (CLAUDE.md → *Testing*: define them before the change, run them on the old schema as a baseline, then on dev and UAT; results in the PR's `## Tested`):
+Checks (CLAUDE.md → *Testing*: define them before the change, run them on the old schema as a baseline, then on dev; results in the PR's `## Tested`):
 0. Baseline: the query/check that shows the gap on the current schema (missing object, wrong result, slow plan) — saved, so the same text is re-run after.
 1. Run the playbook (or the rendered scripts) **twice** on dev; the second run must succeed with no changes or errors. CI does the same on every PR (`SQL migration test`, `ansible/tools/test_sql_migration.py`: clean DB, then re-run). A new Jinja2 variable in the SQL must be added to its `TEST_VARS`, or the render fails.
 2. Run `.db/db_inventory_check.sql` and compare object counts with before.
@@ -56,4 +55,4 @@ Checks (CLAUDE.md → *Testing*: define them before the change, run them on the 
 
 ## Done when
 
-SQL is idempotent (proved by two runs), baseline and after results on dev and UAT in the PR, header version bumped, UI/n8n consumers updated, `docs/database.md` updated, and the upgrade commands for prod are ready for `release-docs`.
+SQL is idempotent (proved by two runs), baseline and after results on dev in the PR, header version bumped, UI/n8n consumers updated, `docs/database.md` updated, and the upgrade commands for prod are ready for `release-docs`.

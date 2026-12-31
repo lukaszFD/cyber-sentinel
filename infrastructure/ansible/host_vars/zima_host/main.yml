@@ -1,0 +1,34 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: zima_host (ZimaBoard 2, Incus)
+# ============================================================
+# Development, amd64. Build: INCUS_HOST=zima_host ./deploy.sh
+# Committed: Incus layout.
+# Site values (addresses, interfaces, disks, users): local.yml
+# (gitignored; template local.yml.example). OpenTofu
+# (terraform/incus) reads main.yml and local.yml too: plain YAML,
+# no Jinja in keys it reads.
+# ============================================================
+
+# --- Incus (names kept from sentinel-airlock: a new one rebuilds the VMs) ---
+incus_project: sentinel-airlock
+incus_pool_name: default             # btrfs on the free NVMe partition (incus_pool_device)
+incus_api_port: 8443
+# Name of the trusted client certificate (OpenTofu), restricted to incus_project.
+incus_client_cert_name: sentinel-airlock-tofu
+
+# Bridge that exists only inside the host (Vault, VM-to-VM traffic).
+incus_int_network: airlock-int
+
+# --- What runs here -------------------------------------------------------
+# host_vars/<name>/ of every VM.
+incus_vms: [ts_vm, app_vm, dns_vm, vault_vm]
+# NIC of the VMs on the LAN: macvlan on host_lan_iface, or bridged when
+# host_lan_iface is a bridge (a host with a single NIC).
+host_vm_nictype: macvlan
+host_vm_secureboot: true
+
+# Vault opens itself after a restart (04_3): tpm2 = the key that decrypts
+# the unseal keys is sealed in this host's TPM; host = encrypted on
+# its disk; none = unseal by hand.
+vault_autounseal: tpm2

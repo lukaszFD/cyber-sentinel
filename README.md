@@ -4,7 +4,7 @@
     Project
   </p>
   <p style="margin: 0 0 1.2rem; line-height: 1.9;">
-    <a href="https://github.com/lukaszFD/cyber-sentinel/releases/tag/v2.7.0" target="_blank"><img alt="version" src="https://img.shields.io/static/v1?label=version&message=v2.7.0&color=ff9800&style=flat-square"></a>
+    <a href="https://github.com/lukaszFD/cyber-sentinel/releases/tag/v3.0.0" target="_blank"><img alt="version" src="https://img.shields.io/static/v1?label=version&message=v3.0.0&color=ff9800&style=flat-square"></a>
     <a href="https://github.com/lukaszFD/cyber-sentinel/blob/main/LICENSE" target="_blank"><img alt="license" src="https://img.shields.io/github/license/lukaszFD/cyber-sentinel?style=flat-square&color=blue" style="margin-left:6px;"></a>
     <a href="https://github.com/lukaszFD/cyber-sentinel/commits/main" target="_blank"><img alt="last commit" src="https://img.shields.io/github/last-commit/lukaszFD/cyber-sentinel?style=flat-square&color=brightgreen" style="margin-left:6px;"></a>
     <a href="https://github.com/lukaszFD/cyber-sentinel/stargazers" target="_blank"><img alt="stars" src="https://img.shields.io/github/stars/lukaszFD/cyber-sentinel?style=flat-square&logo=github" style="margin-left:6px;"></a>
@@ -59,6 +59,7 @@
     <img alt="Nginx" src="https://img.shields.io/badge/Proxy-Nginx%20TLS-009639?style=flat-square&logo=nginx&logoColor=white" style="margin-left:6px;">
     <img alt="Python" src="https://img.shields.io/badge/Language-Python-3776AB?style=flat-square&logo=python&logoColor=white" style="margin-left:6px;">
     <img alt="Raspberry Pi" src="https://img.shields.io/badge/Raspberry%20Pi-5-A22846?style=flat-square&logo=raspberrypi&logoColor=white" style="margin-left:6px;">
+    <img alt="Architectures" src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-555555?style=flat-square" style="margin-left:6px;">
   </p>
 
 </div>

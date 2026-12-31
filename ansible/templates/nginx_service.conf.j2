@@ -20,6 +20,12 @@ server {
 
     resolver 127.0.0.11 valid=30s;
 
+{% for path in item.refuse_paths | default([]) %}
+    location ~* {{ path }} {
+        return 403;
+    }
+
+{% endfor %}
     location / {
         resolver 127.0.0.11 valid=30s;
         set $upstream_host {{ item.internal_host }};

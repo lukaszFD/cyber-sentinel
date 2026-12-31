@@ -6,12 +6,11 @@
 # User-Agent, so Deep Recon stored no registration date and said nothing
 # about it in deep_recon.message.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_deep_recon_rdap.sh dev
-#   ansible/tools/test_deep_recon_rdap.sh uat
 #
-# dev/UAT have no real verdicts, so the test adds fixtures on the host
+# The test does not rely on real verdicts: it adds fixtures on the host
 # (through Ansible, become = the same sudo password as the playbooks):
 #   1. saves recon_email_enabled / recon_enabled, sets them to 0 / 1
 #      (no e-mail to the user's inbox),
@@ -38,11 +37,10 @@
 # next to this script).
 # ============================================================
 set -u
-ENV_NAME=${1:?environment (dev|uat)}
+ENV_NAME=${1:?environment (dev)}
 case "$ENV_NAME" in
-  dev) INV=dev_vm ;;
-  uat) INV=uat_vm ;;
-  *) echo "usage: $0 dev|uat (never prod)" >&2; exit 2 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; INV=$DEV_APP_INV ;;
+  *) echo "usage: $0 dev (never prod)" >&2; exit 2 ;;
 esac
 FAILS=0; PASSES=0
 pass() { PASSES=$((PASSES+1)); printf '  PASS  %s\n' "$*"; }

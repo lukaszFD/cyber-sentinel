@@ -106,15 +106,22 @@
     # ============================================================
 
     - name: "[06.1.1.1] Initialize Vault (generates root_token + unseal_keys)"
-      ansible.builtin.shell:
-        cmd: "docker exec hashicorp_vault vault operator init -format=json"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/init"
+        method: PUT
+        body_format: json
+        body: { secret_shares: 5, secret_threshold: 3 }
+        status_code: [200]
       register: vault_init_raw
       when: not vault_already_initialized
-      changed_when: vault_init_raw.rc == 0
+      changed_when: true
+      no_log: true
 
     - name: "[06.1.1.2] Parse newly generated credentials"
       ansible.builtin.set_fact:
-        vault_creds: "{{ vault_init_raw.stdout | from_json }}"
+        vault_creds:
+          root_token: "{{ vault_init_raw.json.root_token }}"
+          unseal_keys_b64: "{{ vault_init_raw.json.keys_base64 }}"
       when: not vault_already_initialized
       no_log: true
 
@@ -572,6 +579,7 @@
     # become: this play runs unprivileged; only the docker socket needs root.
     - name: "[06.1.7.13] Activate the application password in Pi-hole"
       become: true
+      delegate_to: "{{ cs_dns_host | default(inventory_hostname) }}"
       community.docker.docker_container_exec:
         container: pihole
         argv:

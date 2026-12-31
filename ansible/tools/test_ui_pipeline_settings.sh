@@ -3,7 +3,7 @@
 # Cyber Sentinel — acceptance test for #162 (Pipeline settings as the path
 # of a domain, step editor, VirusTotal scale, quick fixes)
 # ============================================================
-#   ansible/tools/test_ui_pipeline_settings.sh dev|uat
+#   ansible/tools/test_ui_pipeline_settings.sh dev
 #
 # Runs Flask's test client inside the ai-config-ui container against the
 # host's real database. P2/P4 change settings to create a conflict and apply
@@ -34,12 +34,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #162 pipeline settings test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #162 pipeline settings test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

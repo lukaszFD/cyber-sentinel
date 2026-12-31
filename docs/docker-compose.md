@@ -1,4 +1,4 @@
-# Docker Compose
+# Docker Services
 
 The whole stack is defined in [`docker/docker-compose-cyber-sentinel.yml`](https://github.com/lukaszFD/cyber-sentinel/blob/main/docker/docker-compose-cyber-sentinel.yml). Playbook 04.1 renders it as a Jinja2 template, 04.2 starts it. Secrets come from `.env` (playbook 01); image versions from `ansible/group_vars/all/images.yml`, pinned by digest. The base of the self-built Postgres image is pinned there too (`cs_base_images.postgres_db`: pgvector version, PostgreSQL 16 and the Debian release in the tag, plus the digest) and passed to `Dockerfile.postgres` as a build arg. A floating base tag is not safe: BuildKit resolves it on every build, and a new Debian release under it changes glibc, which changes how text sorts in indexes. When Postgres reports a collation version mismatch, playbook 04.3 rebuilds the indexes (`REINDEX DATABASE CONCURRENTLY`) and records the new version.
 
@@ -17,9 +17,9 @@ All containers share one bridge network, `internal_network` (`10.10.10.0/24`), w
 | `.12` | `vault` | registry | Secrets for n8n |
 | `.100` | `nginx-proxy` | registry | TLS reverse proxy — started by playbook 05, not by compose |
 
-DNS path: `client → pihole → unbound → internet`. `.3` is free (it was `passive_dns`, removed in favour of Pi-hole's own log); `.11` is free (it was `grafana`, removed in v2.5.1); `.5`, `.10`, `.13`, `.14` and `.16` are free since v2.7.0 (`sandbox_log_processor`, `portainer`, `prometheus`, `node_exporter`, `sandbox-pihole`, #168).
+In a [split environment](platforms.md) every host runs only the services of its roles. On the `app` host `pihole-gateway` (`.4`) and `vault-gateway` (`.12`) then stand in for Pi-hole and Vault, and the host has an Unbound of its own.
 
-The browser sandbox networks (`sandbox_network`, `sandbox_egress`) were removed with the sandbox in v2.7.0.
+DNS path: `client → pihole → unbound → internet`. Free addresses: `.3`, `.5`, `.10`, `.11`, `.13`, `.14`, `.16`.
 
 ## Exposure
 

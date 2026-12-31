@@ -1,0 +1,6 @@
+/* Only for the demo in the docs: the bar on top and the pages that are not part of it. */
+.demo-bar { padding: .5rem 1rem; font-size: .88rem; text-align: center; color: var(--text); background: var(--add-bg); border-bottom: 1px solid var(--accent); }
+.demo-bar strong { margin-right: .4rem; color: var(--accent); }
+.demo-bar a { margin-left: .4rem; }
+[data-not-in-demo] { opacity: .45; cursor: not-allowed; }
+[data-not-in-demo]:hover { text-decoration: none; }

@@ -61,8 +61,57 @@
           - fail2ban                # Brute-force protection (config in 04.6)
           - jq                      # JSON processor for n8n/API tasks
           - sqlite3                 # Pi-hole gravity.db manipulation (04.6)
+          - cron                    # Tranco sync, PKI renewal (missing from cloud images)
         state: present
         update_cache: yes
+
+    # ============================================================
+    # SECTION 1b — Free port 53 for Pi-hole (systemd-resolved hosts)
+    # ------------------------------------------------------------
+    # Cloud images run systemd-resolved with a stub listener on :53, and
+    # Docker cannot publish Pi-hole's 0.0.0.0:53. Hosts without it (RPi
+    # OS, the Proxmox VMs) skip this section.
+    # ============================================================
+
+    - name: "[03.1b.1] Is systemd-resolved active?"
+      ansible.builtin.command: systemctl is-active systemd-resolved
+      register: resolved_state
+      changed_when: false
+      failed_when: false
+
+    - name: "[03.1b.2] systemd-resolved without listeners"
+      when: resolved_state.stdout == 'active'
+      block:
+        - name: "[03.1b.2.0] Drop-in directory"
+          ansible.builtin.file:
+            path: /etc/systemd/resolved.conf.d
+            state: directory
+            mode: '0755'
+
+        - name: "[03.1b.2.1] No stub, LLMNR or mDNS"
+          ansible.builtin.copy:
+            dest: /etc/systemd/resolved.conf.d/10-cyber-sentinel.conf
+            mode: '0644'
+            content: |
+              # Managed by cyber-sentinel (03_setup_system.yml): port 53 belongs to Pi-hole
+              [Resolve]
+              DNSStubListener=no
+              LLMNR=no
+              MulticastDNS=no
+          register: resolved_dropin
+
+        - name: "[03.1b.2.2] resolv.conf lists the upstream servers, not the stub"
+          ansible.builtin.file:
+            src: /run/systemd/resolve/resolv.conf
+            dest: /etc/resolv.conf
+            state: link
+            force: true
+
+        - name: "[03.1b.2.3] Restart systemd-resolved"
+          ansible.builtin.systemd_service:
+            name: systemd-resolved
+            state: restarted
+          when: resolved_dropin is changed
 
     # ============================================================
     # SECTION 2 — Docker Engine installation
@@ -134,6 +183,63 @@
     - name: "[03.2.9] Show Docker version"
       ansible.builtin.debug:
         msg: "Docker version on {{ inventory_hostname }} is {{ docker_version.stdout }}"
+
+    # ============================================================
+    # SECTION 2b — Ports for the other VMs stay on their network
+    # ------------------------------------------------------------
+    # Split environments publish Postgres / the Pi-hole API on cs_int_ip.
+    # Docker's DNAT works before UFW and on every interface, so a LAN
+    # host could route to that address; drop such packets first.
+    # ============================================================
+
+    - name: "[03.2b.0] Guard script"
+      when: cs_int_ip | length > 0
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/cs-internal-guard
+        mode: '0755'
+        content: |
+          #!/bin/sh
+          # Managed by cyber-sentinel (03_setup_system.yml)
+          # Drops packets for the internal address that arrive on another NIC.
+          set -eu
+          ip={{ cs_int_ip }}
+          own=$(ip -o -4 addr show to "$ip/32" | awk '{print $2; exit}')
+          [ -n "$own" ] || { echo "no interface has $ip" >&2; exit 1; }
+          for i in $(ls /sys/class/net); do
+            case $i in lo|"$own"|docker*|br-*|veth*) continue;; esac
+            iptables -t raw -C PREROUTING -i "$i" -d "$ip" -j DROP 2>/dev/null \
+              || iptables -t raw -A PREROUTING -i "$i" -d "$ip" -j DROP
+          done
+      register: int_guard_script
+
+    - name: "[03.2b.1] Internal address is reachable from its own interface only"
+      when: cs_int_ip | length > 0
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/cs-internal-guard.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Cyber Sentinel: {{ cs_int_ip }} reachable on its own interface only
+          Before=docker.service
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/local/sbin/cs-internal-guard
+
+          [Install]
+          WantedBy=multi-user.target
+      register: int_guard
+
+    - name: "[03.2b.2] Guard active"
+      when: cs_int_ip | length > 0
+      ansible.builtin.systemd_service:
+        name: cs-internal-guard.service
+        enabled: true
+        state: "{{ 'restarted' if int_guard is changed or int_guard_script is changed else 'started' }}"
+        daemon_reload: "{{ int_guard is changed }}"
 
     # ============================================================
     # SECTION 3 — Argon NEO 5 fan control (Raspberry Pi 5 only)

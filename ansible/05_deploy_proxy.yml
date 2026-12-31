@@ -42,7 +42,7 @@
   vars:
     # Domain suffix (server_name <hostname>.<domain_suffix>) is a host
     # var: default `prod` in group_vars/all/all_servers.yml, overridden per
-    # host in hosts.ini (dev `local`, UAT `uat`). Not redefined here —
+    # host in hosts.ini (dev `zima`). Not redefined here —
     # play vars would override the host value.
     #
     # The service catalog is nginx_services in group_vars/all/

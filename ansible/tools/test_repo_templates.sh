@@ -16,7 +16,7 @@
 #   T2  config.yml: blank issues off, a contact link to private
 #       vulnerability reporting
 #   T3  PR template: "Closes #", Definition of Done with tests passing on
-#       dev AND UAT, CI green, and a results table per environment
+#       dev, CI green, and a results table per environment
 #   T4  security policy names the latest release as supported
 #   T5  (api) the default branch has the 3 issue forms + config.yml
 #       (contents API) and GitHub lists the PR template (GraphQL
@@ -70,10 +70,10 @@ ok T2 "$([ "$r" = ok ] && echo 1)" "config.yml: ${r/ok/blank issues off, securit
 # T3 PR template
 pr=$(show .github/pull_request_template.md)
 miss=""
-for pat in 'Closes #' 'dev \*\*and\*\* UAT|dev and UAT|dev AND UAT' 'CI' '\| *dev *\|' '\| *UAT *\|' 'Baseline'; do
+for pat in 'Closes #' 'passes on dev' 'CI' '\| *dev *\|' 'Baseline'; do
   printf '%s' "$pr" | grep -qE "$pat" || miss="$miss [$pat]"
 done
-ok T3 "$([ -n "$pr" ] && [ -z "$miss" ] && echo 1)" "PR template:$( [ -z "$pr" ] && echo ' missing' || echo "${miss:- Closes, DoD dev+UAT, CI, results table}")"
+ok T3 "$([ -n "$pr" ] && [ -z "$miss" ] && echo 1)" "PR template:$( [ -z "$pr" ] && echo ' missing' || echo "${miss:- Closes, DoD dev, CI, results table}")"
 
 # T4 security policy = latest release
 latest=$(gh release view --json tagName -q .tagName 2>/dev/null | sed 's/^v//')

@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 3.0.0 (Section 7e: excluded_clients — devices whose DNS queries
+--               are never sent to external services)
 -- Version: 2.7.0 (Section 11: v_verdicts_ui — read-only verdicts for the AI Config UI, #76)
 -- Version: 2.7.0 (Section 5b: verdict_audit.proposed_score and prompt_sha256,
 --               index for the used-prompt-version lock, #75)
@@ -41,6 +43,7 @@
 --                           are never sent to VirusTotal
 --   domain_allowlist_exclusions  free-subdomain platforms, never allow-listed
 --   sp_sync_domain_allowlist()   weekly delta load from the staging table
+--   excluded_clients        devices whose DNS queries are never analysed
 --   v_pending_observables   work queue of the main workflow
 --   claim_next_observable() next observable from the queue, only when the
 --                           VirusTotal budget allows it (v_vt_budget)
@@ -602,6 +605,45 @@ INSERT INTO cyber_sentinel_ai.domain_allowlist_exclusions (domain, note) VALUES
                                                                              ('telegra.ph',            'anonymous publishing')
     ON CONFLICT (domain) DO NOTHING;
 
+-- More platforms that Tranco lists as popular sites (v3.0.0).
+INSERT INTO cyber_sentinel_ai.domain_allowlist_exclusions (domain, note) VALUES
+    ('web.core.windows.net',            'Azure static websites'),
+    ('azurestaticapps.net',             'Azure Static Web Apps'),
+    ('firebasestorage.googleapis.com',  'Firebase storage buckets'),
+    ('run.app',                         'Google Cloud Run apps'),
+    ('translate.goog',                  'Google Translate proxy - any site'),
+    ('r2.cloudflarestorage.com',        'Cloudflare R2 buckets'),
+    ('digitaloceanspaces.com',          'DigitalOcean buckets'),
+    ('ondigitalocean.app',              'DigitalOcean apps'),
+    ('backblazeb2.com',                 'Backblaze buckets'),
+    ('supabase.co',                     'Supabase projects'),
+    ('ipfs.io',                         'IPFS gateway'),
+    ('weebly.com',                      'free website builder'),
+    ('wixsite.com',                     'free website builder'),
+    ('webflow.io',                      'website builder'),
+    ('framer.app',                      'website builder'),
+    ('godaddysites.com',                'website builder'),
+    ('carrd.co',                        'one-page sites'),
+    ('lovable.app',                     'AI-built apps'),
+    ('hopto.org',                       'dynamic DNS'),
+    ('zapto.org',                       'dynamic DNS'),
+    ('sytes.net',                       'dynamic DNS'),
+    ('gofile.io',                       'file sharing - malware hosting'),
+    ('catbox.moe',                      'file sharing - malware hosting'),
+    ('rentry.co',                       'paste site - payload staging'),
+    ('is.gd',                           'URL shortener'),
+    ('cutt.ly',                         'URL shortener'),
+    ('rebrand.ly',                      'URL shortener')
+    ON CONFLICT (domain) DO NOTHING;
+
+-- Amazon's shared S3 endpoints: bucket names are CNAMEs to them, and their
+-- IP address changes all the time, so each new address used up a VirusTotal
+-- call. The bucket names themselves (*.s3.amazonaws.com) are still analysed.
+INSERT INTO cyber_sentinel_ai.domain_allowlist (domain, source, note) VALUES
+    ('s3-w.us-east-1.amazonaws.com',    'manual', 'Amazon S3 shared endpoint, IP changes constantly'),
+    ('s3-r-w.eu-central-1.amazonaws.com', 'manual', 'Amazon S3 shared endpoint, IP changes constantly')
+    ON CONFLICT (domain) DO NOTHING;
+
 -- UNLOGGED: bulk-loaded weekly and emptied after every sync; no WAL and no
 -- crash safety needed (a lost staging table just means re-running the sync).
 CREATE UNLOGGED TABLE IF NOT EXISTS cyber_sentinel_ai.domain_allowlist_staging (
@@ -878,6 +920,24 @@ OUTPUT (fields of the structured response)
     ON CONFLICT (version) DO NOTHING;
 
 -- ============================================
+-- SECTION 7e: EXCLUDED DEVICES
+-- ============================================
+-- LAN clients (by IP address, as in dns_queries.source_ip) whose queries
+-- must not leave the house: v_pending_observables and v_blocklist_ai_queue
+-- (db_blocklists.sql) do not count their rows, so a domain only these
+-- devices ask for never reaches VirusTotal, Shodan, urlscan.io, Gemini or
+-- the published lists. A domain another device asks for too is analysed.
+-- Typical use: a work laptop that looks up its employer's internal names.
+-- Edited in the AI Config UI (Allow-list page). Empty by default.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.excluded_clients (
+    ip         TEXT PRIMARY KEY CHECK (ip = host(ip::inet)),
+    note       TEXT,
+    is_active  BOOLEAN   NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+GRANT SELECT ON cyber_sentinel_ai.excluded_clients TO "{{ postgres_user }}";
+
+-- ============================================
 -- SECTION 8: WORK QUEUE
 -- ============================================
 -- Distinct domain + IP pairs seen in DNS traffic that have not been
@@ -885,6 +945,7 @@ OUTPUT (fields of the structured response)
 -- Tailscale (100.64/10) and non-IPv4 answers are skipped. Newest first.
 -- Allow-listed domains (Section 7b) are skipped when allowlist_enabled = 1;
 -- the check runs on the grouped rows, i.e. once per distinct domain + IP.
+-- Queries of excluded devices (Section 7e) are not counted.
 -- The workflow reads it through claim_next_observable() (Section 8b).
 
 CREATE OR REPLACE VIEW cyber_sentinel_ai.v_pending_observables AS
@@ -909,6 +970,8 @@ WITH candidates AS MATERIALIZED (
                     '224.0.0.0/4', '240.0.0.0/4']::inet[]))
             ELSE FALSE
           END
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.excluded_clients ec
+                      WHERE ec.is_active AND ec.ip = dq.source_ip)
     GROUP BY dq.domain, dq.response_ip
 )
 SELECT c.*

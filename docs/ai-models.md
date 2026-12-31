@@ -1,10 +1,19 @@
-# AI Inventory
+# AI Models and Limits
 
-What the AI in Cyber Sentinel is, who owns it, what it may do, what leaves the house, and when it is switched off. This is the **GOVERN** gate of the AI observability epic ([#72](https://github.com/lukaszFD/cyber-sentinel/issues/72)), following the NIST AI RMF and ISO/IEC 42001.
+Which AI Cyber Sentinel uses, what it may do, what leaves the house, and when it is switched off. How it works step by step is on [AI Pipeline](ai-pipeline.md).
 
-## Owner
+## What the AI may do
 
-One owner: the maintainer of this repository, who runs every environment (dev, UAT, prod). The owner activates prompt versions, changes AI settings in the AI Config UI, and decides on the kill criterion below. There is no other user of the AI output: verdicts and e-mails go to the owner only.
+| May | May not |
+|---|---|
+| **Main agent:** propose a score that differs from the rule engine's score by at most `ai_max_deviation` points (default 1). The workflow clamps any larger move. | change a score beyond that limit, block a domain by itself, or change settings, prompts or data |
+| **Main agent:** read past verdicts through the PGVector tool (`verdict_vectors`, read-only) | call anything else: the vector store is its only tool |
+| **Deep Recon:** propose a score within `recon_max_deviation` of the verdict. The proposal is stored and shown, and **never changes the verdict**. | act on the page it reads: the page text is untrusted data, and the analyst has no tools |
+| **Blocklist classifier:** classify candidate domains. Results at or above `blocklist_ai_min_confidence` wait for the owner's approval on the Blocklists page. | publish to a blocklist: publishing needs the owner's approval and a merged pull request |
+
+Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) is decided by VirusTotal detections alone, and trusted providers are never blocked. The AI score plays no part in it. The AI only influences the e-mail alert, by at most `ai_max_deviation` points.
+
+Try the settings page yourself: [AI Config UI demo with sample data](demo/ai-config/index.html).
 
 ## Models
 
@@ -35,18 +44,7 @@ A version that produced verdicts is locked ([#75](https://github.com/lukaszFD/cy
 
 Each main verdict records `prompt_sha256`, the hash of the template text it was given (the same hash as `cyber_sentinel_dw.dim_prompt`), and `proposed_score`, the model's own score before the workflow clamps it to `ai_max_deviation`.
 
-## What the AI may do
-
-| May | May not |
-|---|---|
-| **Main agent:** propose a score that differs from the rule engine's score by at most `ai_max_deviation` points (default 1). The workflow clamps any larger move. | change a score beyond that limit, block a domain by itself, or change settings, prompts or data |
-| **Main agent:** read past verdicts through the PGVector tool (`verdict_vectors`, read-only) | call anything else: the vector store is its only tool |
-| **Deep Recon:** propose a score within `recon_max_deviation` of the verdict. The proposal is stored and shown, and **never changes the verdict**. | act on the page it reads: the page text is untrusted data, and the analyst has no tools |
-| **Blocklist classifier:** classify candidate domains. Results at or above `blocklist_ai_min_confidence` wait for the owner's approval on the Blocklists page. | publish to a blocklist: publishing needs the owner's approval and a merged pull request |
-
-Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) is decided by VirusTotal detections and the final score, not by the AI alone. The AI can move that score by at most `ai_max_deviation`.
-
-## Data sent to Gemini (Google cloud)
+## Data sent to Gemini
 
 **What leaves the house:**
 
@@ -62,11 +60,12 @@ Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) 
 
 - **Only after the VirusTotal gate.** Only domains with at least `vt_gate_min_malicious` detections reach the AI. Clean traffic (the vast majority) is scored by rules only and never sent.
 - **Allow-list.** Tranco top domains and the allow-list are skipped before any API call.
+- **Excluded devices.** Domains only an excluded device asks for, such as a work laptop, are skipped too (AI Config UI → Allow-list).
 - **Owner's own key.** Gemini is used through the owner's own API key; Google's API terms apply to that key.
 
 The accepted risk is reviewed with the kill criterion below.
 
-## Kill criterion
+## When the AI is switched off
 
 **Proposed, to be confirmed by the owner in #78:** switch the main AI off and fall back to rule-only scoring when any of these holds:
 
@@ -86,8 +85,8 @@ The accepted risk is reviewed with the kill criterion below.
 
 When the kill criterion is met, `ai_enabled = 0` is the first step: the pipeline keeps working on rules alone.
 
-## Related
+## Owner
 
-- [n8n Workflows](n8n.md): how the pipeline, Deep Recon and the blocklist classifier work.
-- [Database](database.md): `ai_settings`, the prompt tables, `verdict_vectors`.
-- [Security](security.md): reporting and automated scanning.
+One owner: the maintainer of this repository, who runs every environment (dev, prod). The owner activates prompt versions, changes AI settings in the AI Config UI, and decides on the kill criterion below. There is no other user of the AI output: verdicts and e-mails go to the owner only.
+
+This page is the *govern* part of the AI observability epic ([#72](https://github.com/lukaszFD/cyber-sentinel/issues/72)), following the NIST AI RMF and ISO/IEC 42001.

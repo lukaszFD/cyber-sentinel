@@ -1,5 +1,5 @@
 # ============================================================
-# Cyber Sentinel — vault file of uat_vm (UAT, Proxmox VM 192.168.0.7)
+# Cyber Sentinel — vault file of uat_vm (UAT, Proxmox VM)
 # ============================================================
 # The host's ONLY secrets file (there is no group_vars/all/vault.yml).
 # Copy to vault.yml in this folder, fill in, and encrypt it:

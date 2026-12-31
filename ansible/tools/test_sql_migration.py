@@ -80,8 +80,40 @@ CHECKS = {
            AND has_column_privilege('{u}', 'cyber_sentinel_ai.ai_settings', 'value', 'UPDATE')
            AND NOT has_table_privilege('{u}', 'cyber_sentinel_ai.ai_settings', 'DELETE')
            AND NOT has_table_privilege('{u}', 'cyber_sentinel.dns_queries', 'SELECT')
+           AND has_table_privilege('{u}', 'cyber_sentinel_ai.excluded_clients', 'INSERT')
            AND NOT has_schema_privilege('{u}', 'cyber_sentinel_ai', 'CREATE')
            AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = '{u}');""",
+    # Rolled back: a popular site (Tranco) that hosts user content is analysed,
+    # Amazon's shared S3 endpoint is not, a bucket is.
+    "default exclusions and allow-list entries": """
+        BEGIN;
+        INSERT INTO cyber_sentinel_ai.domain_allowlist (domain, source, rank)
+        VALUES ('weebly.com', 'tranco', 1), ('run.app', 'tranco', 2), ('popular.test', 'tranco', 3),
+               ('amazonaws.com', 'tranco', 4);
+        SELECT cyber_sentinel_ai.is_allowlisted('www.popular.test')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.weebly.com')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.run.app')
+           AND cyber_sentinel_ai.is_allowlisted('s3-w.us-east-1.amazonaws.com')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.s3.us-east-1.amazonaws.com');
+        ROLLBACK;""",
+    # Rolled back: a domain only an excluded device asks for is in neither
+    # queue, one another device asks for too stays, a disabled entry is ignored.
+    "excluded devices stay out of both work queues": """
+        BEGIN;
+        INSERT INTO cyber_sentinel.dns_queries (timestamp, query_type, source_ip, domain, response_ip)
+        SELECT LOCALTIMESTAMP, 'reply', v.ip, v.d, '192.0.2.10'
+        FROM (VALUES ('198.51.100.24', 'telemetry.work.test'), ('198.51.100.24', 'telemetry.shared.test'),
+                     ('198.51.100.11', 'telemetry.shared.test'), ('198.51.100.25', 'telemetry.disabled.test')) v(ip, d),
+             generate_series(1, 50);
+        INSERT INTO cyber_sentinel_ai.excluded_clients (ip, is_active)
+        VALUES ('198.51.100.24', TRUE), ('198.51.100.25', FALSE);
+        SELECT (SELECT string_agg(fqdn || ' ' || source_ips, ',' ORDER BY fqdn)
+                FROM cyber_sentinel_ai.v_pending_observables WHERE fqdn LIKE 'telemetry.%.test')
+               = 'telemetry.disabled.test 198.51.100.25,telemetry.shared.test 198.51.100.11'
+           AND (SELECT string_agg(fqdn || ' ' || query_count, ',' ORDER BY fqdn)
+                FROM cyber_sentinel_ai.v_blocklist_ai_queue WHERE fqdn LIKE 'telemetry.%.test')
+               = 'telemetry.disabled.test 50,telemetry.shared.test 50';
+        ROLLBACK;""",
 }
 
 

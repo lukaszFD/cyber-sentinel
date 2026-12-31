@@ -1,0 +1,103 @@
+---
+# ============================================================
+# 06.5 — Pi-hole Local DNS records (prod and zima)
+# ------------------------------------------------------------
+# The LAN resolves through prod's Pi-hole, so its Local DNS records
+# name every environment: <hostname>.<suffix> → ansible_host of each host
+# in all_servers (loopback hosts such as local_vm are skipped). Only
+# records whose label is a known service (+ legacy and retired names)
+# and whose suffix belongs to the inventory are managed; anything else
+# in dns.hosts is left alone. pihole_extra_records of any host (its
+# gitignored host vars: "<ip> <name>", for machines that run no service)
+# are added too; a name listed there belongs to this play. Target:
+# pihole_dns_sync_target (default: the Pi-holes the LAN asks, prod and
+# zima) — test it on dev with -e pihole_dns_sync_target=zima_dns.
+# ============================================================
+
+- name: 06.5 - Pi-hole Local DNS records for all environments
+  hosts: "{{ pihole_dns_sync_target | default('rpi5_dns:zima_dns') }}"
+  gather_facts: false
+
+  vars:
+    pihole_api_url: "{{ pihole_api_base_url | default('http://10.10.10.4') }}"
+    dns_extra_records: >-
+      {{ groups['all_servers'] | map('extract', hostvars) | selectattr('pihole_extra_records', 'defined')
+         | map(attribute='pihole_extra_records') | flatten | unique }}
+    dns_retired_labels: ["firefox", "grafana", "portainer", "sandbox", "sandbox-dns", "sandbox_dns"]
+
+  tasks:
+    - name: "[06.5.1.1] Service labels: public name + legacy names"
+      ansible.builtin.set_fact:
+        dns_public_labels: "{{ dns_public_labels | default([]) + [item.hostname | default(item.name)] + item.legacy_hostnames | default([]) }}"
+      loop: "{{ nginx_services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "[06.5.1.2] Records <label>.<suffix> → host IP for every host"
+      ansible.builtin.set_fact:
+        dns_desired: "{{ dns_desired | default([]) + [hostvars[item.0].ansible_host ~ ' ' ~ item.1 ~ '.' ~ hostvars[item.0].domain_suffix] }}"
+        dns_suffixes: "{{ dns_suffixes | default([]) | union([hostvars[item.0].domain_suffix]) }}"
+      loop: "{{ groups['all_servers'] | product(dns_public_labels) | list }}"
+      loop_control:
+        label: "{{ item.1 }}.{{ hostvars[item.0].domain_suffix }} → {{ hostvars[item.0].ansible_host | default('no address') }}"
+      # local_vm (127.0.0.1:2222) has no LAN address
+      # and in a split environment the names belong to the app host
+      when: hostvars[item.0].ansible_host is defined and not hostvars[item.0].ansible_host.startswith('127.') and 'app' in hostvars[item.0].cs_roles
+
+    - name: "[06.5.1.3] Log in to the Pi-hole API"
+      ansible.builtin.uri:
+        url: "{{ pihole_api_url }}/api/auth"
+        method: POST
+        body_format: json
+        body: { password: "{{ vault_pihole_admin_password }}" }
+        status_code: [200]
+      register: dns_session
+      retries: 5
+      delay: 5
+      until: dns_session.status == 200
+      no_log: true
+
+    - name: "[06.5.1.4] Sync dns.hosts, then log out"
+      block:
+        - name: "[06.5.1.4a] Current dns.hosts"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/config/dns/hosts"
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+          register: dns_current
+
+        # Managed: <known label>.<inventory suffix>, whatever the IP.
+        # Everything else (other devices, other names) is kept as it is.
+        - name: "[06.5.1.4b] New list: unmanaged records + desired records"
+          ansible.builtin.set_fact:
+            dns_new: >-
+              {{ dns_current.json.config.dns.hosts | reject('match', dns_managed_re)
+                 | reject('match', dns_extra_re) | list + dns_desired + dns_extra_records }}
+          vars:
+            dns_managed_re: >-
+              ^\S+\s+({{ (dns_public_labels + dns_retired_labels) | map('regex_escape') | join('|') }})\.({{ dns_suffixes | map('regex_escape') | join('|') }})\s*$
+            dns_extra_re: >-
+              ^\S+\s+({{ (dns_extra_records | map('split') | map('last') | map('regex_escape') | list + ['(?!)']) | join('|') }})\s*$
+
+        - name: "[06.5.1.4c] Write dns.hosts"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/config"
+            method: PATCH
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+            body_format: json
+            body: { config: { dns: { hosts: "{{ dns_new }}" } } }
+            status_code: [200]
+          when: dns_new | sort != dns_current.json.config.dns.hosts | sort
+          changed_when: true
+
+        - name: "[06.5.1.4d] Changes"
+          ansible.builtin.debug:
+            msg:
+              added: "{{ dns_new | difference(dns_current.json.config.dns.hosts) }}"
+              removed: "{{ dns_current.json.config.dns.hosts | difference(dns_new) }}"
+      always:
+        - name: "[06.5.1.5] Log out of the Pi-hole API"
+          ansible.builtin.uri:
+            url: "{{ pihole_api_url }}/api/auth"
+            method: DELETE
+            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
+            status_code: [204, 401, 404]

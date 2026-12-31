@@ -5,8 +5,8 @@
 # Purpose:    Every host's HashiCorp Vault becomes the CA for its own
 #             Nginx certificates, and a daily job renews them:
 #               - pki/      root CA, EC P-384, 10 years, Name Constraints
-#                           = this host's suffix only (dev .local,
-#                           UAT .uat, prod .prod)
+#                           = this host's suffix only (dev .zima,
+#                           prod .prod)
 #               - pki_int/  intermediate CA, EC P-256, 5 years, signed by
 #                           the root; role `nginx` issues 90-day EC P-256
 #                           leaf certificates for <hostname>.<suffix> only
@@ -16,11 +16,8 @@
 #                 (daily; renews a certificate < 30 days before expiry,
 #                 replaces the temporary self-signed pairs from 05)
 #               - root CA copied to the control machine and, on macOS,
-#                 trusted in the login keychain (UAT and prod; dev is
-#                 skipped — its Vault is re-created on every restore)
-#             Play 2 (prod only by default) keeps Pi-hole's Local DNS
-#             records <hostname>.<suffix> → host IP for every host in
-#             the inventory: the whole LAN resolves through prod's Pi-hole.
+#                 trusted in the login keychain (prod; dev is
+#                 skipped — its Vault may be re-created at any time)
 #
 # Depends on: - 06.1 (Vault initialized and unsealed; root token in
 #               host_vars/<host>/vault.yml as vault_root_token, or
@@ -34,7 +31,7 @@
 #             Rotate the CA: delete the pki/pki_int mounts in Vault and
 #             re-run (all leaf certificates are re-issued on that run).
 #
-# Usage:      ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit vm-prox-uat
+# Usage:      ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit vm-zima
 #             Force-renew on the host:  sudo cs-pki-renew --force
 # ============================================================
 
@@ -82,7 +79,9 @@
     # Vault sees calls from the host (127.0.0.1:8200 → docker-proxy) as
     # coming from the gateway of the Docker network; the AppRole is bound
     # to that address, so nothing else (not even Nginx, 10.10.10.100,
-    # which proxies vault.<suffix>) can use the credentials.
+    # which proxies vault.<suffix>) can use the credentials. An external
+    # Vault cannot tell them apart; Nginx refuses the AppRole login there
+    # (refuse_paths in nginx_services).
     - name: "[06.4.0.4] Read the Docker gateway of the internal network"
       ansible.builtin.command:
         argv: [docker, network, inspect, cyber-sentinel_internal_network,
@@ -92,7 +91,8 @@
 
     - name: "[06.4.0.5] Service list for the certificates"
       ansible.builtin.set_fact:
-        pki_gateway_cidr: "{{ pki_gateway_raw.stdout | trim }}/32"
+        # External Vault: it sees every call from this host as cs_int_ip.
+        pki_gateway_cidr: "{{ pki_gateway_raw.stdout | trim if 'vault' in cs_roles else cs_int_ip }}/32"
         pki_cert_services: >-
           {{ pki_cert_services | default([]) + [{'name': item.name,
              'common_name': (item.hostname | default(item.name)) ~ '.' ~ domain_suffix}] }}
@@ -588,98 +588,3 @@
           - "AppRole:      nginx-pki, bound to {{ pki_gateway_cidr }}{{ ', new secret_id' if pki_new_secret_id | bool else '' }}"
           - "Renewal:      {{ pki_renew_script }} daily (/etc/cron.d/cs-pki-renew, journalctl -t cs-pki-renew)"
           - "Keychain:     {{ 'trusted on this Mac' if (pki_trust_root | bool and lookup('pipe', 'uname -s') == 'Darwin') else 'not touched (pki_trust_root=false or not macOS)' }}"
-
-
-# ============================================================
-# PLAY 2 — Pi-hole Local DNS records (prod Pi-hole only)
-# ------------------------------------------------------------
-# The LAN resolves through prod's Pi-hole, so its Local DNS records
-# name every environment: <hostname>.<suffix> → ansible_host of each host
-# in all_servers (loopback hosts such as local_vm are skipped). Only
-# records whose label is a known service (+ legacy and retired names)
-# and whose suffix belongs to the inventory are managed; anything else
-# in dns.hosts is left alone. Target: pihole_dns_sync_target
-# (default rpi5-prod), so it runs only in prod deploys — test it on dev
-# with -e pihole_dns_sync_target=dev_vm.
-# ============================================================
-
-- name: 06.4 - Pi-hole Local DNS records for all environments
-  hosts: "{{ pihole_dns_sync_target | default('rpi5-prod') }}"
-  gather_facts: false
-
-  vars:
-    pihole_api_url: "{{ pihole_api_base_url | default('http://10.10.10.4') }}"
-    dns_retired_labels: ["firefox", "grafana", "portainer", "sandbox", "sandbox-dns", "sandbox_dns"]
-
-  tasks:
-    - name: "[06.4.9.1] Service labels: public name + legacy names"
-      ansible.builtin.set_fact:
-        dns_public_labels: "{{ dns_public_labels | default([]) + [item.hostname | default(item.name)] + item.legacy_hostnames | default([]) }}"
-      loop: "{{ nginx_services }}"
-      loop_control:
-        label: "{{ item.name }}"
-
-    - name: "[06.4.9.2] Records <label>.<suffix> → host IP for every host"
-      ansible.builtin.set_fact:
-        dns_desired: "{{ dns_desired | default([]) + [hostvars[item.0].ansible_host ~ ' ' ~ item.1 ~ '.' ~ hostvars[item.0].domain_suffix] }}"
-        dns_suffixes: "{{ dns_suffixes | default([]) | union([hostvars[item.0].domain_suffix]) }}"
-      loop: "{{ groups['all_servers'] | product(dns_public_labels) | list }}"
-      loop_control:
-        label: "{{ item.1 }}.{{ hostvars[item.0].domain_suffix }} → {{ hostvars[item.0].ansible_host }}"
-      # local_vm (127.0.0.1:2222) has no LAN address
-      when: not hostvars[item.0].ansible_host.startswith('127.')
-
-    - name: "[06.4.9.3] Log in to the Pi-hole API"
-      ansible.builtin.uri:
-        url: "{{ pihole_api_url }}/api/auth"
-        method: POST
-        body_format: json
-        body: { password: "{{ vault_pihole_admin_password }}" }
-        status_code: [200]
-      register: dns_session
-      retries: 5
-      delay: 5
-      until: dns_session.status == 200
-      no_log: true
-
-    - name: "[06.4.9.4] Sync dns.hosts, then log out"
-      block:
-        - name: "[06.4.9.4a] Current dns.hosts"
-          ansible.builtin.uri:
-            url: "{{ pihole_api_url }}/api/config/dns/hosts"
-            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
-          register: dns_current
-
-        # Managed: <known label>.<inventory suffix>, whatever the IP.
-        # Everything else (other devices, other names) is kept as it is.
-        - name: "[06.4.9.4b] New list: unmanaged records + desired records"
-          ansible.builtin.set_fact:
-            dns_new: >-
-              {{ dns_current.json.config.dns.hosts | reject('match', dns_managed_re) | list + dns_desired }}
-          vars:
-            dns_managed_re: >-
-              ^\S+\s+({{ (dns_public_labels + dns_retired_labels) | map('regex_escape') | join('|') }})\.({{ dns_suffixes | map('regex_escape') | join('|') }})\s*$
-
-        - name: "[06.4.9.4c] Write dns.hosts"
-          ansible.builtin.uri:
-            url: "{{ pihole_api_url }}/api/config"
-            method: PATCH
-            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
-            body_format: json
-            body: { config: { dns: { hosts: "{{ dns_new }}" } } }
-            status_code: [200]
-          when: dns_new | sort != dns_current.json.config.dns.hosts | sort
-          changed_when: true
-
-        - name: "[06.4.9.4d] Changes"
-          ansible.builtin.debug:
-            msg:
-              added: "{{ dns_new | difference(dns_current.json.config.dns.hosts) }}"
-              removed: "{{ dns_current.json.config.dns.hosts | difference(dns_new) }}"
-      always:
-        - name: "[06.4.9.5] Log out of the Pi-hole API"
-          ansible.builtin.uri:
-            url: "{{ pihole_api_url }}/api/auth"
-            method: DELETE
-            headers: { X-FTL-SID: "{{ dns_session.json.session.sid }}" }
-            status_code: [204, 401, 404]

@@ -1,0 +1,14 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: app_vm (Cyber Sentinel: n8n, Postgres, AI UI, Nginx)
+# ============================================================
+# Committed: sizing. Site values: local.yml (gitignored). OpenTofu
+# creates the VM; ../ansible configures it.
+# ============================================================
+
+vm_name: cyber-sentinel-app
+vm_cpus: 3                  # Postgres + n8n + image builds
+vm_memory: 2GiB           # the whole stack used ~1.5 GB in one VM
+vm_disk_size: 100GiB
+vm_secureboot: true
+vm_description: "Cyber Sentinel application. VM by OpenTofu, inside by the cyber-sentinel repo."

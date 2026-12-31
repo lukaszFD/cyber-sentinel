@@ -1,0 +1,531 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 00.1 — Bootstrap the Incus host
+# ============================================================
+# Purpose:    Everything on the Incus host itself (amd64, or
+#             Raspberry Pi 5, arm64), before OpenTofu:
+#               1. Incus (Debian 13 repo, 6.0 LTS) + QEMU/OVMF for VMs
+#               2. storage pool `default` = btrfs on the free NVMe
+#                  partition, API listener on <host-ip>:8443
+#               3. project (OpenTofu's certificate is restricted to it
+#                  and cannot create it)
+#               4. Debian cloud image (pinned, SHA512) as a VM image
+#               5. OpenTofu client certificate: generated on this
+#                  machine, trusted on the host restricted to the project
+#               6. host firewall (UFW) and unattended security upgrades
+#
+# Depends on: Debian 13 installed by hand (see README): static IP,
+#             SSH key, free NVMe partition = incus_pool_device.
+#             host_vars/<host>/local.yml. The host is `incus_host`
+#             (group_vars; other host: -e incus_host=<name>).
+#
+# Outputs:    Incus ready for terraform/incus; client config in
+#             incus_client_dir on the control machine.
+#
+# Idempotent: init runs only on a host without a storage pool; every
+#             object is compared before it is changed.
+# ============================================================
+
+- name: 00.1 - Bootstrap the Incus host
+  hosts: "{{ incus_host }}"
+  become: yes
+
+  vars:
+    image_alias: "debian-13-genericcloud-{{ debian_release }}"
+    arch: "{{ incus_arch[ansible_architecture] }}"
+    image_file: "debian-13-genericcloud-{{ arch.deb }}-{{ debian_release }}.qcow2"
+    image_url: "https://cloud.debian.org/images/cloud/trixie/{{ debian_release }}/{{ image_file }}"
+    image_cache: "/var/cache/{{ project_name }}"
+    client_dir: "{{ incus_client_dir | expanduser }}"
+
+  tasks:
+    # ============================================================
+    # SECTION 0 — Pre-flight
+    # ============================================================
+
+    - name: "[00.1.0.1] Assert Debian 13 on a supported architecture"
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "Debian"
+          - ansible_distribution_major_version == "13"
+          - ansible_architecture in incus_arch
+        fail_msg: "Expected Debian 13 on {{ incus_arch.keys() | join(' or ') }}, got {{ ansible_distribution }} {{ ansible_distribution_version }} {{ ansible_architecture }}."
+        quiet: true
+
+    - name: "[00.1.0.2] /dev/kvm present (VT-x on in the BIOS)"
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: kvm_dev
+      failed_when: not kvm_dev.stat.exists
+
+    # The default Raspberry Pi 5 kernel uses 16K pages; use the 4K one
+    # (config.txt: kernel=kernel8.img) for KVM guests.
+    - name: "[00.1.0.2a] Kernel page size"
+      ansible.builtin.command: getconf PAGESIZE
+      register: page_size
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+      failed_when: page_size.stdout | trim != '4096'
+
+    - name: "[00.1.0.3] LAN interface {{ host_lan_iface }} exists"
+      ansible.builtin.assert:
+        that: host_lan_iface in ansible_interfaces
+        fail_msg: "host_lan_iface={{ host_lan_iface }} not found (have: {{ ansible_interfaces | join(', ') }})."
+        quiet: true
+
+    # ============================================================
+    # SECTION 1 — Packages
+    # ============================================================
+
+    - name: "[00.1.1.1] Install Incus, QEMU/OVMF, btrfs and host tools"
+      ansible.builtin.apt:
+        name:
+          - incus
+          - "{{ arch.qemu }}"
+          - "{{ arch.firmware }}"
+          - btrfs-progs
+          - genisoimage            # mkisofs: Incus builds the cloud-init ISO for VMs
+          - ufw
+          - netcat-openbsd        # SSH hop to the VM without a LAN address
+          - unattended-upgrades
+          - python3-yaml
+          - curl
+          - jq
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+
+    # Debian's default origin list is security-only: just switch it on.
+    - name: "[00.1.1.2] Enable unattended security upgrades"
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: '0644'
+
+    - name: "[00.1.1.3] Incus service enabled and running"
+      ansible.builtin.systemd_service:
+        name: incus.service
+        enabled: yes
+        state: started
+
+    # ============================================================
+    # SECTION 2 — Storage pool + API listener
+    # ------------------------------------------------------------
+    # incus_pool_device: a free partition. Without one (single-partition
+    # disk) the pool is a loop file of incus_pool_size on /.
+    # `incus admin init --preseed` only on a host WITHOUT any pool.
+    # Before it, the target partition must be empty: a partition that
+    # already holds a filesystem is never formatted here.
+    # ============================================================
+
+    - name: "[00.1.2.1] Read storage pools"
+      ansible.builtin.command: incus storage list --format json
+      register: pools_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.2.2] Check the pool partition is empty"
+      ansible.builtin.command: "blkid -o value -s TYPE {{ incus_pool_device }}"
+      register: pool_dev_fs
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+      failed_when: pool_dev_fs.rc not in [0, 2]
+      when: pools_raw.stdout | from_json | length == 0 and incus_pool_device | default('') != ''
+
+    - name: "[00.1.2.3] Refuse to format a partition that holds data"
+      ansible.builtin.assert:
+        that: pool_dev_fs.stdout | trim == ''
+        fail_msg: >-
+          {{ incus_pool_device }} already holds a {{ pool_dev_fs.stdout | trim }} filesystem.
+          Wipe it on purpose (wipefs -a) or fix incus_pool_device in local.yml.
+        quiet: true
+      when: pools_raw.stdout | from_json | length == 0 and incus_pool_device | default('') != ''
+
+    - name: "[00.1.2.4] Initialise Incus (pool {{ incus_pool_name }} = btrfs, API)"
+      ansible.builtin.command:
+        cmd: incus admin init --preseed
+        stdin: |
+          config:
+            core.https_address: "{{ host_ip }}:{{ incus_api_port }}"
+          storage_pools:
+            - name: {{ incus_pool_name }}
+              driver: btrfs
+              config:
+          {% if incus_pool_device | default('') != '' %}
+                source: {{ incus_pool_device }}
+          {% else %}
+                size: {{ incus_pool_size }}
+          {% endif %}
+      when: pools_raw.stdout | from_json | length == 0
+
+    - name: "[00.1.2.5] Pool {{ incus_pool_name }} is btrfs"
+      ansible.builtin.command: "incus storage show {{ incus_pool_name }}"
+      register: pool_show
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+      failed_when: (pool_show.stdout | from_yaml).driver != 'btrfs'
+
+    # Only on the host's LAN address, never 0.0.0.0 (UFW limits it further).
+    - name: "[00.1.2.6] Read the API listener"
+      ansible.builtin.command: incus config get core.https_address
+      register: api_addr
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.2.7] API listens on {{ host_ip }}:{{ incus_api_port }} only"
+      ansible.builtin.command: "incus config set core.https_address {{ host_ip }}:{{ incus_api_port }}"
+      when: api_addr.stdout | trim != host_ip ~ ':' ~ incus_api_port
+
+    # ============================================================
+    # SECTION 3 — Project
+    # ------------------------------------------------------------
+    # Own images, profiles and volumes; networks stay shared
+    # (features.networks needs OVN): the internal bridge below is
+    # created here, OpenTofu's restricted certificate only uses it.
+    # ============================================================
+
+    - name: "[00.1.3.1] Read projects"
+      ansible.builtin.command: incus project list --format json
+      register: projects_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.3.2] Create project {{ incus_project }}"
+      ansible.builtin.command: >-
+        incus project create {{ incus_project }}
+        -c features.images=true
+        -c features.profiles=true
+        -c features.storage.volumes=true
+        -c features.networks=false
+      when: incus_project not in (projects_raw.stdout | from_json | map(attribute='name') | list)
+
+    # ------------------------------------------------------------
+    # Internal network: a bridge that exists only inside this host.
+    # Vault has no other NIC; the VMs that need it get a second NIC.
+    # ------------------------------------------------------------
+
+    - name: "[00.1.3.3] Read networks"
+      ansible.builtin.command: incus network list --format json
+      register: networks_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.3.4] Create the internal network {{ incus_int_network }}"
+      ansible.builtin.command: >-
+        incus network create {{ incus_int_network }} --type=bridge
+        ipv4.address={{ int_gateway }}/{{ int_prefix }} ipv4.nat=true ipv6.address=none
+      when: incus_int_network not in (networks_raw.stdout | from_json | map(attribute='name') | list)
+
+    # ============================================================
+    # SECTION 4 — Debian cloud image (pinned) → Incus VM image
+    # ------------------------------------------------------------
+    # Split image: metadata tarball + qcow2 disk. OpenTofu refers only
+    # to the alias, so a new debian_release means a new alias and the
+    # VMs are recreated by `tofu apply` on purpose.
+    # ============================================================
+
+    - name: "[00.1.4.1] Read image aliases in {{ incus_project }}"
+      ansible.builtin.command: "incus image alias list --project {{ incus_project }} --format json"
+      register: aliases_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.4.X] Import the image"
+      when: image_alias not in (aliases_raw.stdout | from_json | map(attribute='name') | list)
+      block:
+        - name: "[00.1.4.2] Image cache directory"
+          ansible.builtin.file:
+            path: "{{ image_cache }}"
+            state: directory
+            mode: '0700'
+
+        - name: "[00.1.4.3] Download {{ image_file }} (SHA512 checked)"
+          ansible.builtin.get_url:
+            url: "{{ image_url }}"
+            dest: "{{ image_cache }}/{{ image_file }}"
+            checksum: "sha512:{{ debian_image_sha512[arch.deb] }}"
+            mode: '0600'
+
+        - name: "[00.1.4.4] Write image metadata"
+          ansible.builtin.copy:
+            dest: "{{ image_cache }}/metadata.yaml"
+            mode: '0600'
+            content: |
+              architecture: {{ ansible_architecture }}
+              creation_date: {{ ansible_date_time.epoch }}
+              properties:
+                os: Debian
+                release: "13"
+                variant: genericcloud
+                serial: "{{ debian_release }}"
+                description: Debian 13 genericcloud {{ debian_release }} (sentinel-airlock)
+
+        - name: "[00.1.4.5] Pack metadata tarball"
+          ansible.builtin.command:
+            cmd: tar -C {{ image_cache }} -czf {{ image_cache }}/metadata.tar.gz metadata.yaml
+
+        - name: "[00.1.4.6] Import as {{ image_alias }}"
+          ansible.builtin.command: >-
+            incus image import {{ image_cache }}/metadata.tar.gz {{ image_cache }}/{{ image_file }}
+            --project {{ incus_project }} --alias {{ image_alias }}
+
+        - name: "[00.1.4.7] Drop the download (Incus keeps its own copy)"
+          ansible.builtin.file:
+            path: "{{ image_cache }}/{{ image_file }}"
+            state: absent
+
+    # ============================================================
+    # SECTION 5 — OpenTofu client certificate
+    # ------------------------------------------------------------
+    # Generated on the control machine (private key never leaves it),
+    # trusted on the host restricted to incus_project. The client dir
+    # is an ordinary Incus CLI config dir, so the same files work for
+    # `INCUS_CONF=<dir> incus list`.
+    # ============================================================
+
+    - name: "[00.1.5.1] Client config directory (control machine)"
+      ansible.builtin.file:
+        path: "{{ client_dir }}/servercerts"
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: no
+
+    - name: "[00.1.5.2] Generate the client key + certificate (once)"
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes
+          -keyout client.key -out client.crt -days 3650 -subj /CN={{ incus_client_cert_name }}
+        chdir: "{{ client_dir }}"
+        creates: "{{ client_dir }}/client.crt"
+      delegate_to: localhost
+      become: no
+
+    - name: "[00.1.5.3] Client key private"
+      ansible.builtin.file:
+        path: "{{ client_dir }}/client.key"
+        mode: '0600'
+      delegate_to: localhost
+      become: no
+
+    - name: "[00.1.5.3a] Config directory /etc/{{ project_name }}"
+      ansible.builtin.file:
+        path: "/etc/{{ project_name }}"
+        state: directory
+        mode: '0755'
+
+    - name: "[00.1.5.4] Copy the client certificate to the host"
+      ansible.builtin.copy:
+        src: "{{ client_dir }}/client.crt"
+        dest: "/etc/{{ project_name }}/{{ incus_client_cert_name }}.crt"
+        mode: '0644'
+
+    - name: "[00.1.5.5] Read trusted certificates"
+      ansible.builtin.command: incus config trust list --format json
+      register: trust_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[00.1.5.6] Trust it, restricted to {{ incus_project }}"
+      ansible.builtin.command: >-
+        incus config trust add-certificate /etc/{{ project_name }}/{{ incus_client_cert_name }}.crt
+        --name {{ incus_client_cert_name }} --restricted --projects {{ incus_project }}
+      when: incus_client_cert_name not in (trust_raw.stdout | from_json | map(attribute='name') | list)
+
+    - name: "[00.1.5.7] Read the server certificate"
+      ansible.builtin.slurp:
+        src: /var/lib/incus/server.crt
+      register: server_crt
+
+    - name: "[00.1.5.8] Pin the server certificate on the control machine"
+      ansible.builtin.copy:
+        dest: "{{ client_dir }}/servercerts/{{ incus_remote_name }}.crt"
+        content: "{{ server_crt.content | b64decode }}"
+        mode: '0644'
+      delegate_to: localhost
+      become: no
+
+    - name: "[00.1.5.9] Client config.yml (remote + project)"
+      ansible.builtin.copy:
+        dest: "{{ client_dir }}/config.yml"
+        mode: '0600'
+        content: |
+          default-remote: {{ incus_remote_name }}
+          remotes:
+            {{ incus_remote_name }}:
+              addr: https://{{ host_ip }}:{{ incus_api_port }}
+              auth_type: tls
+              project: {{ incus_project }}
+              protocol: incus
+              public: false
+      delegate_to: localhost
+      become: no
+
+    # ============================================================
+    # SECTION 6 — Host firewall (UFW)
+    # ------------------------------------------------------------
+    # SSH and the Incus API from the control machines only. The ts
+    # macvlan NIC bypasses the host's network stack entirely, so
+    # nothing here affects the gateway's traffic.
+    # ============================================================
+
+    - name: "[00.1.6.1] SSH and Incus API from the control machines"
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.0 | string }}"
+        proto: tcp
+        from_ip: "{{ item.1 }}"
+        comment: "{{ 'SSH' if item.0 == 22 else 'Incus API' }}"
+      loop: "{{ [22, incus_api_port] | product(control_nets) | list }}"
+
+    # Internal network: DHCP + DNS from the bridge, outbound HTTP(S) for
+    # packages. No way from it to the LAN or to the host itself.
+    - name: "[00.1.6.1a] DHCP and DNS on {{ incus_int_network }}"
+      community.general.ufw:
+        rule: allow
+        direction: in
+        interface: "{{ incus_int_network }}"
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+        comment: "internal network"
+      loop:
+        - { port: "67", proto: udp }
+        - { port: "53", proto: udp }
+        - { port: "53", proto: tcp }
+
+    - name: "[00.1.6.1b] {{ incus_int_network }}: no route to private networks"
+      community.general.ufw:
+        rule: deny
+        route: true
+        interface_in: "{{ incus_int_network }}"
+        to_ip: "{{ item }}"
+        comment: "internal network"
+      loop: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+
+    - name: "[00.1.6.1c] {{ incus_int_network }}: outbound HTTP(S)"
+      community.general.ufw:
+        rule: allow
+        route: true
+        interface_in: "{{ incus_int_network }}"
+        interface_out: "{{ host_lan_iface }}"
+        port: "{{ item }}"
+        proto: tcp
+        comment: "internal network"
+      loop: ["80", "443"]
+
+    - name: "[00.1.6.2] Enable UFW, default deny incoming"
+      community.general.ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    # ============================================================
+    # SECTION 7 — Host hardening
+    # ============================================================
+    # Key-only SSH for host_user, no forwarding (nothing here tunnels
+    # through SSH: Ansible needs none, OpenTofu talks to the Incus API),
+    # conservative network sysctls, fail2ban for sshd (defence in depth
+    # behind UFW, which already admits SSH only from control_nets).
+
+    - name: "[00.1.7.1] sshd drop-in: key only, one user, no forwarding"
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-sentinel-airlock.conf
+        mode: '0644'
+        content: |
+          # Managed by sentinel-airlock (00_1_bootstrap_host.yml)
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          AllowUsers {{ host_user }}
+          MaxAuthTries 3
+          LoginGraceTime 30
+          ClientAliveInterval 300
+          ClientAliveCountMax 2
+          X11Forwarding no
+          AllowAgentForwarding no
+          AllowTcpForwarding no
+          AllowStreamLocalForwarding no
+          PermitTunnel no
+        validate: /usr/sbin/sshd -t -f %s
+      register: host_sshd
+
+    - name: "[00.1.7.2] Reload sshd"
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      when: host_sshd is changed
+
+    - name: "[00.1.7.3] Network and kernel sysctls"
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_file: /etc/sysctl.d/90-sentinel-airlock.conf
+        reload: true
+      loop: "{{ host_sysctls | dict2items }}"
+      vars:
+        host_sysctls:
+          net.ipv4.conf.all.rp_filter: 1
+          net.ipv4.conf.default.rp_filter: 1
+          net.ipv4.conf.all.accept_redirects: 0
+          net.ipv4.conf.default.accept_redirects: 0
+          net.ipv6.conf.all.accept_redirects: 0
+          net.ipv6.conf.default.accept_redirects: 0
+          net.ipv4.conf.all.send_redirects: 0
+          net.ipv4.conf.default.send_redirects: 0
+          net.ipv4.conf.all.accept_source_route: 0
+          net.ipv6.conf.all.accept_source_route: 0
+          net.ipv4.conf.all.log_martians: 1
+          net.ipv4.icmp_echo_ignore_broadcasts: 1
+          net.ipv4.tcp_syncookies: 1
+          kernel.kptr_restrict: 2
+          kernel.dmesg_restrict: 1
+          kernel.unprivileged_bpf_disabled: 1
+          fs.protected_symlinks: 1
+          fs.protected_hardlinks: 1
+
+    # UFW applies its own file at boot and would switch this off again.
+    - name: "[00.1.7.3a] UFW keeps log_martians on"
+      ansible.builtin.lineinfile:
+        path: /etc/ufw/sysctl.conf
+        regexp: '^net/ipv4/conf/all/log_martians='
+        line: net/ipv4/conf/all/log_martians=1
+
+    # ifupdown runs dhcpcd (dhcpcd-base) for DHCP/SLAAC; with a static
+    # address it still rewrites /etc/resolv.conf without nameservers.
+    - name: "[00.1.7.4] dhcpcd leaves /etc/resolv.conf alone"
+      ansible.builtin.lineinfile:
+        path: /etc/dhcpcd.conf
+        line: nohook resolv.conf
+        create: false
+      failed_when: false
+
+    - name: "[00.1.7.5] Install fail2ban"
+      ansible.builtin.apt:
+        name: fail2ban
+        state: present
+
+    - name: "[00.1.7.6] fail2ban sshd jail (control machines never banned)"
+      ansible.builtin.copy:
+        dest: /etc/fail2ban/jail.d/sentinel-airlock.conf
+        mode: '0644'
+        content: |
+          # Managed by sentinel-airlock (00_1_bootstrap_host.yml)
+          [DEFAULT]
+          backend = systemd
+          banaction = ufw
+          ignoreip = 127.0.0.1/8 ::1 {{ site_control_nets | join(' ') }}
+          bantime = 1h
+          findtime = 10m
+          maxretry = 3
+
+          [sshd]
+          enabled = true
+      register: host_f2b
+
+    - name: "[00.1.7.7] fail2ban running"
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        enabled: true
+        state: "{{ 'restarted' if host_f2b is changed else 'started' }}"

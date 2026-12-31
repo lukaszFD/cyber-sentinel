@@ -8,6 +8,7 @@
 /.tmp/vault/vault.yml
 /.tmp/vault/vault.yml.bak
 /ansible/host_vars/*/vault.yml
+/ansible/host_vars/*/local.yml
 /ansible/host_vars/*/vault.yml.bak
 .tmp
 ai/.
@@ -41,3 +42,13 @@ __pycache__/
 *.pem
 *.key
 *.crt
+
+# infrastructure/ (Incus and the VMs)
+/infrastructure/ansible/.vault_pass
+/infrastructure/ansible/group_vars/all/vault.yml
+/infrastructure/ansible/host_vars/*/vault.yml
+/infrastructure/ansible/host_vars/*/local.yml
+/infrastructure/terraform/*/.terraform/
+*.tfstate
+*.tfstate.*
+/infrastructure/terraform/*/crash.log

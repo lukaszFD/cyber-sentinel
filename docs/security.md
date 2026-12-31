@@ -6,8 +6,8 @@ Security fixes are provided only for the current major version:
 
 | Version | Status |
 |---------|--------|
-| 2.x (2.0 – 2.6) | ✅ Supported — latest: 2.6.2 |
-| 1.x (including 1.0.2-rc1, 1.0.3) | ❌ Not supported — upgrade to 2.0 |
+| 3.x | ✅ Supported |
+| 2.x and older | ❌ Not supported, upgrade to 3.x |
 
 ## Reporting a Vulnerability
 

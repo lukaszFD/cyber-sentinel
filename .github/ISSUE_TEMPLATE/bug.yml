@@ -13,7 +13,7 @@ body:
     attributes:
       label: Where
       multiple: true
-      options: [prod, UAT, dev, CI / GitHub]
+      options: [prod, dev, CI / GitHub]
     validations:
       required: true
   - type: input
@@ -46,4 +46,4 @@ body:
     id: test
     attributes:
       label: Test that shows the bug
-      description: The check that fails today and must pass after the fix on dev AND UAT.
+      description: The check that fails today and must pass after the fix on dev.

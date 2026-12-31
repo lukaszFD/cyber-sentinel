@@ -5,7 +5,7 @@ hide:
 
 # Roadmap
 
-This page is built live from [GitHub Issues](https://github.com/lukaszFD/cyber-sentinel/issues) each time it opens, so it is never out of date. Delivered work is listed in [Releases](releases.md).
+This page is built live from [GitHub Issues](https://github.com/lukaszFD/cyber-sentinel/issues) each time it opens, so it is never out of date. Delivered work is listed in [Releases](releases/index.md).
 
 <div class="cs-roadmap"
      data-repo="lukaszFD/cyber-sentinel"

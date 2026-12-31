@@ -1,0 +1,13 @@
+---
+# ============================================================
+# dns_vm — copy to local.yml (gitignored) and edit.
+# Same on every host; addresses and MACs: vm_site in the host's local.yml.
+# Read by Ansible and OpenTofu (plain YAML except ansible_*).
+# ============================================================
+
+vm_prefix: 24
+vm_gateway: 192.0.2.1
+vm_user: csadmin
+vm_ssh_key_file: "~/.ssh/id_ed25519"     # .pub goes to cloud-init
+# More public keys for the same user (e.g. a backup hardware key):
+# vm_ssh_extra_key_files: ["~/.ssh/backup_key.pub"]

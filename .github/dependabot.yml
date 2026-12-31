@@ -13,6 +13,7 @@ updates:
   # Python: AI Config UI, the hash-pinned CI test requirements and pytest (#58)
   - package-ecosystem: "pip"
     directories:
+      - "/"
       - "/config/ai_config_ui"
       - "/ansible/tools"
       - "/tests"

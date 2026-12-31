@@ -2,13 +2,12 @@
 # ============================================================
 # Cyber Sentinel — acceptance test for #133 (n8n Vault token in 06.1)
 # ============================================================
-# Reproduces prod's case on dev or UAT: 06.1 re-run WITHOUT
+# Reproduces prod's case on dev: 06.1 re-run WITHOUT
 # vault_n8n_token_accessor (-e vault_n8n_token_accessor=). Before the
 # fix 06.1 minted a new n8n token on every such run and printed it in
 # full; n8n kept using the old one.
 #
 #   ansible/tools/test_n8n_vault_token.sh dev
-#   ansible/tools/test_n8n_vault_token.sh uat
 #
 # Uses the inventory (and vault.yml files) AND the 06.1 playbook of
 # $CS_ANSIBLE_DIR when set (e.g. a checkout of main for the baseline),
@@ -25,9 +24,8 @@
 set -uo pipefail
 
 case "${1:-}" in
-  dev) lim=vm-prox-dev ;;
-  uat) lim=vm-prox-uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; lim=$DEV_APP_INV ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
 repo="$(cd "$(dirname "$0")/../.." && pwd)"

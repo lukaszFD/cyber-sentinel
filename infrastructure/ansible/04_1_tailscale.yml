@@ -1,0 +1,151 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 04.1 — Tailscale gateway (ts)
+# ============================================================
+# Purpose:    Tailscale from its own apt repo, pinned version; joins the
+#             tailnet once with a one-off auth key, then keeps the
+#             gateway preferences in line:
+#               --advertise-routes=<rpi5-ip>/32   subnet route (Pi-hole,
+#                                                 Cyber Sentinel)
+#               --advertise-exit-node
+#               --snat-subnet-routes=false        Pi-hole/Cyber Sentinel see
+#                                                 the real 100.x client
+#                                                 (needs a return route)
+#               --advertise-tags=tag:edge
+#               --accept-dns=false                ts keeps its LAN resolver
+#
+# Depends on: 03 (forwarding), 02 (UFW route + MASQUERADE for the exit
+#             node), vault_tailscale_authkey (only while not logged in).
+#
+# Idempotent: `tailscale up` only when the node needs a login; the
+#             preferences are compared with `tailscale debug prefs` and
+#             set with `tailscale set` only when they differ.
+# ============================================================
+
+- import_playbook: 00_0_site.yml
+
+- name: 04.1 - Tailscale gateway
+  hosts: ts_vm
+  become: yes
+
+  vars:
+    ts_routes: "{{ site_routes }}"
+    # What `tailscale debug prefs` shows when everything is in place:
+    # an exit node advertises 0.0.0.0/0 and ::/0 next to the subnet route.
+    ts_expected_routes: "{{ (ts_routes + ['0.0.0.0/0', '::/0']) | sort }}"
+    ts_flags: >-
+      --advertise-routes={{ ts_routes | join(',') }}
+      --advertise-exit-node
+      --snat-subnet-routes=false
+      --advertise-tags={{ tailscale_tags }}
+      --accept-dns=false
+      --hostname={{ tailscale_hostname | default(vm_name) }}
+
+  tasks:
+    # ============================================================
+    # SECTION 1 — Package (pinned)
+    # ============================================================
+
+    - name: "[04.1.1.1] Tailscale APT repository (deb822, signed)"
+      ansible.builtin.deb822_repository:
+        name: tailscale
+        types: deb
+        uris: https://pkgs.tailscale.com/stable/debian
+        suites: "{{ ansible_distribution_release }}"
+        components: main
+        architectures: "{{ incus_arch[ansible_architecture].deb }}"
+        signed_by: "https://pkgs.tailscale.com/stable/debian/{{ ansible_distribution_release }}.noarmor.gpg"
+        state: present
+
+    - name: "[04.1.1.2] Install tailscale={{ tailscale_version }}"
+      ansible.builtin.apt:
+        name: "tailscale={{ tailscale_version }}"
+        state: present
+        update_cache: yes
+        allow_downgrade: yes
+        allow_change_held_packages: yes
+
+    # The pin is the version in host_vars; apt upgrade must not move it.
+    - name: "[04.1.1.3] Hold tailscale"
+      ansible.builtin.dpkg_selections:
+        name: tailscale
+        selection: hold
+
+    - name: "[04.1.1.4] tailscaled enabled and running"
+      ansible.builtin.systemd_service:
+        name: tailscaled
+        enabled: yes
+        state: started
+
+    # ============================================================
+    # SECTION 2 — Join the tailnet (once)
+    # ============================================================
+
+    - name: "[04.1.2.1] Read Tailscale state"
+      ansible.builtin.command: tailscale status --json
+      register: ts_status
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+      failed_when: false
+
+    - name: "[04.1.2.2] Backend state"
+      ansible.builtin.set_fact:
+        ts_backend: "{{ (ts_status.stdout | from_json).BackendState | default('NoState') if ts_status.stdout else 'NoState' }}"
+
+    - name: "[04.1.2.3] Auth key present for the first login"
+      ansible.builtin.assert:
+        that: vault_tailscale_authkey | default('') is match('tskey-')
+        fail_msg: "ts is not logged in and vault_tailscale_authkey is missing (one-off, tagged tag:edge)."
+        quiet: true
+      when: ts_backend != 'Running'
+
+    - name: "[04.1.2.4] tailscale up (first registration)"
+      ansible.builtin.command: "tailscale up --auth-key={{ vault_tailscale_authkey }} {{ ts_flags }}"
+      when: ts_backend != 'Running'
+      no_log: true
+
+    # ============================================================
+    # SECTION 3 — Preferences in line
+    # ============================================================
+
+    - name: "[04.1.3.1] Read preferences"
+      ansible.builtin.command: tailscale debug prefs
+      register: ts_prefs_raw
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+
+    - name: "[04.1.3.2] Compare with the desired preferences"
+      ansible.builtin.set_fact:
+        ts_prefs_ok: >-
+          {{ ((ts_prefs_raw.stdout | from_json).AdvertiseRoutes | default([]) | sort) == ts_expected_routes
+             and (ts_prefs_raw.stdout | from_json).NoSNAT | default(false)
+             and not ((ts_prefs_raw.stdout | from_json).CorpDNS | default(true))
+             and (ts_prefs_raw.stdout | from_json).Hostname | default('') == tailscale_hostname | default(vm_name) }}
+
+    # `tailscale set` cannot change tags: they come from the auth key /
+    # first `tailscale up`. A mismatch is reported, not "fixed" in a loop.
+    - name: "[04.1.3.3] Tags as expected"
+      ansible.builtin.assert:
+        that: ((ts_prefs_raw.stdout | from_json).AdvertiseTags | default([]) | sort) == (tailscale_tags | split(',') | sort)
+        fail_msg: >-
+          ts advertises tags {{ (ts_prefs_raw.stdout | from_json).AdvertiseTags | default([]) }},
+          expected {{ tailscale_tags }}: re-register with a key tagged {{ tailscale_tags }}.
+        quiet: true
+
+    - name: "[04.1.3.4] tailscale set"
+      ansible.builtin.command: "tailscale set {{ ts_flags | regex_replace('--advertise-tags=\\S+', '') }}"
+      when: not ts_prefs_ok
+
+    - name: "[04.1.3.5] Online"
+      ansible.builtin.command: tailscale status --json
+      register: ts_final
+      changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
+      failed_when: (ts_final.stdout | from_json).BackendState != 'Running'
+
+    - name: "[04.1.3.6] Remind: approve routes unless autoApprovers cover them"
+      ansible.builtin.debug:
+        msg: >-
+          ts is {{ (ts_final.stdout | from_json).Self.DNSName | default('?') }}.
+          Subnet route {{ ts_routes | join(',') }} and exit node must be approved
+          (admin console, or autoApprovers in the tailnet policy).

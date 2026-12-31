@@ -30,35 +30,35 @@ Add `repo:tag@sha256:<index digest>`. If `linux/arm64` is missing, stop and tell
 
 ## 3. Secrets — HashiCorp Vault (mandatory)
 
-- New passwords/keys: `vault_<svc>_…` in every `ansible/host_vars/<host>/vault.yml` (generated passwords: `ansible/tools/vault_add_password.sh`), listed in each `vault.yml.example` and `docs/deployment.md`, provisioned to HashiCorp Vault in `ansible/06_1_initialize_provision_vault.yml`. Letters and digits only for anything that ends up in SQL or `.env`.
+- New passwords/keys: `vault_<svc>_…` in every `ansible/host_vars/<host>/vault.yml` (generated passwords: `ansible/tools/vault_add_password.sh`), listed in each `vault.yml.example` and `docs/secrets-and-tls.md`, provisioned to HashiCorp Vault in `ansible/06_1_initialize_provision_vault.yml`. Letters and digits only for anything that ends up in SQL or `.env`.
 - `ansible/templates/env.j2` only for what the container needs at start-up and cannot read from Vault.
 
 ## 4. Nginx TLS (mandatory for any UI)
 
 - `ansible/group_vars/all/all_servers.yml` → `nginx_services`: add `{ name: "<svc>", port: <p>, internal_host: "<container_name>", hostname: "<optional>" }` (`hostname` when `name` has an underscore). 05 renders the server block and writes a temporary self-signed pair; 06.4 issues the real certificate from the host's Vault PKI (`<hostname>.<suffix>`) and `cs-pki-renew` keeps it renewed — no certificate keys in `vault.yml`.
-- Name resolution: 06.4's second play adds `<hostname>.<suffix>` for every environment to prod's Pi-hole Local DNS (runs in prod deploys). macOS resolves `.local` through mDNS and never asks Pi-hole — on the Mac the dev names go into `/etc/hosts` (`192.168.0.5 …`).
+- Name resolution: 06.5 adds `<hostname>.<suffix>` for every environment to prod's Pi-hole Local DNS (runs in prod and zima deploys). The dev names end in `.zima`.
 
 ## 5. Ansible wiring
 
 Config files copied in `04_1_prepare_stack.yml`, own builds/DB init in a dedicated `04_x` playbook (pattern: `04_5_ai_config_editor.yml`), included from `00_main.yml` in the right order. Every task gets the `[NN.x.y]` name prefix like the existing ones.
 
-## 6. Test on dev and UAT
+## 6. Test on dev
 
-> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV (`vm-zima`) — ALWAYS.** Local-only, CI-only or "the code looks right" is NOT ready. If dev cannot be tested (the ZimaBoard is off, no YubiKey), the change is NOT READY: say so and why.
 
-- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+- **Report every deploy/test with a results table:** one row for dev (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
 
 
-Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. For a service: container `healthy`, the UI's HTTP code through Nginx and its certificate issuer (`ansible/tools/test_tls_pki.sh` covers every `nginx_services` entry) — baseline before (no server block), after on dev and UAT.
+Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. For a service: container `healthy`, the UI's HTTP code through Nginx and its certificate issuer (`ansible/tools/test_tls_pki.sh` covers every `nginx_services` entry) — baseline before (no server block), after on dev. Dev and prod run the split layout: say in `cs_roles` terms which VM gets the service (`app` or `dns`), and set the role in the compose template.
 
-Claude may deploy to dev and UAT (UAT after dev passes):
+Claude may deploy to dev:
 
 ```bash
-cd ansible && ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
+cd ansible && ansible-playbook -i hosts.ini 00_main.yml --limit vm-zima
 ```
 
-(or just the touched playbooks; `--limit vm-prox-uat` for UAT). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch. Run deploys visibly in a terminal tab. Check the container is `healthy`, its memory limit shows in `docker stats`, and the UI answers through `https://<hostname>.local` (UAT: `.uat`). Prod (`rpi5-prod`): never run — give the user the commands, including any host step (cgroup, reboot → unseal Vault) and the image size if it is large (check free disk first).
+(or just the touched playbooks). Dev is the ZimaBoard: SSH needs the user's YubiKey, like prod (`ssh-add -l` must list the PIV key; if not, ask the user to run `yk`). Run deploys visibly in a terminal tab. Check the container is `healthy`, its memory limit shows in `docker stats`, and the UI answers through `https://<hostname>.zima`. Prod (`rpi5-prod`): never run — give the user the commands, including any host step (cgroup, reboot → unseal Vault) and the image size if it is large (check free disk first).
 
 ## 7. Docs
 
-`docs/docker-compose.md` (service, image, IP, volumes, limits), `docs/architecture.md` + flow SVG if relevant, `docs/releases.md` entry with the upgrade steps, `.trivyignore` only with a written justification for each accepted finding.
+`docs/docker-compose.md` (service, image, IP, volumes, limits), `docs/architecture.md` + flow SVG if relevant, `docs/releases/vX.Y.Z.md` entry with the upgrade steps, `.trivyignore` only with a written justification for each accepted finding.

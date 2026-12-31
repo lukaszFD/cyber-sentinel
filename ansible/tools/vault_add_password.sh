@@ -12,11 +12,11 @@
 #
 # Usage:
 #   ansible/tools/vault_add_password.sh vault_foo:32 vault_bar:24
-#   VAULT_HOSTS="dev_vm" ansible/tools/vault_add_password.sh vault_foo:32   # one host only
+#   VAULT_HOSTS="zima_app" ansible/tools/vault_add_password.sh vault_foo:32   # one host only
 #   VAULT_FILE=path/to/vault.yml ansible/tools/vault_add_password.sh ...    # one explicit file
 #
 # Vault password: $ANSIBLE_VAULT_PASSWORD_FILE (or ansible-vault asks).
-# Read a value later:  ansible-vault view ansible/host_vars/dev_vm/vault.yml | grep vault_foo
+# Read a value later:  ansible-vault view ansible/host_vars/zima_app/vault.yml | grep vault_foo
 # ============================================================
 
 set -euo pipefail

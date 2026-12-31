@@ -1,12 +1,12 @@
 # Database
 
-One PostgreSQL 16 instance (`postgres_db`) with the `pgvector` and `pg_cron` extensions. Database `cyber_intelligence`, three schemas:
+One PostgreSQL 16 instance (`postgres_db`) with the `pgvector` and `pg_cron` extensions. Database `cyber_intelligence`, four schemas:
 
 | Schema | Holds | Written by |
 |---|---|---|
 | `cyber_sentinel` | DNS traffic, CTI results and verdicts — the data | `dns_log_processor`, n8n |
 | `cyber_sentinel_ai` | Everything that drives the AI pipeline — settings, prompts, allow-lists, audit, vector memory | AI Config UI, n8n, Tranco sync |
-| `cyber_sentinel_sandbox` | What the browser sandbox saw until v2.7.0 — requests, DNS, observables, CTI checks ([Data & CTI](sandbox/data.md)) | n8n *Sandbox Scan* (`sandbox_log_processor` until v2.7.0) |
+| `cyber_sentinel_sandbox` | What the browser sandbox saw until v2.7.0 — requests, DNS, observables, CTI checks ([details](blocklists-and-links.md#checks-of-stored-data)) and link checks | n8n *Sandbox Scan* (`sandbox_log_processor` until v2.7.0) |
 | `cyber_sentinel_dw` | Long-term daily facts — verdicts, DNS counts, API calls, prompt texts — kept after the 3-month retention and verdict resets | pg_cron job `dw_load_recent` |
 
 The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/postgres) and is applied in this order. Every file is idempotent and re-runs on each deployment.
@@ -97,6 +97,7 @@ erDiagram
 | `trusted_infrastructure` | Big providers (by AS owner or domain) whose low-detection noise is ignored and whose score is capped. |
 | `domain_allowlist` | Domains never sent for analysis: Tranco top list (weekly) plus manual entries. |
 | `domain_allowlist_exclusions` | Platforms where anyone can publish under a subdomain (`github.io`, `ngrok.io`, …). They override Tranco entries. |
+| `excluded_clients` | Devices, by IP address, whose DNS queries are never sent to external services, for example a work laptop. Domains that another device asks for too are still analysed, and so is everything after the device gets a new address: a known company domain belongs in the manual allow-list. |
 | `v_manual_allowlist` | The only way to edit the allow-list from the UI — manual rows only. |
 | `blocklist_name_patterns` | Name fragments (`telemetry`, `track`, …) that make a domain a candidate for AI classification. |
 | `blocklist_prompt_templates` | Versioned system prompt for the blocklist classifier. Exactly one version is active. |
@@ -106,7 +107,7 @@ erDiagram
 
 | Object | What it does |
 |---|---|
-| `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains and pairs analysed in the last `cache_ttl_days`. |
+| `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
@@ -121,7 +122,7 @@ erDiagram
 | `pihole_block_log` | Every automatic Pi-hole block attempt and its result. |
 | `v_pending_recon` | Deep Recon queue: verdicts with score ≥ `recon_min_score` from the last `recon_lookback_days`, without a recent recon of the same domain. Empty while `recon_enabled = 0`. |
 | `deep_recon` | One row per re-assessed verdict: domain age and registrar (RDAP), certificate history (crt.sh), page scan (urlscan.io links and facts), and the analyst's result — page type, brand, credential harvesting, confirms / contradicts, proposed score and reason (`score_changed` when it differs from the verdict). |
-| `v_blocklist_ai_queue` | Domains waiting for blocklist classification: pattern match, enough queries, not classified, not on a list, not manually allow-listed. |
+| `v_blocklist_ai_queue` | Domains waiting for blocklist classification: pattern match, enough queries, not classified, not on a list, not manually allow-listed, asked for by a device that is not excluded. |
 | `blocklist_classifications` | One AI answer per domain: category, vendor, confidence, breakage risk, reason. A domain here is not sent to the AI again. |
 | `v_blocklist_published` | Approved, not expired, not manually allow-listed entries — exactly what goes into the files. |
 | `blocklist_publish_log` | One row per publish run: dry run, no change, published (with pull request) or error. |
@@ -207,3 +208,20 @@ SELECT * FROM cyber_sentinel.v_partition_info;
 SELECT * FROM cyber_sentinel.partition_maintenance_log ORDER BY executed_at DESC LIMIT 20;
 SELECT * FROM cron.job_run_details ORDER BY start_time DESC LIMIT 20;
 ```
+
+## Sandbox tables
+
+??? note "The old sandbox tables"
+
+    The browser sandbox left the stack in v2.7.0; its history stays in `cyber_sentinel_sandbox`, created by `db_sandbox.sql`. Only the check results and `adhoc_scans` ([link checks](blocklists-and-links.md#check-a-link)) still change.
+
+    | Object | Content | Retention |
+    |---|---|---|
+    | `url_events` | One row per mitmproxy record: all fields of `urls.jsonl`, headers and upstream TLS as `jsonb`, `is_navigation` | Monthly partitions, 3 months |
+    | `dns_queries` | Sandbox Pi-hole queries and answers (`query`, `reply`, `cached`) | Monthly partitions, 3 months |
+    | `observables` | Unique `host`, `ip`, `url`, `sha256`: first / last seen, count, status, verdict, urlscan state | Kept |
+    | `observable_checks` | Every lookup: provider, outcome (`hit`, `no_hit`, `pending`, `error`), summary, report link, details | Kept |
+    | `ingest_state` | Read position of each log | — |
+    | `v_pending_checks` | Queue: never checked, seen again after `sandbox_recheck_days`, or a private scan waiting for its result | — |
+    | `v_sessions` / `v_event_sessions` | Traffic split into sessions by a pause longer than `sandbox_session_gap_minutes` | — |
+    | `v_latest_checks`, `v_urlscan_budget` | Latest result per provider; private scans used today | — |

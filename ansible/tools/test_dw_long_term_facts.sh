@@ -8,10 +8,9 @@
 # loaded by pg_cron (dw_load_recent, 02:30 UTC) and backfilled for 95 days.
 # Day boundary: the calendar day in Europe/Warsaw.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_dw_long_term_facts.sh dev [--cron]
-#   ansible/tools/test_dw_long_term_facts.sh uat [--cron]
 #
 # Read-only, except W9/W10, which run inside BEGIN … ROLLBACK.
 #
@@ -51,12 +50,11 @@ set -uo pipefail
 env="${1:-}"
 mode="${2:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #74 cyber_sentinel_dw test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #74 cyber_sentinel_dw test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" MODE="$mode" bash -s <<'REMOTE'
 set -uo pipefail

@@ -11,10 +11,11 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 ## Layout
 
 - `ansible/` — numbered playbooks, run in order by `00_main.yml`; each one can be re-run on its own.
-  - `hosts.ini` — inventory: `rpi5` (prod, `.prod`), `uat_vm` (Proxmox UAT VM 192.168.0.7, `.uat`), `dev_vm` (Proxmox test VM, `.local`), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`).
+  - `hosts.ini` — inventory: `rpi5_app`/`rpi5_dns` (prod, `.prod`), `zima_app`/`zima_dns` (**dev**, ZimaBoard 2, `.zima`), `dev_vm`/`uat_vm` (old one-host VMs on Proxmox, switched off, not used), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`). Addresses (`ansible_host`) live only in `host_vars/<host>/local.yml` (gitignored; template `local.yml.example`): the repo is public, so never commit an address of the home network — docs use `<rpi5-ip>` or `192.0.2.x`.
   - `group_vars/all/images.yml` — pinned container images (`cs_images.*`).
-  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev, UAT and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
+  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
   - `templates/` — Jinja2 templates (`env.j2`, Nginx config, Tranco allowlist sync).
+- `infrastructure/` — Incus on the host and the VMs of the split layout: own Ansible (`infrastructure/ansible`), OpenTofu (`infrastructure/terraform/incus`), `INCUS_HOST=<host> infrastructure/deploy.sh` (no default host), test `infrastructure/tests/test_infrastructure.yml`. Site values in git-ignored `local.yml`; never commit OpenTofu state, MAC addresses or `vault.yml`. `ts_vm` is the remote access to the home network: do not replace it or change its Tailscale flags without the user.
 - `docker/docker-compose-cyber-sentinel.yml` — the whole stack; templated by Ansible (`{{ cs_images.* }}`), not run directly.
 - `config/` — per-service config copied to the host:
   - `ai_config_ui/` — Flask app for editing AI pipeline config (`app.py`, `live_lookup.py`).
@@ -24,8 +25,8 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
   - `postgres/` — schema SQL (`db_deployment.sql`, partitioning/retention, `db_ai_pipeline.sql`, `db_blocklists.sql`, `db_sandbox.sql`, AI config editor).
   - `pihole/`, `unbound/`.
 - `.db/` — SSH tunnel to Postgres, split by OS: `.db/mac/` and `.db/linux/` (`pg_tunnel.sh dev|prod`, `db_dev.sh`, `db_prod.sh`; Mac also has `pgadmin-servers.json`), plus shared ad-hoc SQL. See `.db/README.md`.
-- `docs/` + `mkdocs.yml` — MkDocs Material site published to https://lukaszfd.github.io/cyber-sentinel/.
-- `tests/` — pytest for `dns_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
+- `docs/` + `overrides/` + `mkdocs.yml` — docs site built with Zensical (reads `mkdocs.yml`; version in `requirements-docs.txt`), published to https://lukaszfd.github.io/cyber-sentinel/. Every release has its own page in `docs/releases/`.
+- `tests/` — pytest for `dns_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev.
 - `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, and Python unit tests, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
 
 ## Deploying
@@ -33,34 +34,35 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 Run from `ansible/` on the control machine (needs `ansible`, `hvac`, `docker` Python libs):
 
 ```bash
-ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
+ansible-playbook -i hosts.ini 00_main.yml --limit vm-zima
 ```
 
-- Always pass `--limit` (`vm-prox-dev`, `vm-prox-uat`, `rpi5-prod`, `local-vm`) — every playbook targets `all_servers`, so a run without it hits prod too (and restores dev).
-- Environments: **dev** gets everything and is restored from a clean Proxmox backup by 00.1; **UAT** gets the same changes as prod, before prod, and is never restored.
-- Claude may deploy and test on `vm-prox-dev` and `vm-prox-uat` on its own (helpers `deploy-dev`, `deploy-uat` on the Mac). On UAT ask before wiping its data. Never run playbooks against `rpi5-prod`; give the user the commands.
-- SSH: only **prod** uses the user's YubiKey (physical touch + PIN) — if a prod step needs it, hand the command to the user. Dev and UAT use the Mac key `~/.ssh/cs_dev_ed25519` (`csk` loads it; the passphrase is the user's).
-- Database: full access on dev; on UAT deploys and tests (no wiping without asking); read-only `SELECT` on prod.
+- Always pass `--limit` (`vm-zima`, `rpi5-prod`) — every playbook targets `all_servers`, so a run without it hits prod too (and overwrites the old VM `dev_vm` from its backup, playbook 00.1).
+- Environments: **dev** (`vm-zima`: the split layout in VMs on the ZimaBoard 2, `amd64`) gets every change first, then **prod** (`rpi5-prod`: the same split layout on the Raspberry Pi 5, `arm64`). There is no UAT. Dev cannot show a problem that exists only on `arm64` or only in the one-host layout: name what it did not cover. The ZimaBoard is not always on; the VMs themselves come from `INCUS_HOST=zima_host infrastructure/deploy.sh`.
+- Dev is never restored automatically: take a `pg_dump` before a test that changes or deletes existing data. Its n8n workflows stay unpublished (dev and prod would both send e-mails and share the API quotas); publish one only for a test.
+- Claude may deploy and test on `vm-zima` on its own; ask before wiping its data. Never run playbooks against `rpi5-prod`; give the user the commands.
+- SSH: dev and prod accept only the user's YubiKey (PIN + touch). The user loads it with `yk`; check with `ssh-add -l` before a run on dev, never retry failing logins (fail2ban blocks the Mac). Prod steps: hand the command to the user.
+- Database: full access on dev (no wiping without asking); read-only `SELECT` on prod.
 - Secrets flow: `host_vars/<host>/vault.yml` (ansible-vault) → HashiCorp Vault (playbook `06_1`) → read by n8n at runtime.
 - HashiCorp Vault has no auto-unsealer: after a host reboot it is sealed until unsealed with three keys (06.1 or `vault operator unseal`). n8n cannot read secrets meanwhile.
 - 04.6 re-imports the n8n workflows **inactive**; they must be published again afterwards (n8n UI or `n8n publish:workflow --id=…` + restart).
 
 ## Testing — reliable tests before any merge
 
-> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV (`vm-zima`) — ALWAYS.** Local-only, CI-only or "the code looks right" is NOT ready. If dev cannot be tested (the ZimaBoard is off, no YubiKey), the change is NOT READY: say so and why.
 
 Every change gets a reliable test, defined **before** the change is deployed:
 
 1. **Define it first:** a reproducible check with a concrete pass/fail criterion (query result, HTTP code, certificate issuer, log line, metric value) — not "deployed and looked fine". Script it when it has more than a few steps (e.g. `ansible/tools/test_tls_pki.sh`).
-2. **Baseline:** run it on the old version (dev and UAT before deploying the change). It must show the bug or the missing feature — a test that already passes on the old version proves nothing.
-3. **After:** deploy and run the same test on dev, then on UAT. Fix and repeat until it passes; also re-run the deploy to prove it is idempotent.
+2. **Baseline:** run it on the old version (dev, before deploying the change). It must show the bug or the missing feature — a test that already passes on the old version proves nothing.
+3. **After:** deploy and run the same test on dev. Fix and repeat until it passes; also re-run the deploy to prove it is idempotent.
 4. **Clean trees only:** deploy from a committed tree on the change's branch, with no foreign uncommitted changes (other work goes to its own branch first).
 5. **Record:** baseline and final results (summary lines, not "OK") go into the PR's `## Tested` section; the release notes' `### Tested` reuses them.
-6. Test data must not reach the user's inbox or real blocklists (switch e-mail/auto-block off on dev for the test and restore it; clean up on UAT).
+6. Test data must not reach the user's inbox or real blocklists (switch e-mail/auto-block off on dev for the test and restore it; remove the test data).
 
-Nothing is merged to `main` untested on dev and UAT. A step that could not be tested is named in the PR as open, with the reason.
+Nothing is merged to `main` untested on dev. A step that could not be tested is named in the PR as open, with the reason.
 
-**Report every deploy or test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+**Report every deploy or test with a results table:** one row for dev (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
 
 
 ## Conventions
@@ -69,7 +71,7 @@ Nothing is merged to `main` untested on dev and UAT. A step that could not be te
 - Stack must work on both `amd64` and `arm64`.
 - Schema changes go into the matching `config/postgres/*.sql` file and must stay idempotent (re-runnable deploys).
 - n8n workflows are edited in the n8n UI and exported to `config/n8n/workflows/`; keep credentials out of the JSON.
-- When behaviour changes, update the related page in `docs/` (and `docs/releases.md` for a release).
+- When behaviour changes, update the related page in `docs/` (and `docs/releases/vX.Y.Z.md` for a release).
 - Never commit secrets, `.env`, `ansible/.vault_pass` or decrypted vault files.
 
 ## Issues and pull requests

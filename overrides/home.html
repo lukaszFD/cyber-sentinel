@@ -1,0 +1,59 @@
+{% extends "main.html" %}
+{% import "partials/cs-link.html" as cs %}
+{#- Home page. Headline and lead: docs/index.md. Cards: the nav in mkdocs.yml. -#}
+{% block extrahead %}<style>.md-main__inner{margin-top:0}</style>{% endblock %}
+{% block site_nav %}
+  <div class="md-sidebar md-sidebar--primary cs-home-nav" data-md-component="sidebar" data-md-type="navigation">
+    <div class="md-sidebar__scrollwrap"><div class="md-sidebar__inner">{% include "partials/nav.html" %}</div></div>
+  </div>
+{% endblock %}
+{% block container %}
+<div class="cs-home" data-md-component="content">
+  <a id="__skip" tabindex="-1"></a>
+  <section class="cs-hero">
+    <div class="cs-hero__text">
+    <a class="cs-badge" href="{{ 'releases/' | url }}"><span class="cs-dot"></span>{{ config.extra.release }} &middot; amd64 and arm64</a>
+    {{ page.content }}
+    <div class="cs-actions">
+      <a class="cs-btn cs-btn--main" href="{{ 'deployment/' | url }}">Deploy in 2 steps {% include ".icons/lucide/arrow-right.svg" %}</a>
+      <a class="cs-btn" href="{{ 'architecture/' | url }}">See how it works</a>
+    </div>
+    </div>
+
+    {#- Interactive chart: assets/js/home.js draws the bars with the real scoring rules. -#}
+    <div class="cs-score" hidden>
+      <div class="cs-score__head">
+        <div><h2>What happens to a new domain?</h2><p>Move over the bars: how many scanners warn about it?</p></div>
+        <div class="cs-score__value"><b></b><span></span></div>
+      </div>
+      <div class="cs-score__chart">
+        <div class="cs-score__bars" aria-hidden="true"></div>
+        <span class="cs-score__gate" aria-hidden="true">Cyber Sentinel acts</span>
+        <input type="range" min="0" max="12" value="0" aria-label="Scanners that warn about the domain">
+      </div>
+      <div class="cs-score__axis" aria-hidden="true"></div>
+      <p class="cs-score__text"></p>
+      <ul class="cs-score__out">
+        <li data-out="ai">{% include ".icons/lucide/brain.svg" %}AI checks it</li>
+        <li data-out="mail">{% include ".icons/lucide/mail.svg" %}You get an e-mail</li>
+        <li data-out="block">{% include ".icons/lucide/shield-x.svg" %}Pi-hole blocks it</li>
+      </ul>
+      <p class="cs-score__note">Only you set the limits, in the AI Config UI. The AI cannot change them. It can move a score by one point at most, and that is your setting too. <a href="{{ 'demo/ai-config/index.html' | url }}#stage-2">Try me &rarr;</a></p>
+    </div>
+  </section>
+
+  {% set icons = {"How it works": "code-xml", "Deploy": "rocket", "Project": "shield"} %}
+  <section class="cs-cards">
+    {% for item in nav.items if item.children %}
+      <div class="cs-card-nav">
+        <h2><span class="cs-tile">{% include ".icons/lucide/" ~ icons[item.title] ~ ".svg" %}</span>{{ item.title }}</h2>
+        <ul>
+          {% for sub in item.children %}
+            <li><a href="{{ cs.first(sub) | trim | url }}"><span>{{ sub.title }}</span>{% include ".icons/lucide/arrow-right.svg" %}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 01 — Bootstrap the VMs
+# ============================================================
+# Purpose:    First steps on the VMs created by OpenTofu: wait for SSH
+#             and cloud-init.
+# ============================================================
+
+- import_playbook: 00_0_site.yml
+
+- name: 01 - Bootstrap the VMs
+  hosts: edge_vms
+  become: yes
+  gather_facts: no
+
+  tasks:
+    - name: "[01.1.1] Wait for SSH"
+      ansible.builtin.wait_for_connection: { timeout: 300 }
+
+    # rc 2 = done with recoverable (deprecation) warnings.
+    - name: "[01.1.2] Wait for cloud-init"
+      ansible.builtin.command: cloud-init status --wait
+      register: ci_status
+      changed_when: false
+      failed_when: ci_status.rc not in [0, 2]

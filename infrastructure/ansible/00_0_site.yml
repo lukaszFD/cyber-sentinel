@@ -1,0 +1,37 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 00.0 — Which host are the VMs on?
+# ============================================================
+# Purpose:    host_vars/<vm>/ describes the VMs once, the same on every
+#             Incus host. Their addresses are in vm_site of the host's
+#             local.yml; this play puts them over the host_vars. OpenTofu does the same (terraform/incus/main.tf).
+#
+# Imported by every playbook that connects to a VM, so a single playbook
+# with -e incus_host=<name> never reaches the VMs of the other host.
+# ============================================================
+
+- name: 00.0 - Site values of the VMs
+  hosts: edge_vms:incus_guests
+  gather_facts: no
+  tasks:
+    - name: "[00.0.1] The host has addresses for every VM"
+      ansible.builtin.assert:
+        that: inventory_hostname in hostvars[incus_host].vm_site | default({})
+        fail_msg: "vm_site.{{ inventory_hostname }} is missing in host_vars/{{ incus_host }}/local.yml."
+        quiet: true
+
+    - name: "[00.0.2] Values of {{ incus_host }}"
+      ansible.builtin.set_fact:
+        "{{ item.key }}": "{{ item.value }}"
+      loop: "{{ (hostvars[incus_host].vm_site | default({}))[inventory_hostname] | default({}) | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: "[00.0.3] They are in effect"
+      ansible.builtin.assert:
+        that: lookup('vars', item.key) == item.value
+        fail_msg: "{{ item.key }} of {{ inventory_hostname }} is not the value of {{ incus_host }}."
+        quiet: true
+      loop: "{{ (hostvars[incus_host].vm_site | default({}))[inventory_hostname] | default({}) | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"

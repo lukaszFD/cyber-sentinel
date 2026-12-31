@@ -1,0 +1,221 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 04.3 — Vault opens itself
+# ============================================================
+# Purpose:    After a power loss or restart Vault unseals without a
+#             person. The secret is split in two:
+#               - the VM hashicorp-vault stores the unseal keys, encrypted
+#               - the Incus host stores the key to them, sealed in its
+#                 TPM 2.0 chip (see below without one), and hands it to
+#                 that VM only
+#
+# Protects:   a stolen or copied disk, a backup of either machine, the VM
+#             alone: none of them opens Vault.
+# Does NOT:   protect against the theft of the whole device (it starts and
+#             opens itself) or root on the host.
+#
+# No TPM:     vault_autounseal: host. The key is encrypted with the secret
+#             of the host's systemd (root only) instead. A copied VM or backup
+#             stays closed; whoever has the disk of the host can open Vault.
+#
+# When:       once per start of vault.service. A Vault sealed on purpose
+#             (`vault operator seal`) stays sealed until it is restarted.
+#
+# Needs:      vault_autounseal: tpm2 or host (host_vars/<host>/main.yml),
+#             vault_hcv_unseal_keys of that host (ansible-vault). With the TPM or the
+#             board replaced: delete vault-kek on the host, run again.
+# ============================================================
+
+- import_playbook: 00_0_site.yml
+
+- name: 04.3 - Key on the Incus host
+  hosts: "{{ incus_host }}"
+  become: yes
+
+  tasks:
+    - name: "[04.3.1] Host side"
+      when: vault_autounseal != 'none'
+      vars:
+        vault_ip: "{{ hostvars['vault_vm'].vm_int_ip }}"
+      block:
+        - name: "[04.3.1.1] TPM 2.0 libraries for systemd"
+          when: vault_autounseal == 'tpm2'
+          ansible.builtin.apt:
+            name: [libtss2-esys-3.0.2-0t64, libtss2-mu-4.0.1-0t64, libtss2-rc0t64, libtss2-tcti-device0t64]
+            state: present
+
+        - name: "[04.3.1.2] Create the key, encrypted (once)"
+          ansible.builtin.shell: |
+            set -euo pipefail
+            install -d -m 0700 /etc/credstore.encrypted
+            openssl rand -hex 32 | tr -d '\n' | systemd-creds encrypt --with-key={{ vault_autounseal }} --name=vault-kek - /etc/credstore.encrypted/vault-kek
+          args:
+            executable: /bin/bash
+            creates: /etc/credstore.encrypted/vault-kek
+
+        - name: "[04.3.1.3] Socket for the Vault VM only"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/vault-kek.socket
+            mode: '0644'
+            content: |
+              # Managed by sentinel-airlock (04_3_vault_autounseal.yml)
+              [Unit]
+              Description=Key for the Vault VM
+
+              [Socket]
+              ListenStream={{ int_gateway }}:{{ vault_kek_port }}
+              FreeBind=yes
+              BindToDevice={{ incus_int_network }}
+              Accept=yes
+              MaxConnections=4
+              IPAddressDeny=any
+              IPAddressAllow={{ vault_ip }}
+
+              # The bridge appears when Incus starts, long after sockets.target.
+              [Install]
+              WantedBy=sys-subsystem-net-devices-{{ incus_int_network | replace('-', '%c' | format(92) ~ 'x2d') }}.device
+          register: kek_socket
+
+        - name: "[04.3.1.4] Service behind it"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/vault-kek@.service
+            mode: '0644'
+            content: |
+              # Managed by sentinel-airlock (04_3_vault_autounseal.yml)
+              [Unit]
+              Description=Release the key to the Vault VM
+
+              [Service]
+              Type=oneshot
+              LoadCredentialEncrypted=vault-kek:/etc/credstore.encrypted/vault-kek
+              ExecStart=/bin/cat %d/vault-kek
+              StandardInput=null
+              StandardOutput=socket
+              StandardError=journal
+              DynamicUser=yes
+              PrivateNetwork=yes
+              PrivateDevices=yes
+              ProtectSystem=strict
+              ProtectHome=yes
+              NoNewPrivileges=yes
+              CapabilityBoundingSet=
+          register: kek_service
+
+        - name: "[04.3.1.5] Firewall: that VM, that port"
+          community.general.ufw:
+            rule: allow
+            direction: in
+            interface: "{{ incus_int_network }}"
+            from_ip: "{{ vault_ip }}"
+            port: "{{ vault_kek_port }}"
+            proto: tcp
+            comment: "internal network"
+
+        - name: "[04.3.1.6a] Drop the old start link"
+          ansible.builtin.file:
+            path: /etc/systemd/system/sockets.target.wants/vault-kek.socket
+            state: absent
+
+        - name: "[04.3.1.6] Socket active"
+          ansible.builtin.systemd_service:
+            name: vault-kek.socket
+            enabled: true
+            state: "{{ 'restarted' if kek_socket is changed or kek_service is changed else 'started' }}"
+            daemon_reload: "{{ kek_socket is changed or kek_service is changed }}"
+
+- name: 04.3 - Unseal service on the Vault VM
+  hosts: vault_vm
+  become: yes
+
+  tasks:
+    - name: "[04.3.2] VM side"
+      when: hostvars[incus_host].vault_autounseal != 'none'
+      block:
+        - name: "[04.3.2.1] User"
+          ansible.builtin.user:
+            name: vault-unseal
+            system: true
+            shell: /usr/sbin/nologin
+            create_home: false
+
+        - name: "[04.3.2.2] Directory"
+          ansible.builtin.file:
+            path: /etc/vault-unseal
+            state: directory
+            owner: root
+            group: vault-unseal
+            mode: '0750'
+
+        - name: "[04.3.2.3] Certificate of Vault"
+          ansible.builtin.copy:
+            src: /etc/vault.d/tls/vault.crt
+            remote_src: true
+            dest: /etc/vault-unseal/vault.crt
+            mode: '0644'
+
+        - name: "[04.3.2.4] Script"
+          ansible.builtin.template:
+            src: vault-unseal.sh.j2
+            dest: /usr/local/sbin/vault-unseal
+            mode: '0755'
+
+        - name: "[04.3.2.5] Service, started with vault.service"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/vault-unseal.service
+            mode: '0644'
+            content: |
+              # Managed by sentinel-airlock (04_3_vault_autounseal.yml)
+              [Unit]
+              Description=Open Vault after a start
+              After=vault.service network-online.target
+              Wants=network-online.target
+              PartOf=vault.service
+              StartLimitIntervalSec=0
+
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/sbin/vault-unseal
+              Restart=on-failure
+              RestartSec=15
+              User=vault-unseal
+              NoNewPrivileges=yes
+              PrivateTmp=yes
+              PrivateDevices=yes
+              ProtectSystem=strict
+              ProtectHome=yes
+              ProtectProc=invisible
+              CapabilityBoundingSet=
+              RestrictAddressFamilies=AF_INET
+
+              [Install]
+              WantedBy=vault.service
+          register: unseal_unit
+
+        - name: "[04.3.2.6] Is the stored copy usable?"
+          ansible.builtin.command: /usr/local/sbin/vault-unseal --check
+          register: unseal_stored
+          changed_when: false
+          check_mode: false        # read-only: a dry run needs the answer
+          failed_when: false
+          no_log: true
+
+        - name: "[04.3.2.7] Store the unseal keys, encrypted"
+          when: unseal_stored.stdout | default('') != (unseal_plain | hash('sha256')) ~ '  -'
+          vars:
+            unseal_plain: "{{ hostvars[incus_host].vault_hcv_unseal_keys[:3] | join('\n') }}\n"
+          ansible.builtin.command:
+            cmd: /usr/local/sbin/vault-unseal --store
+            stdin: "{{ unseal_plain }}"
+            stdin_add_newline: false
+          no_log: true
+
+        - name: "[04.3.2.8] Service enabled"
+          ansible.builtin.systemd_service:
+            name: vault-unseal.service
+            enabled: true
+            daemon_reload: "{{ unseal_unit is changed }}"
+
+        - name: "[04.3.2.9] Open Vault now if it is sealed"
+          ansible.builtin.command: systemctl start vault-unseal.service
+          changed_when: false
+          check_mode: false        # read-only: a dry run needs the answer

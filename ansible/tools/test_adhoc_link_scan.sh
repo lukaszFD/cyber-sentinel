@@ -3,7 +3,7 @@
 # Cyber Sentinel — acceptance test for #171 (ad-hoc link scan on the Sandbox
 # page: external CTI only, no secrets leave, nothing runs on the server)
 # ============================================================
-#   ansible/tools/test_adhoc_link_scan.sh dev|uat
+#   ansible/tools/test_adhoc_link_scan.sh dev
 #
 # Needs the n8n workflow "Adhoc Link Scan" (AdhocLinkScan001) published on
 # the host: L2, L3 and L5 wait for real runs (VirusTotal, abuse.ch and
@@ -34,12 +34,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #171 ad-hoc link scan test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #171 ad-hoc link scan test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

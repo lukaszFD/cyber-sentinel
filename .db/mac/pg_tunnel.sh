@@ -15,13 +15,13 @@
 #     side by side and are never mixed up in pgAdmin.
 #
 # Usage:
-#   ./pg_tunnel.sh dev            # localhost:5432 -> dev_vm
+#   ./pg_tunnel.sh dev            # localhost:5432 -> zima_app
 #   ./pg_tunnel.sh prod           # localhost:5433 -> rpi5-prod (SELECT only!)
 #   ./pg_tunnel.sh dev 6432       # custom local port
 #
 # pgAdmin: Tools -> Import/Export Servers -> Import -> pgadmin-servers.json
 # (this folder). Database cyber_intelligence, user hunter (app role, postgres_user), password =
-# vault_postgres_password from ansible/host_vars/<dev_vm|rpi5>/vault.yml.
+# vault_postgres_password from ansible/host_vars/<zima_app|rpi5_app>/vault.yml.
 #
 # Stop the tunnel with Ctrl+C.
 # ============================================================
@@ -30,8 +30,14 @@ set -euo pipefail
 
 # --- Inventory ---
 SSH_USER="hunter"
-DEV_VM_HOST="192.168.0.5"
-PROD_HOST="192.168.0.2"
+# Addresses: ansible/host_vars/<host>/local.yml (git-ignored).
+HOST_VARS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ansible/host_vars" && pwd)"
+host_address() {
+    local ip
+    ip="$(sed -nE 's/^ansible_host:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "${HOST_VARS}/$1/local.yml" 2>/dev/null || true)"
+    [[ -n "${ip}" ]] || { echo "No ansible_host in ansible/host_vars/$1/local.yml (see local.yml.example)." >&2; return 1; }
+    echo "${ip}"
+}
 PKCS11_MODULE="/opt/homebrew/lib/opensc-pkcs11.so"
 # -----------------
 
@@ -42,11 +48,11 @@ ENV_NAME="${1:-}"
 
 case "${ENV_NAME}" in
     dev)
-        REMOTE_HOST="${DEV_VM_HOST}"
+        REMOTE_HOST="$(host_address zima_app)"
         DEFAULT_PORT="5432"
         ;;
     prod)
-        REMOTE_HOST="${PROD_HOST}"
+        REMOTE_HOST="$(host_address rpi5_app)"
         DEFAULT_PORT="5433"
         ;;
     *)

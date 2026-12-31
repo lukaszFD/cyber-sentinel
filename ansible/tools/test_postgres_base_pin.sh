@@ -9,10 +9,9 @@
 # "collation version mismatch" warnings, text indexes possibly out of
 # order, and the vector library ahead of the installed extension.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_postgres_base_pin.sh dev
-#   ansible/tools/test_postgres_base_pin.sh uat
 #
 # Read-only except B5, which runs amcheck inside BEGIN … ROLLBACK
 # (CREATE EXTENSION amcheck is rolled back, nothing stays).
@@ -35,15 +34,14 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 want=$(sed -nE 's/^ *postgres_db: *"([^"]+)".*/\1/p' "$repo/ansible/group_vars/all/images.yml")
 
-echo "== #107 Postgres base image test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S'), branch $(git -C "$repo" rev-parse --abbrev-ref HEAD) @ $(git -C "$repo" rev-parse --short HEAD)"
+echo "== #107 Postgres base image test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S'), branch $(git -C "$repo" rev-parse --abbrev-ref HEAD) @ $(git -C "$repo" rev-parse --short HEAD)"
 
 ssh -o BatchMode=yes "$host" WANT="$want" bash -s <<'REMOTE'
 set -uo pipefail

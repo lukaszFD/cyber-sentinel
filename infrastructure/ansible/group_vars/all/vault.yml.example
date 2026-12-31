@@ -1,0 +1,30 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Secrets template
+# ============================================================
+# Copy to vault.yml, fill in, then:
+#   ansible-vault encrypt group_vars/all/vault.yml
+# Never commit the decrypted file.
+# ============================================================
+
+# --- Tailscale ---
+# Auth key: reusable OFF, pre-approved, tagged tag:edge, short expiry.
+# Used once per registration of ts (04.1); can expire afterwards.
+vault_tailscale_authkey: "tskey-auth-..."
+
+# --- Incus host ---
+# sudo password of host_user (become). Referenced from
+# host_vars/<host>/local.yml; leave empty to type it with -K instead.
+vault_rpi5_become_password: ""
+vault_zima_become_password: ""
+
+# --- HashiCorp Vault ---
+# Unseal keys (three are enough) for the automatic unseal, 04.3. The same
+# values as vault_unseal_keys in cyber-sentinel, after its first 06.1.
+vault_rpi5_unseal_keys: []
+vault_zima_unseal_keys: []
+
+# --- Backup of the VMs ---
+# Key of the encrypted backup disk (05): openssl rand -hex 32.
+# Without it nobody can read the backups on another machine.
+vault_vm_backup_key: ""

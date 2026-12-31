@@ -1,0 +1,40 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: rpi5_host (Raspberry Pi 5, Incus)
+# ============================================================
+# Production. Build: INCUS_HOST=rpi5_host ./deploy.sh
+#
+# Before the first run: 64-bit Raspberry Pi OS / Debian 13 with an SSH
+# key, the old stack removed, then 00_1_0_prepare_rpi5.yml:
+#   - 4K page kernel (00_1 checks it)
+#   - a bridge on the only NIC (host_lan_iface: br0); macvlan would cut
+#     the host off from its VMs
+# And:
+#   - a free partition for the pool, or incus_pool_size for a loop file
+# ============================================================
+
+# --- Incus (names kept from sentinel-airlock: a new one rebuilds the VMs) -------------------------------------------------------------
+incus_project: sentinel-airlock
+incus_pool_name: default             # btrfs on the free NVMe partition (incus_pool_device)
+incus_api_port: 8443
+# Name of the trusted client certificate (OpenTofu), restricted to incus_project.
+incus_client_cert_name: sentinel-airlock-tofu
+
+# Bridge that exists only inside the host (Vault, VM-to-VM traffic).
+incus_int_network: airlock-int
+
+# --- What runs here -------------------------------------------------------
+# host_vars/<name>/ of every VM.
+incus_vms: [ts_vm, app_vm, dns_vm, vault_vm]
+# NIC of the VMs on the LAN: macvlan on host_lan_iface, or bridged when
+# host_lan_iface is a bridge (a host with a single NIC).
+host_vm_nictype: bridged
+# arm64 guests: start without Secure Boot (the Pi has no keys enrolled).
+host_vm_secureboot: false
+
+# Vault opens itself after a restart (04_3): tpm2 = the key that decrypts
+# the unseal keys is sealed in this host's TPM; host = encrypted on
+# this host's disk (no TPM); none = unseal by hand.
+# The Raspberry Pi 5 has no TPM. vault_hcv_unseal_keys of this host's
+# Vault: local.yml.
+vault_autounseal: host

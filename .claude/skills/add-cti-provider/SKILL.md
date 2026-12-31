@@ -24,7 +24,7 @@ Run `grill-me` style questions for anything not stated:
 
 ## 1. Secret (skip if no key)
 
-- `ansible/host_vars/*/vault.yml.example` (every host) and the vault example in `docs/deployment.md`: add `vault_<provider>_api_key: ''` with a comment on what it is for. The user adds the real value to every `host_vars/<host>/vault.yml`.
+- `ansible/host_vars/*/vault.yml.example` (every host) and the vault example in `docs/secrets-and-tls.md`: add `vault_<provider>_api_key: ''` with a comment on what it is for. The user adds the real value to every `host_vars/<host>/vault.yml`.
 - `ansible/06_1_initialize_provision_vault.yml`: add the var to `required_vars_always` and a line to the loop in `[06.1.4.1]` → path `cyber-sentinel/api-keys/<provider>/api-key`.
 - Never write the real key anywhere in the repo, an issue or a PR. To use a key in a one-off check, read it inside an Ansible task with `no_log: true` and print only the result.
 
@@ -50,21 +50,21 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 ## 5. Docs
 
-`docs/n8n.md` (what the source adds and when it is called), `docs/database.md` (new settings/tables), `docs/architecture.md` and `docs/assets/cyber_sentinel_flow.svg` if the flow changed. Release notes are done by `release-docs`.
+`docs/ai-pipeline.md` (what the source adds and when it is called), `docs/database.md` (new settings/tables), `docs/architecture.md` and `docs/assets/cyber_sentinel_flow.svg` if the flow changed. Release notes are done by `release-docs`.
 
-## 6. Test on dev and UAT
+## 6. Test on dev
 
-> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV AND ON UAT — ALWAYS.** Dev-only, local-only, CI-only or "the code looks right" is NOT ready. If UAT cannot be tested, the change is NOT READY: say so and why.
+> **⚠️ NOTHING IS "READY", "DONE" OR "WORKING" UNTIL ITS TESTS HAVE PASSED ON DEV (`vm-zima`) — ALWAYS.** Local-only, CI-only or "the code looks right" is NOT ready. If dev cannot be tested (the ZimaBoard is off, no YubiKey), the change is NOT READY: say so and why.
 
-- **Report every deploy/test with a results table:** one row each for dev and UAT (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
+- **Report every deploy/test with a results table:** one row for dev (plus prod, GitHub CI, local when they apply) — tested yes/no, what ran (test, playbooks, commit), baseline result, after result. An environment that was not tested still gets its row with the reason.
 
 
-- Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev and UAT after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. Typical test: a known-bad and a known-clean indicator through the workflow — the provider's `evidence.<provider>` row/status before (absent) and after (present, `no_data` handled), with e-mail alerts and auto-block off on dev for the run.
-- Claude may run on dev and UAT: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-prox-dev` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed; `--limit vm-prox-uat` for UAT once dev passes). Dev and UAT use the Mac key (`csk`), no YubiKey; only prod needs the user's YubiKey touch.
+- Reliable test first (CLAUDE.md → *Testing*): define a reproducible check with a concrete pass/fail criterion, run it on the old version as a baseline (it must fail or show the gap), then on dev after the change; both results go into the PR's `## Tested` section. Deploy only a committed tree without foreign changes. Typical test: a known-bad and a known-clean indicator through the workflow — the provider's `evidence.<provider>` row/status before (absent) and after (present, `no_data` handled), with e-mail alerts and auto-block off on dev for the run.
+- Claude may run on dev: `cd ansible && ansible-playbook -i hosts.ini 04_3_db_postgres.yml --limit vm-zima` (plus `06_1_…`, `04_5_ai_config_editor.yml`, `04_6_post_config.yml` as needed). Dev is the ZimaBoard: SSH needs the user's YubiKey, like prod (`ssh-add -l` must list the PIV key; if not, ask the user to run `yk`). The n8n workflows on dev are unpublished, so that dev and prod do not both send e-mails and use up the API quotas: publish one only for the test and unpublish it afterwards.
 - Run the SQL twice to prove idempotency (see `db-schema-change`), and time any new view over `dns_queries` on prod data (read-only).
 - On dev the new prompt version may be activated for testing; on prod it stays an inactive draft.
 - Prod (`rpi5-prod`): never run. Give the user the exact commands.
 
 ## Done when
 
-Issue linked (`Closes #N`), secret provisioned, settings in DB and UI, workflow handles all failure modes, prompt draft written, docs updated, the baseline and after test results on dev and UAT recorded in the PR, and the list of manual steps (n8n import/publish, prompt activation, vault.yml value) is written down for the release notes.
+Issue linked (`Closes #N`), secret provisioned, settings in DB and UI, workflow handles all failure modes, prompt draft written, docs updated, the baseline and after test results on dev recorded in the PR, and the list of manual steps (n8n import/publish, prompt activation, vault.yml value) is written down for the release notes.

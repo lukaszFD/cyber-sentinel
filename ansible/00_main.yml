@@ -24,21 +24,20 @@
 # ============================================================
 
 # ------------------------------------------------------------
-# [00.0] Stage 0 — Pre-deployment (DEV environment only)
+# [00.0] Stage 0 — Pre-deployment (old one-host VM on Proxmox only)
 # ------------------------------------------------------------
 # 00_1_restore_proxmox.yml has an internal gate that skips the play
 # unless --limit includes vm-prox-dev (or no --limit is given).
-# Safe to keep here unconditionally — it self-skips for prod and
-# UAT (vm-prox-uat is never restored from a backup).
+# Safe to keep here unconditionally — it self-skips for dev
+# (vm-zima) and prod.
 #
-# Access: only prod (rpi5-prod) needs the user's YubiKey (physical
-# touch + PIN) and is deployed by the user. Dev and UAT use the Mac
-# key ~/.ssh/cs_dev_ed25519; Claude may deploy and test there.
+# Access: dev (vm-zima) and prod (rpi5-prod) need the user's YubiKey.
+# Prod is deployed by the user; Claude may deploy and test on dev.
 #
-# Placed BEFORE foundation tasks so the dev VM is freshly restored
+# Placed BEFORE foundation tasks so that VM is freshly restored
 # before anything touches it. The playbook itself waits for SSH.
 # ------------------------------------------------------------
-- import_playbook: 00_1_restore_proxmox.yml          # [00.0.1] DEV only — restore VM from latest backup
+- import_playbook: 00_1_restore_proxmox.yml          # [00.0.1] vm-prox-dev only — restore VM from latest backup
 
 # ------------------------------------------------------------
 # [00.1] Stage 1 — Foundation (secrets + security + system)
@@ -63,8 +62,11 @@
 - import_playbook: 04_1_prepare_stack.yml            # [00.2.1] Stage compose file, Dockerfiles, configs, app sources
 - import_playbook: 04_2_deploy_containers.yml        # [00.2.2] docker compose build + up -d
 - import_playbook: 04_3_db_postgres.yml              # [00.2.3] Postgres schema, partitioning, AI pipeline schema
+  when: "'app' in cs_roles"
 - import_playbook: 04_4_tranco_allowlist.yml         # [00.2.4] Tranco allow-list: weekly cron + initial load
+  when: "'app' in cs_roles"
 - import_playbook: 04_5_ai_config_editor.yml         # [00.2.5] AI config editor: DB role + ai-config-ui
+  when: "'app' in cs_roles"
 - import_playbook: 04_6_post_config.yml              # [00.2.6] Fail2Ban, Pi-hole, n8n owner, workflow import
 
 # ------------------------------------------------------------
@@ -76,7 +78,14 @@
 # same run (it reuses the n8n token minted by 06.1).
 # ------------------------------------------------------------
 - import_playbook: 05_deploy_proxy.yml               # [00.3.1] Nginx reverse proxy with SSL
+  when: "'app' in cs_roles"
 - import_playbook: 06_1_initialize_provision_vault.yml  # [00.3.2] Init/unseal Vault, provision secrets, n8n token
+  when: "'app' in cs_roles"
 - import_playbook: 06_2_n8n_bootstrap.yml            # [00.3.3] n8n community nodes + credentials (fixed IDs)
+  when: "'app' in cs_roles"
 - import_playbook: 06_3_n8n_api_key.yml             # [00.3.4] Failure Guard: n8n API key + activation (after 04.6)
-- import_playbook: 06_4_vault_pki_tls.yml           # [00.3.5] Nginx TLS from Vault PKI, renewal cron, Pi-hole Local DNS (prod)
+  when: "'app' in cs_roles"
+- import_playbook: 06_4_vault_pki_tls.yml           # [00.3.5] Nginx TLS from Vault PKI, renewal cron
+  when: "'app' in cs_roles"
+# Runs on the DNS host, so no condition on the app role.
+- import_playbook: 06_5_pihole_dns_records.yml      # [00.3.6] Pi-hole Local DNS records (prod, zima)

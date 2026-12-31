@@ -1,0 +1,14 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: dns_vm (Pi-hole + Unbound)
+# ============================================================
+# Committed: sizing. Site values: local.yml (gitignored). OpenTofu
+# creates the VM; ../ansible configures it.
+# ============================================================
+
+vm_name: dns-pihole-unbound
+vm_cpus: 1                  # DNS for the house
+vm_memory: 512MiB           # Pi-hole + Unbound + log processor ~50 MB, Docker, OS
+vm_disk_size: 20GiB
+vm_secureboot: true
+vm_description: "Pi-hole + Unbound. VM by OpenTofu, inside by the cyber-sentinel repo."

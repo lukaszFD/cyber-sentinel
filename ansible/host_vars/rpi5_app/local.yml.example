@@ -1,0 +1,10 @@
+---
+# Address of rpi5_app: copy to local.yml (git-ignored) in this folder and
+# set the real one. The repository is public.
+ansible_host: 192.0.2.10
+
+# Service accounts that may log in over SSH from one address only (optional).
+# Sentinel Engram reads the database through such an account; it is created by
+# playbook 07 of the sentinel-engram repository.
+# cs_ssh_clients:
+#   - { user: engram-tunnel, from: 192.0.2.70 }
