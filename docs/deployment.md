@@ -124,6 +124,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | 04.4 | `04_4_tranco_allowlist.yml` | Tranco allow-list: initial load + weekly cron |
 | 04.5 | `04_5_ai_config_editor.yml` | Database role for AI Config UI, rebuilds `ai-config-ui` |
 | 04.6 | `04_6_post_config.yml` | Fail2Ban, Pi-hole, n8n owner account, workflow import |
+| 04.7 | `04_7_postgres_backup.yml` | Nightly dump of PostgreSQL, 7 days ([backup and restore](database.md#backup-and-restore)) |
 | 05 | `05_deploy_proxy.yml` | Nginx reverse proxy with TLS; removes server blocks and certificates of retired services |
 | 06.1 | `06_1_initialize_provision_vault.yml` | Vault init/unseal, secrets, n8n token, Pi-hole API password |
 | 06.2 | `06_2_n8n_bootstrap.yml` | n8n community nodes and credentials |

@@ -1,0 +1,57 @@
+---
+# ============================================================
+# Cyber Sentinel — Playbook 04.7 — Nightly dump of PostgreSQL
+# ============================================================
+# Purpose:    /usr/local/sbin/cs-pg-backup and its daily cron job at
+#             01:00: pg_dump + roles into /var/backups/cyber-sentinel,
+#             the last 7 days. The backup of the VMs (infrastructure 05,
+#             01:30) then carries the dumps to the encrypted backup disk.
+#
+# Depends on: 04.3 (table cyber_sentinel_ai.host_status, where each
+#             successful dump is recorded; the API Usage Monitor workflow
+#             mails when the last one is older than 3 days)
+#
+# Idempotent: yes; the first run makes the first dump.
+#
+# Usage:      ansible-playbook -i hosts.ini 04_7_postgres_backup.yml --limit zima_app
+#             On the host: sudo cs-pg-backup run|list|test
+# ============================================================
+
+- name: 04.7 - Nightly dump of PostgreSQL
+  hosts: all_servers
+  become: true
+
+  tasks:
+    - name: "[04.7.1] Dump the database every night"
+      when: "'app' in cs_roles"
+      block:
+        - name: "[04.7.1.1] Install cs-pg-backup"
+          ansible.builtin.copy:
+            src: "{{ main_repo_source_dir }}/config/postgres/cs_pg_backup.sh"
+            dest: /usr/local/sbin/cs-pg-backup
+            owner: root
+            group: root
+            mode: '0750'
+
+        - name: "[04.7.1.2] Daily cron job (log: journalctl -t cs-pg-backup)"
+          ansible.builtin.copy:
+            dest: /etc/cron.d/cs-pg-backup
+            owner: root
+            group: root
+            mode: '0644'
+            content: |
+              # Cyber Sentinel — nightly dump of PostgreSQL (playbook 04.7)
+              SHELL=/bin/sh
+              PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              0 1 * * * root cs-pg-backup run 2>&1 | logger -t cs-pg-backup
+
+        - name: "[04.7.1.3] Is there a dump already?"
+          ansible.builtin.command: /usr/local/sbin/cs-pg-backup list
+          register: pg_backup_list
+          changed_when: false
+          failed_when: false
+
+        - name: "[04.7.1.4] First dump"
+          when: pg_backup_list.stdout | trim | length == 0
+          ansible.builtin.command: /usr/local/sbin/cs-pg-backup run
+          changed_when: true
