@@ -76,7 +76,11 @@ cs_int_ip: ""
 nginx_services:
   - { name: "pihole",          port: 80,   internal_host: "pihole" }
   - { name: "n8n",             port: 5678, internal_host: "n8n-server" }
-  - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault", hostname: "vault", legacy_hostnames: ["hashicorp_vault"] }
+  # refuse_paths: regular expressions Nginx answers with 403. The AppRole
+  # nginx-pki is bound to an address, but in the split layout Vault sees
+  # Nginx and the renewal job as one address, so Nginx refuses the login.
+  - { name: "hashicorp_vault", port: 8200, internal_host: "hashicorp_vault", hostname: "vault", legacy_hostnames: ["hashicorp_vault"],
+      refuse_paths: ["^/v1/auth/approle/login"] }
   - { name: "ai_config",       port: 8000, internal_host: "ai-config-ui", hostname: "ai-config" }
 
 # ------------------------------------------------------------

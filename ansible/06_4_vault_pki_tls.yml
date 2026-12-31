@@ -79,7 +79,9 @@
     # Vault sees calls from the host (127.0.0.1:8200 → docker-proxy) as
     # coming from the gateway of the Docker network; the AppRole is bound
     # to that address, so nothing else (not even Nginx, 10.10.10.100,
-    # which proxies vault.<suffix>) can use the credentials.
+    # which proxies vault.<suffix>) can use the credentials. An external
+    # Vault cannot tell them apart; Nginx refuses the AppRole login there
+    # (refuse_paths in nginx_services).
     - name: "[06.4.0.4] Read the Docker gateway of the internal network"
       ansible.builtin.command:
         argv: [docker, network, inspect, cyber-sentinel_internal_network,
