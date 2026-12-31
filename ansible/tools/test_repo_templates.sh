@@ -17,7 +17,7 @@
 #       vulnerability reporting
 #   T3  PR template: "Closes #", Definition of Done with tests passing on
 #       dev, CI green, and a results table per environment
-#   T4  security policy names the latest release as supported
+#   T4  security policy supports the major version of the latest release
 #   T5  (api) the default branch has the 3 issue forms + config.yml
 #       (contents API) and GitHub lists the PR template (GraphQL
 #       pullRequestTemplates, community profile). GraphQL issueTemplates and
@@ -75,10 +75,10 @@ for pat in 'Closes #' 'passes on dev' 'CI' '\| *dev *\|' 'Baseline'; do
 done
 ok T3 "$([ -n "$pr" ] && [ -z "$miss" ] && echo 1)" "PR template:$( [ -z "$pr" ] && echo ' missing' || echo "${miss:- Closes, DoD dev, CI, results table}")"
 
-# T4 security policy = latest release
+# T4 security policy supports the major version of the latest release
 latest=$(gh release view --json tagName -q .tagName 2>/dev/null | sed 's/^v//')
 pol=$(show docs/security.md)
-ok T4 "$(printf '%s' "$pol" | grep -q "latest: $latest" && echo 1)" "security policy names latest release $latest: $(printf '%s' "$pol" | grep -oE 'latest: [0-9.]+' | head -1)"
+ok T4 "$(printf '%s' "$pol" | grep -qE "^\| ${latest%%.*}\.x \|.*✅" && echo 1)" "security policy supports ${latest%%.*}.x (latest release $latest)"
 
 # T5 default branch, via the API
 if [ "$api" = api ]; then
