@@ -36,6 +36,10 @@
     vault_url: "http://127.0.0.1:8200"
     postgres_host: "10.10.10.9"
 
+    # Same text as PLACEHOLDER in config/egress/rules.py.
+    n8n_key_placeholder: "injected-by-egress"
+    n8n_key_paths: [virustotal, abuse/api-key, urlscanio/api-key, github/blocklists, gemini/home-network-guardian]
+
     # Vars required for re-runs (initialized Vault). Skipped on first run
     # because the freshly generated creds are used instead.
     required_vars_rerun:
@@ -44,11 +48,6 @@
 
     # Vars required in BOTH scenarios (always needed for provisioning)
     required_vars_always:
-      - vault_virus_total_token
-      - vault_gemini_api_key
-      - vault_abuse_api_key
-      - vault_urlscanio_api_key
-      - vault_github_blocklists_token
       - vault_pihole_admin_password
       - vault_n8n_password
       - vault_postgres_password
@@ -210,23 +209,44 @@
     # SECTION 4 — API KEYS
     # ============================================================
 
-    - name: "[06.1.4.1] Provision external API tokens"
+    # n8n reads these paths but gets only a placeholder: the container egress
+    # puts the real key into the request (#147), from .env (playbook 01).
+    # Up to v3.0.0 the keys themselves were here, and KV keeps old versions:
+    # a path that does not hold the placeholder yet is deleted completely.
+    - name: "[06.1.4.1] Read what n8n finds in place of the API keys"
       ansible.builtin.uri:
-        url: "{{ vault_url }}/v1/secret/data/cyber-sentinel/api-keys/{{ item.path }}"
+        url: "{{ vault_url }}/v1/secret/data/cyber-sentinel/api-keys/{{ item }}"
+        headers: { X-Vault-Token: "{{ effective_root_token }}" }
+        status_code: [200, 404]
+      loop: "{{ n8n_key_paths }}"
+      register: n8n_key_secrets
+      no_log: true
+
+    - name: "[06.1.4.2] Delete stored API keys with all their versions"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/secret/metadata/cyber-sentinel/api-keys/{{ item.item }}"
+        method: DELETE
+        headers: { X-Vault-Token: "{{ effective_root_token }}" }
+        status_code: [204]
+      loop: "{{ n8n_key_secrets.results | selectattr('status', 'equalto', 200) }}"
+      loop_control: { label: "{{ item.item }}" }
+      when: item.json.data.data.token != n8n_key_placeholder
+      changed_when: true
+      no_log: true
+
+    - name: "[06.1.4.3] Store the placeholder"
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/secret/data/cyber-sentinel/api-keys/{{ item.item }}"
         method: POST
         headers: { X-Vault-Token: "{{ effective_root_token }}" }
-        body: { data: { token: "{{ item.value }}" } }
+        body: { data: { token: "{{ n8n_key_placeholder }}" } }
         body_format: json
         status_code: [200, 204]
+      loop: "{{ n8n_key_secrets.results }}"
+      loop_control: { label: "{{ item.item }}" }
+      when: item.status == 404 or item.json.data.data.token != n8n_key_placeholder
+      changed_when: true
       no_log: true
-      loop:
-        - { path: "virustotal",                     value: "{{ vault_virus_total_token }}" }
-        - { path: "gemini/home-network-guardian",   value: "{{ vault_gemini_api_key }}" }
-        - { path: "abuse/api-key",                  value: "{{ vault_abuse_api_key }}" }
-        - { path: "urlscanio/api-key",              value: "{{ vault_urlscanio_api_key }}" }
-        # Fine-grained PAT, lukaszFD/sentinel-blocklists only: Contents and
-        # Pull requests read/write. Read by the "Blocklist Publish" workflow.
-        - { path: "github/blocklists",              value: "{{ vault_github_blocklists_token }}" }
 
     # ============================================================
     # SECTION 5 — CERTIFICATES (moved to 06.4)

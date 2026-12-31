@@ -77,7 +77,7 @@
         type: "googlePalmApi"
         data:
           host: "https://generativelanguage.googleapis.com"
-          apiKey: "{{ vault_gemini_api_key }}"
+          apiKey: "injected-by-egress"            # the real key is in egress (#147)
       - id: "adTLsyZpBC1gVJK2"
         name: "SMTP account"
         type: "smtp"
@@ -102,7 +102,6 @@
         quiet: true
       loop:
         - vault_postgres_password
-        - vault_gemini_api_key
         - vault_n8n_user
         - vault_n8n_gmail
         - postgres_host

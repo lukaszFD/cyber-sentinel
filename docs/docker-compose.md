@@ -31,6 +31,7 @@ Everything else goes through `egress`:
 - **Allow-list.** [`config/egress/rules.py`](https://github.com/lukaszFD/cyber-sentinel/blob/main/config/egress/rules.py) names each host with its methods and the beginning of the path. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
 - **Log.** Each request is a row in `egress_log`: time, method, host, path, status, size. No query string, header or body.
 - **HTTPS is opened.** Path and method are visible only inside TLS, so `egress` has a certificate authority of its own. Its key never leaves the volume `egress_ca`; n8n gets only the certificate (`NODE_EXTRA_CA_CERTS`).
+- **Keys are added here.** n8n does not have the keys of VirusTotal, abuse.ch, urlscan.io, Gemini and GitHub. It sends the text `injected-by-egress`, and `egress` puts the key in its place, each only for its own provider. The keys come from `vault.yml` through `.env`, like those of the AI Config UI. A stolen copy of n8n's data holds no such key; a hijacked workflow can still *use* a provider while it runs.
 - **Mail is passed on closed.** The e-mail node knows no proxy. In n8n the name of the mail server points to `egress`, which relays the encrypted connection to that one server.
 
 A new source in a workflow needs a rule in `rules.py`; a unit test compares the rules with the addresses in the workflows. After a change run playbooks 04.1 and 04.2. Test on dev: `ansible/tools/test_egress_proxy.sh dev`.

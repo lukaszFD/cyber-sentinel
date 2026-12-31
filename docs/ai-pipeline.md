@@ -253,17 +253,19 @@ Every workflow above has *Failure Guard* as its Error Workflow (workflow setting
 
 The workflows read their secrets from HashiCorp Vault at run time. How they get there: [Secrets and TLS](secrets-and-tls.md#secrets).
 
-PostgreSQL, Gemini and the e-mail server of the Failure Guard are the exception: n8n keeps those as its own encrypted credentials, written by playbook 06.2. No node reads their passwords from Vault.
+The API keys are not among them: under `api-keys/` Vault holds only the text `injected-by-egress`, and [`egress`](docker-compose.md#the-way-out-of-n8n) puts the real key into the request. n8n's own Gemini credential holds the same text.
+
+PostgreSQL and the e-mail server of the Failure Guard are encrypted credentials of n8n itself, written by playbook 06.2. No node reads their passwords from Vault.
 
 ??? note "Vault paths"
 
     | Vault path | Used for |
     |---|---|
-    | `cyber-sentinel/api-keys/virustotal` | VirusTotal |
-    | `cyber-sentinel/api-keys/abuse/api-key` | ThreatFox, URLhaus, MalwareBazaar (Sandbox Scan) |
+    | `cyber-sentinel/api-keys/virustotal` | placeholder for VirusTotal |
+    | `cyber-sentinel/api-keys/abuse/api-key` | placeholder for ThreatFox, URLhaus, MalwareBazaar (Sandbox Scan) |
     | `cyber-sentinel/credentials/gmail` | Email: SMTP login and alert recipient (`to`) |
     | `cyber-sentinel/credentials/pihole-api` | Pi-hole API |
-    | `cyber-sentinel/api-keys/urlscanio/api-key` | urlscan.io search (main, Sandbox Scan), page scans (Deep Recon) and private scans (Sandbox Scan) |
-    | `cyber-sentinel/api-keys/github/blocklists` | GitHub fine-grained token for sentinel-blocklists: Contents and Pull requests read/write (Blocklist Publish) |
+    | `cyber-sentinel/api-keys/urlscanio/api-key` | placeholder for urlscan.io: search (main, Sandbox Scan), page scans (Deep Recon) and private scans (Sandbox Scan) |
+    | `cyber-sentinel/api-keys/github/blocklists` | placeholder for the GitHub fine-grained token of sentinel-blocklists: Contents and Pull requests read/write (Blocklist Publish) |
 
     The n8n credentials needed by the AI and database nodes (Vault token, PostgreSQL, Gemini, SMTP) are created with fixed IDs by playbook 06.2, and the n8n API key of Failure Guard by playbook 06.3, so the imported workflows work without manual setup.

@@ -8,7 +8,7 @@ import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 sys.path.insert(0, os.path.join(ROOT, "config/egress"))
-from rules import RULES, Rules, loggable_path  # noqa: E402
+from rules import KEYS, PLACEHOLDER, RULES, Rules, loggable_path, put_key  # noqa: E402
 
 
 @pytest.fixture
@@ -87,3 +87,27 @@ def test_every_address_of_the_workflows_has_a_rule():
                 elif node["name"] in ("Plan requests", "Publish settings"):
                     seen.update(re.findall(r"https://([a-z0-9.-]+)", p["jsCode"]))
     assert seen and seen <= set(RULES), seen - set(RULES)
+
+
+ENV = {name: f"real-{name}" for name in KEYS.values()}
+
+
+def test_key_replaces_the_placeholder():
+    path, headers = put_key("www.virustotal.com", f"/api/v3/users/{PLACEHOLDER}/overall_quotas", {"x-apikey": PLACEHOLDER, "accept": "*/*"}, ENV)
+    assert path == "/api/v3/users/real-EGRESS_KEY_VIRUSTOTAL/overall_quotas"
+    assert headers == {"x-apikey": "real-EGRESS_KEY_VIRUSTOTAL"}
+    assert put_key("api.github.com", "/", {"Authorization": f"Bearer {PLACEHOLDER}"}, ENV)[1] == {"Authorization": "Bearer real-EGRESS_KEY_GITHUB"}
+
+
+@pytest.mark.parametrize("host", ["crt.sh", "rdap.org", "internetdb.shodan.io", "registry.npmjs.org", "example.org"])
+def test_no_key_for_other_hosts(host):
+    assert put_key(host, f"/{PLACEHOLDER}", {"x-apikey": PLACEHOLDER}, ENV) is None
+
+
+def test_own_key_or_missing_key_changes_nothing():
+    assert put_key("urlscan.io", "/", {"API-Key": "something"}, ENV) is None
+    assert put_key("urlscan.io", "/", {"API-Key": PLACEHOLDER}, {}) is None
+
+
+def test_every_host_with_a_key_has_a_rule():
+    assert set(KEYS) <= set(RULES)
