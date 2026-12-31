@@ -11,11 +11,38 @@
 <div class="cs-home" data-md-component="content">
   <a id="__skip" tabindex="-1"></a>
   <section class="cs-hero">
+    <div class="cs-hero__text">
     <a class="cs-badge" href="{{ 'releases/' | url }}"><span class="cs-dot"></span>{{ config.extra.release }} &middot; amd64 and arm64</a>
     {{ page.content }}
     <div class="cs-actions">
       <a class="cs-btn cs-btn--main" href="{{ 'deployment/' | url }}">Deploy in 2 steps {% include ".icons/lucide/arrow-right.svg" %}</a>
       <a class="cs-btn" href="{{ 'architecture/' | url }}">See how it works</a>
+    </div>
+    </div>
+
+    {#- Interactive chart: assets/js/home.js draws the bars with the real scoring rules. -#}
+    <div class="cs-score" hidden>
+      <div class="cs-score__head">
+        <div><h2>Try the scoring</h2><p>How many VirusTotal engines call the address malicious?</p></div>
+        <output class="cs-score__value"><b></b><span></span></output>
+      </div>
+      <div class="cs-score__chart">
+        <div class="cs-score__bars" aria-hidden="true"></div>
+        <span class="cs-score__gate" aria-hidden="true">AI joins in</span>
+        <input type="range" min="0" max="20" value="0" aria-label="VirusTotal engines that call the address malicious">
+      </div>
+      <div class="cs-score__axis" aria-hidden="true"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span></div>
+      <div class="cs-score__toggles">
+        <button type="button" data-flag="tf" aria-pressed="false">Active malware in ThreatFox</button>
+        <button type="button" data-flag="uh" aria-pressed="false">Live malware links in URLhaus</button>
+        <button type="button" data-flag="trusted" aria-pressed="false">Trusted provider</button>
+      </div>
+      <ul class="cs-score__out">
+        <li data-out="ai">{% include ".icons/lucide/brain.svg" %}AI review</li>
+        <li data-out="mail">{% include ".icons/lucide/mail.svg" %}E-mail</li>
+        <li data-out="block">{% include ".icons/lucide/shield-x.svg" %}Blocked in Pi-hole</li>
+      </ul>
+      <p class="cs-score__note"></p>
     </div>
   </section>
 
