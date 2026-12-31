@@ -1,0 +1,193 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — acceptance test
+# ============================================================
+# Run from ansible/:  ansible-playbook -e incus_host=<name> ../tests/test_infrastructure.yml
+# Every check prints PASS/FAIL; the last play fails if any failed.
+# Read-only.
+#
+#   H1  Incus up, pool is btrfs, API listens only on <host-ip>:8443
+#   H2  every VM of incus_vms running; CPU/RAM as in host_vars; autostart
+#   H3  host UFW active, default deny incoming
+#   H4  Vault: a VM on the internal network only
+#   V1  Vault open over TLS; V2 its own firewall; V3 opens itself
+#   T1  tailscale: running, online, subnet route + exit node approved
+#   T2  from ts: the DNS server answers; ip_forward on
+# ============================================================
+
+- import_playbook: ../ansible/00_0_site.yml
+
+- name: Test — Incus host
+  hosts: "{{ incus_host }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Incus pool
+      ansible.builtin.command: "incus storage show {{ incus_pool_name }}"
+      register: t_pool
+      changed_when: false
+      failed_when: false
+
+    - name: Incus API address
+      ansible.builtin.command: incus config get core.https_address
+      register: t_api
+      changed_when: false
+      failed_when: false
+
+    - name: Listeners on the API port
+      ansible.builtin.shell: "ss -Hltn 'sport = :{{ incus_api_port }}' | awk '{print $4}'"
+      register: t_listen
+      changed_when: false
+
+    - name: Instances
+      ansible.builtin.command: "incus query '/1.0/instances?project={{ incus_project }}&recursion=1'"
+      register: t_inst
+      changed_when: false
+      failed_when: false
+
+    - name: Port 8200 on the host
+      ansible.builtin.command: "ss -Hltn 'sport = :8200'"
+      register: t_vault_host
+      changed_when: false
+
+    - name: UFW status
+      ansible.builtin.command: ufw status verbose
+      register: t_ufw
+      changed_when: false
+      failed_when: false
+
+    - name: Evaluate
+      vars:
+        inst: "{{ (t_inst.stdout | from_json) if t_inst.rc == 0 else [] }}"
+        by_name: "{{ dict(inst | map(attribute='name') | zip(inst)) }}"
+        vault: "{{ by_name[hostvars['vault_vm'].vm_name] | default({}) }}"
+        vm_bad: >-
+          {% set bad = [] %}
+          {% for h in incus_vms %}
+          {% set d = hostvars[h] | default({}) %}
+          {% set i = by_name[d.vm_name | default(h)] | default({}) %}
+          {% if i.status | default('') != 'Running'
+                or i.config['limits.cpu'] | default('') != d.vm_cpus | default('?') | string
+                or i.config['limits.memory'] | default('') != d.vm_memory | default('?')
+                or i.config['boot.autostart'] | default('') != 'true' %}{{ bad.append(h) }}{% endif %}
+          {% endfor %}
+          {{ bad | join(' ') }}
+      ansible.builtin.set_fact:
+        t_host: >-
+          {{ {
+            'H1 Incus pool btrfs, API only on ' ~ host_ip ~ ':' ~ incus_api_port ~ ' (listen: ' ~ (t_listen.stdout_lines | join(',')) ~ ')':
+              t_pool.rc == 0 and (t_pool.stdout | from_yaml).driver == 'btrfs'
+              and t_api.stdout | trim == host_ip ~ ':' ~ incus_api_port
+              and t_listen.stdout_lines | length > 0
+              and t_listen.stdout_lines | reject('equalto', host_ip ~ ':' ~ incus_api_port) | list | length == 0,
+            'H2 VMs running, sizing as host_vars, autostart (' ~ incus_vms | join(' ') ~ ')':
+              vm_bad | replace('None', '') | trim == '',
+            'H4 vault: a VM with the internal network only, port 8200 not on the host':
+              vault.status | default('') == 'Running'
+              and vault.type == 'virtual-machine'
+              and (vault.expanded_devices.values() | selectattr('type', 'equalto', 'nic') | map(attribute='network', default='LAN') | list) == [incus_int_network]
+              and t_vault_host.stdout | trim == '',
+            'H3 UFW active, deny incoming':
+              t_ufw.stdout is search('Status: active') and t_ufw.stdout is search('deny \(incoming\)'),
+          } }}
+
+- name: Test — vault
+  hosts: vault_vm
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    - name: Seal status over TLS
+      ansible.builtin.command: "curl -s --max-time 5 --cacert /etc/vault.d/tls/vault.crt https://{{ vm_int_ip }}:8200/v1/sys/seal-status"
+      register: t_seal
+      changed_when: false
+      failed_when: false
+
+    - name: Firewall
+      ansible.builtin.command: ufw status verbose
+      register: t_vufw
+      changed_when: false
+      failed_when: false
+
+    - name: Unseal service
+      ansible.builtin.command: systemctl is-enabled vault-unseal.service
+      register: t_unseal
+      changed_when: false
+      failed_when: false
+
+    - name: Evaluate
+      vars:
+        seal: "{{ (t_seal.stdout | from_json) if t_seal.stdout | default('') is match('{') else {} }}"
+      ansible.builtin.set_fact:
+        t_vault_results: >-
+          {{ {
+            'V1 Vault open, answers over TLS': seal.sealed | default(true) == false,
+            'V2 own firewall, deny incoming':
+              t_vufw.stdout | default('') is search('Status: active') and t_vufw.stdout | default('') is search('deny \(incoming\)'),
+            'V3 opens itself after a start':
+              hostvars[incus_host].vault_autounseal == 'none' or t_unseal.stdout | default('') | trim == 'enabled',
+          } }}
+
+- name: Test — ts
+  hosts: ts_vm
+  become: true
+  gather_facts: false
+  # An unreachable ts (e.g. before the first build) must not end the run:
+  # its checks report FAIL in the result play instead.
+  ignore_unreachable: true
+  tasks:
+    - name: Tailscale status
+      ansible.builtin.command: tailscale status --json
+      register: t_ts
+      changed_when: false
+      failed_when: false
+
+    - name: DNS through the LAN
+      ansible.builtin.command: "dig +time=3 +tries=1 +short @{{ site_dns_ip }} debian.org"
+      register: t_dig
+      changed_when: false
+      failed_when: false
+
+    - name: Forwarding
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      register: t_fwd
+      changed_when: false
+
+    - name: Evaluate
+      vars:
+        st: "{{ (t_ts.stdout | from_json) if t_ts.rc | default(1) == 0 else {} }}"
+        primary: "{{ st.Self.PrimaryRoutes | default([]) }}"
+      ansible.builtin.set_fact:
+        t_ts_results: >-
+          {{ {
+            'T1 tailscale running, online, route ' ~ site_routes | join(', ') ~ ' + exit node approved':
+              st.BackendState | default('') == 'Running'
+              and st.Self.Online | default(false)
+              and site_routes | difference(primary) | length == 0
+              and st.Self.ExitNodeOption | default(false),
+            'T2 ' ~ site_dns_ip ~ ':53 answers from ts, ip_forward=1':
+              t_dig.rc | default(1) == 0 and t_dig.stdout | default('') | trim | length > 0
+              and t_fwd.stdout | default('') | trim == '1',
+          } }}
+
+- name: Test — result
+  hosts: localhost
+  gather_facts: false
+  vars:
+    all_results: >-
+      {{ (hostvars[incus_host].t_host | default({'H* host unreachable': false}))
+         | combine(hostvars['vault_vm'].t_vault_results | default({'V* vault unreachable': false}))
+         | combine(hostvars['ts_vm'].t_ts_results | default({'T* ts unreachable': false})) }}
+  tasks:
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          {{ all_results | dictsort | map('last') | map('ternary', 'PASS', 'FAIL')
+             | zip(all_results | dictsort | map('first')) | map('join', '  ') | list
+             + ['RESULT: ' ~ (all_results | dict2items | selectattr('value') | list | length) ~ '/' ~ (all_results | length) ~ ' passed'] }}
+
+    - name: Fail if any check failed
+      ansible.builtin.assert:
+        that: all_results.values() | select('equalto', false) | list | length == 0
+        fail_msg: "Infrastructure test FAILED"
+        success_msg: "Infrastructure test PASSED"

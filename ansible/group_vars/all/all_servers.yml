@@ -56,7 +56,7 @@ domain_suffix: "prod"
 # [VARS.ROLES] Which parts of the stack this host runs
 # ------------------------------------------------------------
 # Default: everything on one host (prod, UAT, dev). A split environment
-# (VMs of sentinel-airlock) sets cs_roles per host in hosts.ini:
+# (VMs of infrastructure/) sets cs_roles per host in hosts.ini:
 #   dns    Unbound, Pi-hole, dns_log_processor
 #   app    Postgres, n8n, AI Config UI, Nginx (+ Unbound for lookups)
 #   vault  HashiCorp Vault as a container of this stack

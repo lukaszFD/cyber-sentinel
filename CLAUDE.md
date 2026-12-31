@@ -15,6 +15,7 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
   - `group_vars/all/images.yml` — pinned container images (`cs_images.*`).
   - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev, UAT and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
   - `templates/` — Jinja2 templates (`env.j2`, Nginx config, Tranco allowlist sync).
+- `infrastructure/` — Incus on the host and the VMs of the split layout: own Ansible (`infrastructure/ansible`), OpenTofu (`infrastructure/terraform/incus`), `INCUS_HOST=<host> infrastructure/deploy.sh` (no default host), test `infrastructure/tests/test_infrastructure.yml`. Site values in git-ignored `local.yml`; never commit OpenTofu state, MAC addresses or `vault.yml`. `ts_vm` is the remote access to the home network: do not replace it or change its Tailscale flags without the user.
 - `docker/docker-compose-cyber-sentinel.yml` — the whole stack; templated by Ansible (`{{ cs_images.* }}`), not run directly.
 - `config/` — per-service config copied to the host:
   - `ai_config_ui/` — Flask app for editing AI pipeline config (`app.py`, `live_lookup.py`).

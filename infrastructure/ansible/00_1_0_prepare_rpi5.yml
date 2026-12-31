@@ -1,0 +1,186 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 00.1.0 — Raspberry Pi 5 as a host
+# ============================================================
+# Purpose:    What 00_1 expects from a Raspberry Pi OS (Debian 13) that
+#             was in use before:
+#               1. packages up to date
+#               2. the 4K page kernel (KVM guests, btrfs pool)
+#               3. a bridge on the only NIC, same address and MAC
+#
+# Reboot:     kernel and bridge take effect together, with one reboot.
+#             The network change undoes itself: if this playbook does not
+#             reach the host at its address within net_rollback_min
+#             minutes after the start, the old connection comes back.
+#
+# Run by:     the owner, at home:
+#               ansible-playbook 00_1_0_prepare_rpi5.yml
+# Refuses:    while Docker or Tailscale is still installed.
+# ============================================================
+
+- name: 00.1.0 - Prepare the Raspberry Pi 5
+  hosts: rpi5_host
+  become: yes
+
+  vars:
+    net_rollback_min: 10
+    lan_nic: "{{ host_lan_nic | default('eth0') }}"
+
+  tasks:
+    # ============================================================
+    # SECTION 0 — Pre-flight
+    # ============================================================
+
+    - name: "[00.1.0.0.1] Debian 13 on arm64 with NetworkManager"
+      ansible.builtin.command: nmcli -t -f RUNNING general
+      register: nm_state
+      changed_when: false
+      failed_when: >-
+        nm_state.stdout | trim != 'running' or ansible_architecture != 'aarch64'
+        or ansible_distribution_major_version != '13'
+
+    - name: "[00.1.0.0.2] Nothing left of the old stack"
+      ansible.builtin.shell: "dpkg-query -W -f '${Package} ${db:Status-Status}\\n' docker-ce tailscale 2>/dev/null | grep ' installed' || true"
+      register: old_stack
+      changed_when: false
+      failed_when: old_stack.stdout | trim | length > 0
+
+    # ============================================================
+    # SECTION 1 — Packages
+    # ============================================================
+
+    - name: "[00.1.0.1.1] apt update + upgrade"
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: dist
+
+    # ============================================================
+    # SECTION 2 — Kernel with 4K pages
+    # ============================================================
+
+    - name: "[00.1.0.2.1] kernel8.img is installed"
+      ansible.builtin.stat:
+        path: /boot/firmware/kernel8.img
+      register: k8
+      failed_when: not k8.stat.exists
+
+    # (backup: yes does not work here: ":" is not allowed in FAT names)
+    - name: "[00.1.0.2.1a] Keep the first config.txt"
+      ansible.builtin.copy:
+        src: /boot/firmware/config.txt
+        dest: /boot/firmware/config.txt.before-airlock
+        remote_src: yes
+        force: no
+
+    - name: "[00.1.0.2.2] config.txt: kernel=kernel8.img"
+      ansible.builtin.blockinfile:
+        path: /boot/firmware/config.txt
+        marker: "# {mark} sentinel-airlock: 4K pages"
+        block: |
+          [all]
+          kernel=kernel8.img
+
+    # ============================================================
+    # SECTION 3 — Bridge (active after the reboot)
+    # ============================================================
+
+    - name: "[00.1.0.3.1] Connections"
+      ansible.builtin.command: nmcli -t -f NAME con show
+      register: nm_cons
+      changed_when: false
+
+    - name: "[00.1.0.3.2] Connection of {{ lan_nic }}"
+      ansible.builtin.command: "nmcli -g GENERAL.CONNECTION device show {{ lan_nic }}"
+      register: nm_old
+      changed_when: false
+
+    # The bridge takes the MAC of the NIC: the router keeps seeing the
+    # same device.
+    - name: "[00.1.0.3.3] Bridge {{ host_lan_iface }} with {{ host_ip }}"
+      ansible.builtin.shell: |
+        set -eu
+        nmcli con add type bridge con-name {{ host_lan_iface }} ifname {{ host_lan_iface }} autoconnect no \
+          bridge.stp no bridge.mac-address "$(cat /sys/class/net/{{ lan_nic }}/address)" \
+          ipv4.method manual ipv4.addresses {{ host_ip }}/{{ host_prefix }} ipv4.gateway {{ host_gateway }} \
+          ipv4.dns "{{ host_dns | join(' ') }}" ipv6.method auto
+        nmcli con add type ethernet con-name {{ host_lan_iface }}-port ifname {{ lan_nic }} autoconnect no \
+          master {{ host_lan_iface }} slave-type bridge
+      when: host_lan_iface not in nm_cons.stdout_lines
+
+    - name: "[00.1.0.3.4] Way back, in case the host is not reachable on the bridge"
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/airlock-net-rollback
+        mode: '0755'
+        content: |
+          #!/bin/sh
+          # Managed by sentinel-airlock (00_1_0_prepare_rpi5.yml)
+          [ -e /var/lib/airlock-net-ok ] && exit 0
+          nmcli con mod {{ host_lan_iface }} connection.autoconnect no
+          nmcli con mod {{ host_lan_iface }}-port connection.autoconnect no
+          nmcli con mod "{{ nm_old.stdout | trim }}" connection.autoconnect yes
+          nmcli con down {{ host_lan_iface }}; nmcli con up "{{ nm_old.stdout | trim }}"
+      when: nm_old.stdout | trim != host_lan_iface ~ '-port'
+
+    - name: "[00.1.0.3.5] Timer for it"
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/airlock-net-rollback.{{ item.ext }}"
+        mode: '0644'
+        content: "{{ item.content }}"
+      loop:
+        - ext: service
+          content: |
+            # Managed by sentinel-airlock (00_1_0_prepare_rpi5.yml)
+            [Unit]
+            Description=Return to the old network connection
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/airlock-net-rollback
+        - ext: timer
+          content: |
+            # Managed by sentinel-airlock (00_1_0_prepare_rpi5.yml)
+            [Unit]
+            Description=Return to the old network connection unless confirmed
+            [Timer]
+            OnBootSec={{ net_rollback_min }}min
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.ext }}"
+      when: nm_old.stdout | trim != host_lan_iface ~ '-port'
+
+    - name: "[00.1.0.3.6] Switch the connections for the next start"
+      ansible.builtin.shell: |
+        set -eu
+        rm -f /var/lib/airlock-net-ok
+        systemctl daemon-reload
+        systemctl enable airlock-net-rollback.timer
+        nmcli con mod {{ host_lan_iface }} connection.autoconnect yes connection.autoconnect-priority 50
+        nmcli con mod {{ host_lan_iface }}-port connection.autoconnect yes connection.autoconnect-priority 50
+        nmcli con mod "{{ nm_old.stdout | trim }}" connection.autoconnect no
+      when: nm_old.stdout | trim != host_lan_iface ~ '-port'
+      register: net_switch
+
+    # ============================================================
+    # SECTION 4 — Reboot and confirm
+    # ============================================================
+
+    - name: "[00.1.0.4.1] Page size now"
+      ansible.builtin.command: getconf PAGESIZE
+      register: page_now
+      changed_when: false
+
+    - name: "[00.1.0.4.2] Reboot"
+      ansible.builtin.reboot:
+        reboot_timeout: 480
+      when: net_switch is changed or page_now.stdout | trim != '4096'
+
+    - name: "[00.1.0.4.3] 4K pages, address on the bridge"
+      ansible.builtin.shell: "[ $(getconf PAGESIZE) = 4096 ] && ip -4 -o addr show {{ host_lan_iface }} | grep -qF ' {{ host_ip }}/'"
+      changed_when: false
+
+    - name: "[00.1.0.4.4] Reached over the bridge: keep it"
+      ansible.builtin.shell: |
+        touch /var/lib/airlock-net-ok
+        systemctl disable --now airlock-net-rollback.timer
+      args:
+        creates: /var/lib/airlock-net-ok

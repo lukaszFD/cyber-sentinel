@@ -1,0 +1,30 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — host vars: vault_vm (HashiCorp Vault)
+# ============================================================
+# Committed: sizing, pinned version. Site values: local.yml
+# (gitignored). No LAN NIC: only the internal network, SSH through the
+# Incus host.
+# ============================================================
+
+vm_name: hashicorp-vault
+vm_cpus: 1
+vm_memory: 512MiB
+vm_disk_size: 8GiB
+vm_secureboot: true
+vm_description: "HashiCorp Vault (internal network only). Managed by OpenTofu + Ansible."
+
+# Package from apt.releases.hashicorp.com (amd64 + arm64). Same version
+# as cs_images.vault in cyber-sentinel: file storage moves between them.
+vault_version: "1.21.4-1"
+
+# SSH arrives from the Incus host, which passes the connection on
+# (04.2); the key exchange is still with the control machine.
+vm_ssh_from: ["{{ hostvars[incus_host].int_gateway }}"]
+ansible_ssh_common_args: >-
+  -o StrictHostKeyChecking=accept-new
+  -o ProxyCommand="ssh -o BatchMode=yes -i {{ hostvars[incus_host].host_ssh_key_file }}
+  {{ hostvars[incus_host].host_user }}@{{ hostvars[incus_host].host_ip }} nc -q1 %h %p"
+
+# Address on the chosen host (known before 00_0_site.yml has run).
+ansible_host: "{{ hostvars[incus_host].vm_site[inventory_hostname].vm_int_ip }}"

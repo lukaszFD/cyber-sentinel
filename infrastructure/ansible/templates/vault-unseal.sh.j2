@@ -1,0 +1,45 @@
+#!/bin/bash
+# Managed by sentinel-airlock (04_3_vault_autounseal.yml)
+# Opens Vault after a start. keys.enc (here) is useless without the key
+# the Incus host keeps encrypted and hands out to this VM only.
+# Usage: vault-unseal            open Vault if it is sealed
+#        vault-unseal --check    checksum of the stored unseal keys
+#        vault-unseal --store    encrypt the unseal keys from stdin (one per line)
+set -euo pipefail
+umask 077
+api=https://{{ vm_int_ip }}:8200/v1/sys
+enc=/etc/vault-unseal/keys.enc
+
+kek() { # one line from the host
+  local k
+  k=$(timeout 10 bash -c 'exec 3<>/dev/tcp/{{ hostvars[incus_host].int_gateway }}/{{ vault_kek_port }}; cat <&3')
+  [[ "$k" =~ ^[0-9a-f]{64}$ ]] || { echo "the host did not release the key" >&2; return 1; }
+  printf %s "$k"
+}
+api() { curl -sS --fail --max-time 10 --cacert /etc/vault-unseal/vault.crt "$@"; }
+
+if [ "${1:-}" = --store ]; then
+  k=$(kek)
+  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass fd:3 -out "$enc.new" 3<<<"$k"
+  chown root:vault-unseal "$enc.new"; chmod 0640 "$enc.new"; mv "$enc.new" "$enc"
+  exit 0
+fi
+
+if [ "${1:-}" = --check ]; then
+  k=$(kek)
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass fd:3 -in "$enc" 3<<<"$k" | sha256sum
+  exit 0
+fi
+
+state=$(api "$api/seal-status")
+[ "$(jq -r .initialized <<<"$state")" = true ] || { echo "not initialised, nothing to do"; exit 0; }
+[ "$(jq -r .sealed <<<"$state")" = true ] || { echo "already open"; exit 0; }
+k=$(kek)
+while read -r key; do
+  [ -n "$key" ] || continue
+  # the key goes through stdin: never in the process list
+  state=$(printf '{"key":"%s"}' "$key" | api -X PUT --data @- "$api/unseal")
+  [ "$(jq -r .sealed <<<"$state")" = false ] && { echo "Vault opened"; exit 0; }
+done < <(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass fd:3 -in "$enc" 3<<<"$k")
+echo "still sealed: wrong or missing keys" >&2
+exit 1

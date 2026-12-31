@@ -19,7 +19,7 @@ The diagram plays by itself. Pick a scenario to follow one flow, hover a box to 
 
 ### Remote access
 
-Tailscale is the only way in from outside, and it needs no open port on the router. A phone or laptop away from home uses the same Pi-hole and the same web UIs as at home, through an encrypted tunnel that ends in a VM of its own. That VM forwards traffic and holds no Cyber Sentinel data. It is set up by [`sentinel-airlock`](https://github.com/lukaszFD/sentinel-airlock).
+Tailscale is the only way in from outside, and it needs no open port on the router. A phone or laptop away from home uses the same Pi-hole and the same web UIs as at home, through an encrypted tunnel that ends in a VM of its own. That VM forwards traffic and holds no Cyber Sentinel data. It is set up by [`infrastructure/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/infrastructure).
 
 ## Why one code base is enough
 
@@ -94,14 +94,14 @@ Tailscale is the only way in from outside, and it needs no open port on the rout
 
 In the split layout no host has the role `vault`: Vault is installed in a VM of its own, which has no address on the LAN. On the `app` host two small TCP gateways (`pihole-gateway`, `vault-gateway`) answer on the addresses Pi-hole and Vault have in the one-host layout. Workflows, credentials and playbooks are therefore identical in both.
 
-## Which repository does what
+## Which part does what
 
-| Repository | Responsible for |
+| Folder | Responsible for |
 |---|---|
-| [`sentinel-airlock`](https://github.com/lukaszFD/sentinel-airlock) | the machine and its VMs: Incus, virtual machines, networks, the Vault VM, remote access |
-| `cyber-sentinel` (this one) | everything inside the `dns` and `app` VMs, or the whole stack on one host |
+| `infrastructure/` | the machine and its VMs: Incus, virtual machines, networks, the Vault VM, remote access |
+| `ansible/` | everything inside the `dns` and `app` VMs, or the whole stack on one host |
 
-The one-host layout needs only this repository.
+The one-host layout needs only `ansible/`.
 
 ## Differences between the hosts
 
@@ -112,11 +112,11 @@ The one-host layout needs only this repository.
 | Kernel | Debian's own | the 4 KB page variant (`kernel8.img`); the default one of the Pi 5 uses 16 KB pages |
 | Vault after a restart | opens itself (key in the TPM 2.0 chip) | opens itself (no TPM on the board) |
 
-The last two rows are handled by `sentinel-airlock`.
+The last two rows are handled by `infrastructure/`.
 
 ## Deploying the split layout
 
-1. **Create the VMs** with `sentinel-airlock`. It also installs Vault, but does not initialise it.
+1. **Create the host and the VMs** with `INCUS_HOST=<host> infrastructure/deploy.sh` (see `infrastructure/README.md`). It also installs Vault, but does not initialise it.
 2. **Inventory:** two hosts in one group, each with its role.
 
     ```ini title="ansible/hosts.ini"

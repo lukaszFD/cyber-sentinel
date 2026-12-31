@@ -33,7 +33,7 @@ f.COLOURED_BANDS = {"VM · TAILSCALE", "VM · DNS", "VM · CYBER SENTINEL APP", 
 f.FREE_LABELS = []
 
 P = "../"
-AIRLOCK = "https://github.com/lukaszFD/sentinel-airlock"
+INFRA = "https://github.com/lukaszFD/cyber-sentinel/tree/main/infrastructure"
 f.N = {
     "remote": (44, 124, 210, 66, "plat", ["Phone · laptop", "Tailscale app, any network"], "#remote-access",
                "Your own device away from home, signed in to your private Tailscale network."),
@@ -71,14 +71,14 @@ f.N = {
            "The only database."),
     "vault": (1360, 124, 208, 72, "sbx", ["HashiCorp Vault", "API keys · passwords · CA"], P + "deployment/#secrets",
               "All secrets. This VM has no address on the home network."),
-    "unseal": (1360, 250, 208, 62, "sbx", ["Unseal service", "encrypted unseal keys"], AIRLOCK,
+    "unseal": (1360, 250, 208, 62, "sbx", ["Unseal service", "encrypted unseal keys"], INFRA,
                "Opens Vault once after every start."),
-    "incus": (350, 708, 250, 72, "db", ["Incus", "runs the VMs,", "starts them after a power cut"], AIRLOCK,
-              "The hypervisor. The VMs are described as code in sentinel-airlock."),
+    "incus": (350, 708, 250, 72, "db", ["Incus", "runs the VMs,", "starts them after a power cut"], INFRA,
+              "The hypervisor. The VMs are described as code in infrastructure/."),
     "intnet": (760, 708, 400, 72, "db", ["Internal network", "exists only inside the host",
                                           "Vault is connected to nothing else"], "#layouts",
                "The network between the VMs. It is not visible from the home network."),
-    "key": (1360, 708, 208, 72, "sbx", ["Key for the Vault VM", "in the TPM chip,", "or encrypted on disk"], AIRLOCK,
+    "key": (1360, 708, 208, 72, "sbx", ["Key for the Vault VM", "in the TPM chip,", "or encrypted on disk"], INFRA,
             "Released to the Vault VM only. Without it the unseal keys in that VM are useless."),
 }
 

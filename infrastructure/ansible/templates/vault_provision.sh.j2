@@ -1,0 +1,69 @@
+# Runs as root on the VM hashicorp-vault (04_2_vault.yml). Prints CHANGED:<what>.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+want='{{ vault_version }}'
+restart=0
+
+if [ "$(dpkg-query -W -f='${Version}' vault 2>/dev/null || true)" != "$want" ]; then
+  apt-get -qq update
+  apt-get -qq install -y ca-certificates curl gnupg openssl unattended-upgrades >/dev/null
+  curl -fsS https://apt.releases.hashicorp.com/gpg -o /tmp/hashicorp.asc
+  # HashiCorp's package signing key since the rotation of 2026-09-10
+  # (hashicorp.com/official-packaging-guide). A mismatch stops here.
+  gpg --batch --show-keys --with-colons /tmp/hashicorp.asc | grep -q '^fpr:::::::::D55C0D1AC78A8D8126CB631CFC9CA96ACA026560:'
+  install -m 0644 /tmp/hashicorp.asc /etc/apt/keyrings/hashicorp.asc && rm /tmp/hashicorp.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/hashicorp.asc] https://apt.releases.hashicorp.com trixie main" \
+    > /etc/apt/sources.list.d/hashicorp.list
+  apt-get -qq update
+  apt-mark unhold vault >/dev/null 2>&1 || true
+  apt-get -qq install -y --allow-downgrades "vault=$want" >/dev/null
+  apt-mark hold vault >/dev/null
+  restart=1
+  echo "CHANGED:package"
+fi
+
+if [ ! -s /etc/vault.d/tls/vault.key ]; then
+  install -d -o vault -g vault -m 0750 /etc/vault.d/tls
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 3650 \
+    -subj /CN=vault -addext 'subjectAltName=DNS:vault,DNS:localhost,IP:127.0.0.1,IP:{{ vm_int_ip }}' \
+    -keyout /etc/vault.d/tls/vault.key -out /etc/vault.d/tls/vault.crt 2>/dev/null
+  chown vault:vault /etc/vault.d/tls/vault.*
+  chmod 0600 /etc/vault.d/tls/vault.key
+  restart=1
+  echo "CHANGED:tls"
+fi
+
+put() { # path: write stdin there if it differs
+  cat > /tmp/new
+  if ! cmp -s /tmp/new "$1"; then
+    install -D -m 0644 /tmp/new "$1"
+    restart=1
+    echo "CHANGED:$1"
+  fi
+  rm -f /tmp/new
+}
+
+put /etc/vault.d/vault.hcl <<'HCL'
+# Managed by sentinel-airlock (04_2_vault.yml)
+ui            = true
+disable_mlock = true   # would pin the whole binary (about 500 MB) in RAM; the VM has no swap
+api_addr      = "https://{{ vm_int_ip }}:8200"
+
+storage "file" {
+  path = "/opt/vault/data"
+}
+
+listener "tcp" {
+  address       = "0.0.0.0:8200"
+  tls_cert_file = "/etc/vault.d/tls/vault.crt"
+  tls_key_file  = "/etc/vault.d/tls/vault.key"
+}
+HCL
+
+systemctl is-enabled -q vault || { systemctl enable -q vault; echo "CHANGED:enabled"; }
+if [ "$restart" = 1 ] || ! systemctl is-active -q vault; then
+  systemctl daemon-reload
+  systemctl reset-failed vault 2>/dev/null || true
+  systemctl restart vault
+  echo "CHANGED:restarted (sealed)"
+fi

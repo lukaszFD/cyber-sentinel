@@ -1,0 +1,49 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Group Variables (non-secret)
+# ============================================================
+# Pairs with group_vars/all/vault.yml (ansible-vault encrypted,
+# template: vault.yml.example) for every `vault_*` value.
+# Site values (addresses, interfaces, users) are NOT here: they live
+# in host_vars/*/local.yml (gitignored).
+# ============================================================
+
+# ------------------------------------------------------------
+# [VARS.PROJECT] Identity
+# ------------------------------------------------------------
+timezone: "Europe/Warsaw"
+
+# The Incus host everything runs on has no default, so that no run reaches
+# production by accident: -e incus_host=<name>; deploy.sh: INCUS_HOST=<name>.
+# Port on the internal network where the host releases the Vault key (04.3).
+vault_kek_port: 8201
+
+# Names that differ between amd64 and arm64.
+incus_arch:
+  x86_64:  { deb: amd64, qemu: qemu-system-x86, firmware: ovmf }
+  aarch64: { deb: arm64, qemu: qemu-system-arm, firmware: qemu-efi-aarch64 }
+
+# ------------------------------------------------------------
+# [VARS.IMAGE] Debian 13 cloud image (pinned)
+# ------------------------------------------------------------
+# genericcloud; imported into the project as
+# debian-13-genericcloud-<debian_release> by 00_1_bootstrap_host.yml.
+# OpenTofu reads debian_release from here (plain YAML).
+debian_release: "20261217-2695"
+debian_image_sha512:
+  amd64: 95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42
+  arm64: d9edec26f04bb196caa6d49e351be5b2b1e34db01cfb954b4a70da605b4c64e2128b7520c8ca25e226da2c504ca56c35df186c3ee62368aa62b5a615c283135c
+
+# Address range of the tailnet clients.
+tailnet_cgnat: "100.64.0.0/10"
+
+# ------------------------------------------------------------
+# [VARS.SITE] Site values shared by every host
+# ------------------------------------------------------------
+# Defined once in host_vars/<incus_host>/local.yml (gitignored) and
+# read from there.
+site_control_nets: "{{ hostvars[incus_host].control_nets }}"
+# Addresses the gateway makes reachable from the tailnet (tailnet_routes
+# of the host); the first one is DNS.
+site_routes: "{{ hostvars[incus_host].tailnet_routes }}"
+site_dns_ip: "{{ site_routes[0] | regex_replace('/.*$', '') }}"

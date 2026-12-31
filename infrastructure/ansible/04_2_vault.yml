@@ -1,0 +1,72 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 04.2 — HashiCorp Vault (VM)
+# ============================================================
+# Purpose:    Installs and configures Vault on its own VM: pinned
+#             package, file storage, TLS listener, firewall. The VM has
+#             no LAN address; SSH goes through the Incus host.
+#
+# NOT here:   init, first unseal and secrets. That is cyber-sentinel
+#             06.1 (it owns the keys), over the Vault API.
+#
+# Sealed:     Vault is sealed after every start; 04.3 opens it again.
+#
+# Outputs:    vault_ca_file on the control machine: the certificate the
+#             clients pin.
+#
+# Idempotent: the script compares before it changes; prints CHANGED:<what>.
+# ============================================================
+
+- import_playbook: 00_0_site.yml
+
+- name: 04.2 - HashiCorp Vault
+  hosts: vault_vm
+  become: yes
+
+  tasks:
+    - name: "[04.2.1.1] Vault API for the application VM"
+      community.general.ufw:
+        rule: allow
+        port: "8200"
+        proto: tcp
+        from_ip: "{{ hostvars['app_vm'].vm_int_ip }}"
+        comment: "Vault API"
+
+    - name: "[04.2.1.2] Enable UFW, default deny incoming"
+      community.general.ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    - name: "[04.2.2.1] Package, TLS certificate, configuration, service"
+      ansible.builtin.command:
+        cmd: sh -s
+        stdin: "{{ lookup('template', 'vault_provision.sh.j2') }}"
+      register: vault_prov
+      changed_when: "'CHANGED:' in vault_prov.stdout"
+
+    - name: "[04.2.2.2] Vault answers over TLS"
+      ansible.builtin.uri:
+        url: "https://{{ vm_int_ip }}:8200/v1/sys/seal-status"
+        ca_path: /etc/vault.d/tls/vault.crt
+      register: vault_seal
+      until: vault_seal.status == 200
+      retries: 10
+      delay: 2
+
+    - name: "[04.2.2.3] Read the certificate"
+      ansible.builtin.slurp:
+        src: /etc/vault.d/tls/vault.crt
+      register: vault_crt
+
+    - name: "[04.2.2.4] Copy it to the control machine"
+      ansible.builtin.copy:
+        dest: "{{ vault_ca_file | expanduser }}"
+        content: "{{ vault_crt.content | b64decode }}"
+        mode: '0644'
+      delegate_to: localhost
+      become: no
+
+    - name: "[04.2.2.5] State"
+      ansible.builtin.debug:
+        msg: "Vault {{ vault_seal.json.version }}: initialized={{ vault_seal.json.initialized }}, sealed={{ vault_seal.json.sealed }}"

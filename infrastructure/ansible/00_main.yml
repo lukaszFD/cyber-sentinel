@@ -1,0 +1,33 @@
+---
+# ============================================================
+# Cyber Sentinel infrastructure — Playbook 00 — Master Orchestrator (inside the VMs)
+# ============================================================
+# Purpose:    Configures the VMs created by OpenTofu (terraform/incus).
+#
+# Depends on: 00_1_bootstrap_host.yml and terraform/incus applied,
+#             group_vars/all/vault.yml (ansible-vault), .vault_pass.
+#
+# Usage:
+#   ../deploy.sh                    # host + OpenTofu + this playbook
+#   ansible-playbook 00_main.yml    # VMs only
+#
+# Every sub-playbook is idempotent — re-running 00_main.yml is safe.
+# ============================================================
+
+# ------------------------------------------------------------
+# [00.0] Stage 0 — VM bootstrap
+# ------------------------------------------------------------
+- import_playbook: 01_bootstrap_vms.yml          # [00.0.1] SSH + cloud-init
+
+# ------------------------------------------------------------
+# [00.1] Stage 1 — Foundation
+# ------------------------------------------------------------
+- import_playbook: 02_setup_security.yml         # [00.1.1] UFW, sshd hardening
+- import_playbook: 03_setup_system.yml           # [00.1.2] packages, upgrades, forwarding (ts)
+
+# ------------------------------------------------------------
+# [00.2] Stage 2 — Services
+# ------------------------------------------------------------
+- import_playbook: 04_1_tailscale.yml            # [00.2.1] ts: subnet router + exit node
+- import_playbook: 04_2_vault.yml                # [00.2.2] HashiCorp Vault (internal network)
+- import_playbook: 04_3_vault_autounseal.yml     # [00.2.3] Vault opens itself after a restart (TPM)
