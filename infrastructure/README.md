@@ -42,5 +42,8 @@ Needs OpenTofu >= 1.8 and Ansible with `community.general` and `ansible.posix` o
    `ansible-playbook -e incus_host=rpi5_host ../tests/test_infrastructure.yml` passes.
 5. Deploy the application: `../ansible/00_main.yml --limit <group>`.
 
+Two hosts are described: `rpi5_host` (Raspberry Pi 5, `arm64`, production) and `zima_host` (ZimaBoard 2, `amd64`,
+development). They run the same VMs; only the addresses, the disk and the network type differ.
+
 A new host: an entry in `ansible/hosts.ini` and a folder `ansible/host_vars/<host>/` like `rpi5_host`. The OpenTofu state is
 local (one workspace per host, git-ignored); back it up together with the `local.yml` files.

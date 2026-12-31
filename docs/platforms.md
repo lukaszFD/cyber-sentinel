@@ -49,7 +49,7 @@ Tailscale is the only way in from outside, and it needs no open port on the rout
 
 === "One host"
 
-    The default: `cs_roles: [dns, app, vault]`. One machine runs the whole [Docker Compose](docker-compose.md) stack. Used by UAT and dev.
+    The default: `cs_roles: [dns, app, vault]`. One machine runs the whole [Docker Compose](docker-compose.md) stack. Used by UAT.
 
     ```mermaid
     flowchart LR
@@ -113,7 +113,7 @@ The one-host layout needs only `ansible/`.
 | | ZimaBoard 2 (`amd64`) | Raspberry Pi 5 (`arm64`) |
 |---|---|---|
 | Environment | `vm-zima`, suffix `.zima` | `rpi5-prod`, suffix `.prod` |
-| Use | spare | production |
+| Use | development | production |
 | Kernel | Debian's own | the 4 KB page variant (`kernel8.img`); the default one of the Pi 5 uses 16 KB pages |
 | Vault after a restart | opens itself (key in the TPM 2.0 chip) | opens itself (no TPM on the board) |
 

@@ -37,7 +37,7 @@ Step 1 is needed again only when the machine or a VM changes (size, addresses, T
 | `rpi5-prod` | `rpi5_app`, `rpi5_dns` | production, VMs on a Raspberry Pi 5 (`arm64`) | `.prod` | YubiKey (touch + PIN) |
 | `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox: the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
 | `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
-| `vm-zima` | `zima_app`, `zima_dns` | spare, VMs on a ZimaBoard 2 (`amd64`) | `.zima` | YubiKey (touch + PIN) |
+| `vm-zima` | `zima_app`, `zima_dns` | development in the split layout, VMs on a ZimaBoard 2 (`amd64`) | `.zima` | YubiKey (touch + PIN) |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
 
 Fill in the [secrets](secrets-and-tls.md#secrets) of every host first. Addresses are not in the repository either: put each host's `ansible_host` in `ansible/host_vars/<host>/local.yml` (git-ignored, template `local.yml.example`).

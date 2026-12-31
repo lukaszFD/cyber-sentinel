@@ -49,6 +49,7 @@
       ansible.builtin.uri:
         url: "https://{{ vm_int_ip }}:8200/v1/sys/seal-status"
         ca_path: /etc/vault.d/tls/vault.crt
+      check_mode: false        # read-only: a dry run needs the answer
       register: vault_seal
       until: vault_seal.status == 200
       retries: 10

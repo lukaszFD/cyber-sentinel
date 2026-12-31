@@ -195,6 +195,7 @@
           ansible.builtin.command: /usr/local/sbin/vault-unseal --check
           register: unseal_stored
           changed_when: false
+          check_mode: false        # read-only: a dry run needs the answer
           failed_when: false
           no_log: true
 
@@ -217,3 +218,4 @@
         - name: "[04.3.2.9] Open Vault now if it is sealed"
           ansible.builtin.command: systemctl start vault-unseal.service
           changed_when: false
+          check_mode: false        # read-only: a dry run needs the answer

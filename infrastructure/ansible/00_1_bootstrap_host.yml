@@ -64,6 +64,7 @@
       ansible.builtin.command: getconf PAGESIZE
       register: page_size
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
       failed_when: page_size.stdout | trim != '4096'
 
     - name: "[00.1.0.3] LAN interface {{ host_lan_iface }} exists"
@@ -123,11 +124,13 @@
       ansible.builtin.command: incus storage list --format json
       register: pools_raw
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.2.2] Check the pool partition is empty"
       ansible.builtin.command: "blkid -o value -s TYPE {{ incus_pool_device }}"
       register: pool_dev_fs
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
       failed_when: pool_dev_fs.rc not in [0, 2]
       when: pools_raw.stdout | from_json | length == 0 and incus_pool_device | default('') != ''
 
@@ -161,6 +164,7 @@
       ansible.builtin.command: "incus storage show {{ incus_pool_name }}"
       register: pool_show
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
       failed_when: (pool_show.stdout | from_yaml).driver != 'btrfs'
 
     # Only on the host's LAN address, never 0.0.0.0 (UFW limits it further).
@@ -168,6 +172,7 @@
       ansible.builtin.command: incus config get core.https_address
       register: api_addr
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.2.7] API listens on {{ host_ip }}:{{ incus_api_port }} only"
       ansible.builtin.command: "incus config set core.https_address {{ host_ip }}:{{ incus_api_port }}"
@@ -185,6 +190,7 @@
       ansible.builtin.command: incus project list --format json
       register: projects_raw
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.3.2] Create project {{ incus_project }}"
       ansible.builtin.command: >-
@@ -204,6 +210,7 @@
       ansible.builtin.command: incus network list --format json
       register: networks_raw
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.3.4] Create the internal network {{ incus_int_network }}"
       ansible.builtin.command: >-
@@ -223,6 +230,7 @@
       ansible.builtin.command: "incus image alias list --project {{ incus_project }} --format json"
       register: aliases_raw
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.4.X] Import the image"
       when: image_alias not in (aliases_raw.stdout | from_json | map(attribute='name') | list)
@@ -318,6 +326,7 @@
       ansible.builtin.command: incus config trust list --format json
       register: trust_raw
       changed_when: false
+      check_mode: false        # read-only: a dry run needs the answer
 
     - name: "[00.1.5.6] Trust it, restricted to {{ incus_project }}"
       ansible.builtin.command: >-
@@ -475,6 +484,13 @@
           kernel.unprivileged_bpf_disabled: 1
           fs.protected_symlinks: 1
           fs.protected_hardlinks: 1
+
+    # UFW applies its own file at boot and would switch this off again.
+    - name: "[00.1.7.3a] UFW keeps log_martians on"
+      ansible.builtin.lineinfile:
+        path: /etc/ufw/sysctl.conf
+        regexp: '^net/ipv4/conf/all/log_martians='
+        line: net/ipv4/conf/all/log_martians=1
 
     # ifupdown runs dhcpcd (dhcpcd-base) for DHCP/SLAAC; with a static
     # address it still rewrites /etc/resolv.conf without nameservers.

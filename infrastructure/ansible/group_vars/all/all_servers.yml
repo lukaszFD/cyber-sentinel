@@ -12,6 +12,8 @@
 # [VARS.PROJECT] Identity
 # ------------------------------------------------------------
 timezone: "Europe/Warsaw"
+# Directory name on the Incus hosts (/etc, /var/cache); kept from the first builds.
+project_name: "sentinel-airlock"
 
 # The Incus host everything runs on has no default, so that no run reaches
 # production by accident: -e incus_host=<name>; deploy.sh: INCUS_HOST=<name>.
