@@ -35,7 +35,7 @@
   color: var(--md-default-fg-color);
 }
 
-.cs-flow-bar .cs-sep { flex: 1 1 auto; }
+.cs-flow-bar .cs-sep { flex: 0 0 100%; } /* Pause, Step, Restart on their own line */
 
 .cs-flow-stage {
   overflow-x: auto;
@@ -46,7 +46,11 @@
   display: block;
   width: 100%;
   height: auto;
-  min-width: 820px; /* narrow screens scroll instead of shrinking the text */
+}
+
+/* the whole diagram is always visible; only a phone scrolls, the text would be too small there */
+@media (max-width: 767px) {
+  .cs-flow-stage svg { min-width: 820px; }
 }
 
 .cs-flow-caption {

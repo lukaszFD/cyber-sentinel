@@ -1,3 +1,8 @@
+---
+hide:
+  - toc
+---
+
 # Platforms and VMs
 
 Cyber Sentinel is **one code base for two processor architectures**: `amd64` (x86, e.g. a ZimaBoard 2 or a Proxmox VM) and `arm64` (Raspberry Pi 5). There is no separate branch, compose file or image list per architecture. What differs between hosts is a variable in the inventory.

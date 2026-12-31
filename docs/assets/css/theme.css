@@ -1,5 +1,7 @@
-/* Look of the docs site: dark, dot grid, emerald accent.
-   px on purpose: the theme scales rem with the window. */
+/* Look of the docs site: dark, dot grid, emerald accent. */
+
+/* one text size on every screen: the theme would enlarge it on wide ones */
+html { font-size: 125%; }
 
 :root {
   --cs-bg: #090b0c;
