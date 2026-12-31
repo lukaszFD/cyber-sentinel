@@ -1,4 +1,4 @@
-/* Home page: the scoring chart, and the pipeline (a click on a step shows what happens there). */
+/* Home page: the scoring chart. */
 (function () {
   "use strict";
 
@@ -76,19 +76,6 @@
     }, 110);
     draw();
   }
-  function init() {
-    chart();
-    var steps = document.querySelectorAll(".cs-step");
-    var info = document.querySelector(".cs-pipe__info p");
-    if (!steps.length || !info) return;
-    steps.forEach(function (step) {
-      step.addEventListener("click", function () {
-        steps.forEach(function (s) { s.setAttribute("aria-pressed", String(s === step)); });
-        info.querySelector("b").textContent = step.dataset.label;
-        info.querySelector("span").textContent = step.dataset.text;
-      });
-    });
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chart);
+  else chart();
 })();

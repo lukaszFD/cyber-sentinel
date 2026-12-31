@@ -46,29 +46,6 @@
     </div>
   </section>
 
-  {% set steps = [
-    ("server", "Pi-hole", "Every device at home asks Pi-hole. New domains from its log go into a queue; well-known ones are skipped."),
-    ("globe", "Threat intel", "VirusTotal and Shodan look at the address first. If VirusTotal finds something, ThreatFox, URLhaus and urlscan.io are asked too."),
-    ("funnel", "Rules", "Fixed rules in the database turn the answers into a score from 1 to 5. Clean domains stop here and never reach the AI."),
-    ("brain", "AI verdict", "Gemini reviews the evidence and explains the score. It can move it only within a limit you set, one point by default."),
-    ("shield-x", "Block or alert", "A high score sends you an e-mail. Enough VirusTotal detections put the domain on Pi-hole's denylist.")
-  ] %}
-  <section class="cs-pipe" aria-label="The path of a domain">
-    <div class="cs-pipe__steps">
-      {% for icon, name, text in steps %}
-        <button type="button" class="cs-step" aria-pressed="{{ 'true' if loop.first else 'false' }}" data-label="0{{ loop.index }} / {{ name }}:" data-text="{{ text | e }}">
-          <span class="cs-step__icon">{% include ".icons/lucide/" ~ icon ~ ".svg" %}</span><span>{{ name }}</span>
-        </button>
-        {% if not loop.last %}<span class="cs-chev" aria-hidden="true">{% include ".icons/lucide/chevron-right.svg" %}</span>{% endif %}
-      {% endfor %}
-    </div>
-    <div class="cs-pipe__info">
-      <span class="cs-bullet"></span>
-      <p aria-live="polite"><b>01 / {{ steps[0][1] }}:</b> <span>{{ steps[0][2] }}</span></p>
-      <small>Click any step</small>
-    </div>
-  </section>
-
   {% set icons = {"How it works": "code-xml", "Deploy": "rocket", "Project": "shield"} %}
   <section class="cs-cards">
     {% for item in nav.items if item.children %}
