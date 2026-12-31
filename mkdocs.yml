@@ -3,65 +3,83 @@ site_url: https://lukaszfd.github.io/cyber-sentinel/
 repo_url: https://github.com/lukaszFD/cyber-sentinel
 edit_uri: edit/main/docs/
 
+# Built with Zensical, the successor of Material for MkDocs; it reads this
+# file as it is. Look: overrides/ and docs/assets/css/theme.css.
 theme:
   name: material
+  custom_dir: overrides
   font:
-    text: Merriweather Sans
-    code: Red Hat Mono
+    text: Inter
+    code: JetBrains Mono
   logo: assets/logo.png
   favicon: assets/favicon.ico
   palette:
-    #Dark Mode
-    - scheme: slate
-      toggle:
-        icon: material/weather-sunny
-        name: Dark mode
-      primary: green
-      accent: deep purple
-
-    # Light Mode
-    - scheme: default
-      toggle:
-        icon: material/weather-night
-        name: Light mode
-      primary: blue
-      accent: deep orange
+    scheme: slate
+    primary: green
+    accent: green
   features:
     - navigation.tabs
-    - navigation.sections
-    - content.code.copy
+    - navigation.indexes
     - navigation.footer
+    - navigation.top
+    - content.code.copy
+    - content.tabs.link
+    - toc.follow
 
 plugins:
   - search
-  - minify:
-      minify_html: true
   - glightbox:
       touchNavigation: true
       loop: false
       effect: zoom
       width: 100%
       height: auto
+  - redirects:
+      redirect_maps:
+        n8n.md: ai-pipeline.md
+        ai-inventory.md: ai-models.md
+        sandbox/index.md: blocklists-and-links.md
+        sandbox/data.md: blocklists-and-links.md
 
 nav:
   - Home: index.md
-  - Architecture: architecture.md
-  - "Platforms & Layouts": platforms.md
-  - Deployment: deployment.md
-  - "Docker Compose": docker-compose.md
-  - "Sandbox":
-      - Overview: sandbox/index.md
-      - "Data & CTI": sandbox/data.md
-  - "n8n Workflows": n8n.md
-  - "AI Inventory": ai-inventory.md
-  - Database: database.md
-  - Project Releases: releases.md
-  - Future Roadmap: future-roadmap.md
-  - "License & Security":
-      - Open Source Policy: license.md
-      - Security Policy: security.md
+  - How it works:
+      - Architecture: architecture.md
+      - AI pipeline: ai-pipeline.md
+      - AI models and limits: ai-models.md
+      - Blocklists and link checks: blocklists-and-links.md
+      - Database: database.md
+  - Deploy:
+      - "Quick start: 2 steps": deployment.md
+      - Platforms and VMs: platforms.md
+      - Docker services: docker-compose.md
+      - Secrets and TLS: secrets-and-tls.md
+  - Project:
+      - Releases:
+          - releases/index.md
+          - releases/v3.0.0.md
+          - releases/v2.7.0.md
+          - releases/v2.6.2.md
+          - releases/v2.6.1.md
+          - releases/v2.6.0.md
+          - releases/v2.5.1.md
+          - releases/v2.5.0.md
+          - releases/v2.4.0.md
+          - releases/v2.3.0.md
+          - releases/v2.2.0.md
+          - releases/v2.1.0.md
+          - releases/v2.0.0.md
+          - releases/v1.0.3.md
+          - releases/v1.0.2-rc1.md
+          - releases/v1.0.1.md
+          - releases/v1.0.0.md
+      - Roadmap: future-roadmap.md
+      - Security: security.md
+      - License: license.md
 
 extra:
+  # Shown on the home page and in the footer: the only place to change it.
+  release: v3.0.0
   social:
     - icon: fontawesome/brands/linkedin
       link: https://www.linkedin.com/in/lukaszfd84/
@@ -74,10 +92,12 @@ extra:
       name: My GitHub Projects
 
 extra_css:
+  - assets/css/theme.css
   - assets/css/roadmap.css
   - assets/css/architecture.css
 
 extra_javascript:
+  - assets/js/home.js
   - assets/js/roadmap.js
   - assets/js/architecture.js
 

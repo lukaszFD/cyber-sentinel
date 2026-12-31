@@ -1,4 +1,4 @@
-# Platforms and Layouts
+# Platforms and VMs
 
 Cyber Sentinel is **one code base for two processor architectures**: `amd64` (x86, e.g. a ZimaBoard 2 or a Proxmox VM) and `arm64` (Raspberry Pi 5). There is no separate branch, compose file or image list per architecture. What differs between hosts is a variable in the inventory.
 
@@ -133,7 +133,7 @@ The last two rows are handled by `infrastructure/`.
     ansible_host: 192.0.2.44
     ```
 
-3. **Variables:** each host has its own encrypted `ansible/host_vars/<host>/vault.yml`. On top of the [usual keys](deployment.md#secrets):
+3. **Variables:** each host has its own encrypted `ansible/host_vars/<host>/vault.yml`. On top of the [usual keys](secrets-and-tls.md#secrets):
 
     | Key | Host | Value |
     |---|---|---|
@@ -150,7 +150,7 @@ The last two rows are handled by `infrastructure/`.
     ansible-playbook 00_main.yml --limit my-env
     ```
 
-5. **Keep the Vault keys** from the first run in `host_vars/<app host>/vault.yml` ([why](deployment.md#secrets)).
+5. **Keep the Vault keys** from the first run in `host_vars/<app host>/vault.yml` ([why](secrets-and-tls.md#secrets)).
 
 !!! note "If Vault was already initialised"
     When the keys were created before the first deployment, 06.1 stops because n8n has no Vault token yet. Run the two playbooks once for the `app` host only, then `00_main.yml` again:

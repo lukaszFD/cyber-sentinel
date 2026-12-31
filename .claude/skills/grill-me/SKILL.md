@@ -25,7 +25,7 @@ Walk the decision tree of the user's plan one branch at a time until nothing is 
 - **Quotas and cost:** free-tier limits of every external API (requests/day, per minute), what happens when exhausted, and which `ai_settings` keys control it.
 - **Secrets:** where each key lives (`vault.yml` → HashiCorp Vault → n8n), nothing in workflow JSON or `env.j2`.
 - **Untrusted data:** page content, WHOIS/RDAP, feed text reaching the AI prompt — sanitised, defanged, treated as data.
-- **Idempotency and upgrade path:** can every SQL and playbook be re-run on an existing install with no data loss? What goes into "Upgrading from" in `docs/releases.md`?
+- **Idempotency and upgrade path:** can every SQL and playbook be re-run on an existing install with no data loss? What goes into "Upgrading from" in `docs/releases/vX.Y.Z.md`?
 - **Architectures:** works on `arm64` (prod RPi 5) and `amd64` (dev).
 - **Proof:** which check fails today and passes after the change, and how it is run on dev and UAT without mailing the user or touching real blocklists. **THE CHANGE IS READY ONLY WHEN THAT CHECK PASSES ON DEV AND ON UAT.**
 - **Rollout:** what is tested on `vm-prox-dev` first, and what the user must do by hand in n8n or the AI Config UI.

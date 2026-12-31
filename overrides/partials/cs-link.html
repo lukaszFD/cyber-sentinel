@@ -1,0 +1,2 @@
+{#- URL of a navigation entry: the page itself, or the first page of a section. -#}
+{% macro first(item) %}{% if item.children %}{{ first(item.children | first) }}{% else %}{{ item.url }}{% endif %}{% endmacro %}

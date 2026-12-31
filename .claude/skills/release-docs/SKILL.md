@@ -5,9 +5,9 @@ description: Prepare a Cyber Sentinel release — release notes with an upgrade 
 
 # Release and docs
 
-Reference: v2.5.0 (PR #39, tag on squash commit `f35c3a7`, notes `.tmp/release-v2.5.0.md`) and the `v2.5.0` section of `docs/releases.md`.
+Reference: v2.5.0 (PR #39, tag on squash commit `f35c3a7`, notes `.tmp/release-v2.5.0.md`) and `docs/releases/v2.5.0.md`.
 
-Work items live in GitHub Issues (see CLAUDE.md → *Issues and pull requests*). A release = a milestone `vX.Y.Z`: its issues are closed by PRs, each PR adds its part to `docs/releases.md`, and the release finishes that section.
+Work items live in GitHub Issues (see CLAUDE.md → *Issues and pull requests*). A release = a milestone `vX.Y.Z`: its issues are closed by PRs, each PR adds its part to `docs/releases/vX.Y.Z.md`, and the release finishes that page.
 
 ## 1. Collect what changed
 
@@ -21,23 +21,23 @@ Check the repository's Security tab (code scanning, Dependabot, secret scanning)
 
 Pick the version (semver): breaking upgrade or data migration → major; new feature → minor; fixes only → patch. Confirm with the user. Open issues left in the milestone: close, or move them to the next milestone — ask.
 
-## 2. `docs/releases.md`
+## 2. `docs/releases/index.md` and `docs/releases/vX.Y.Z.md`
 
-- Row at the top of the table: version link, type (Stable / Release / Release candidate), date (`23 November 2026` style), one-line focus.
-- `## vX.Y.Z` section above the previous one: one intro sentence (does it upgrade in place? is data lost?), then `###` per area with short bullets naming the real setting keys, tables and workflows.
-- **`### Upgrading from vA.B.C` is mandatory:** exact playbook commands with `--limit rpi5-prod` in the order that works (04.3 before 04.2 when a container needs new DB objects; 04.5 always after 04.3), new keys for `ansible/host_vars/<host>/vault.yml` (every host), host steps (reboot → Vault comes back sealed: unseal before the playbooks), manual steps in n8n (04.6 imports workflows **inactive**: list what to publish) and the AI Config UI.
+- `docs/releases/index.md` is only the list. Row at the top of the table: version link, type (Stable / Release / Release candidate), date (`23 November 2026` style), one-line focus.
+- `docs/releases/vX.Y.Z.md`, one page per version (`# vX.Y.Z`, excluded from the search like the others, entry in the `mkdocs.yml` nav): one intro sentence (does it upgrade in place? is data lost?), then `##` per area with short bullets naming the real setting keys, tables and workflows.
+- **`## Upgrading from vA.B.C` is mandatory:** exact playbook commands with `--limit rpi5-prod` in the order that works (04.3 before 04.2 when a container needs new DB objects; 04.5 always after 04.3), new keys for `ansible/host_vars/<host>/vault.yml` (every host), host steps (reboot → Vault comes back sealed: unseal before the playbooks), manual steps in n8n (04.6 imports workflows **inactive**: list what to publish) and the AI Config UI.
 - **⚠️ A CHANGE IS RELEASED ONLY WHEN ITS TESTS PASSED ON DEV AND ON UAT — ALWAYS.** No dev + UAT PASS → not in the release (move its issue to the next milestone).
-- `### Tested`: one line each for dev, UAT and prod — what was actually checked, taken from the PRs' `## Tested` sections (baseline → after, CLAUDE.md → *Testing*). A change without a dev and UAT result is not released. Never leave a placeholder in a published release; say what is still open instead.
+- `## Tested`: one line each for dev, UAT and prod — what was actually checked, taken from the PRs' `## Tested` sections (baseline → after, CLAUDE.md → *Testing*). A change without a dev and UAT result is not released. Never leave a placeholder in a published release; say what is still open instead.
 
 ## 3. Version everywhere
 
-- `README.md` and `docs/index.md`: version badge (`message=vX.Y.Z`, release URL).
+- `mkdocs.yml` → `extra.release` (home page and footer) and the badge in `README.md` (`message=vX.Y.Z`, release URL).
 - SQL headers: every `config/postgres/*.sql` changed since the last tag has its `Version:` bumped with a one-line reason.
 - `mkdocs.yml` nav if pages were added.
 
 ## 4. Docs pages
 
-Update the pages for what changed: `docs/n8n.md`, `docs/database.md`, `docs/architecture.md` (+ `docs/assets/cyber_sentinel_flow.svg`), `docs/deployment.md`, `docs/docker-compose.md`, `docs/security.md`, `docs/sandbox/`. `docs/future-roadmap.md` holds direction only: remove delivered items and keep the links to the epics. Check the site builds: MkDocs (Material) lives in a venv, not on PATH — on the Mac `~/mkdocs_venv/bin/mkdocs build --strict` (a build without warnings is required). To show the user the pages: `NO_MKDOCS_2_WARNING=1 ~/mkdocs_venv/bin/mkdocs serve -a 127.0.0.1:8000` in the background, then open `http://127.0.0.1:8000/cyber-sentinel/` (the site path comes from `site_url`; `/releases/` without the prefix is a 404) and tell the user which pages and sections changed.
+Update the pages for what changed: `docs/ai-pipeline.md`, `docs/ai-models.md`, `docs/blocklists-and-links.md`, `docs/database.md`, `docs/architecture.md` (+ `docs/assets/cyber_sentinel_flow.svg`), `docs/deployment.md`, `docs/docker-compose.md`, `docs/secrets-and-tls.md`, `docs/platforms.md`, `docs/security.md`. Long lists and commands go into collapsible blocks (`??? note`). The home page is `overrides/home.html`, its cards come from the nav. `docs/future-roadmap.md` holds direction only: remove delivered items and keep the links to the epics. Check the site builds: Zensical lives in a venv, not on PATH (`requirements-docs.txt`) — on the Mac `~/zensical_venv/bin/zensical build -s -c` (a build without warnings is required). To show the user the pages: `~/zensical_venv/bin/zensical serve -a 127.0.0.1:8000` in the background, then open `http://127.0.0.1:8000/cyber-sentinel/` (the site path comes from `site_url`; `/releases/` without the prefix is a 404) and tell the user which pages and sections changed.
 
 ## 5. Pull request
 
@@ -58,7 +58,7 @@ git ls-tree -r --name-only vX.Y.Z | grep <a file new in this release>      # pro
 
 - Tag the **merge commit SHA**, not `origin/main` and not the feature branch.
 - Never run `gh release create` before the tag exists on the right commit: without a tag it creates one on the current default branch HEAD, i.e. on the old code.
-- Notes: the `## vX.Y.Z` section of `docs/releases.md` saved as `.tmp/release-vX.Y.Z.md` (`# vX.Y.Z — <title>` and `###` → `##`). Show it to the user, then:
+- Notes: `docs/releases/vX.Y.Z.md` without its front matter saved as `.tmp/release-vX.Y.Z.md` (`# vX.Y.Z — <title>`, relative links → full URLs of the site). Show it to the user, then:
 
 ```bash
 gh release create vX.Y.Z --title "vX.Y.Z" --notes-file .tmp/release-vX.Y.Z.md

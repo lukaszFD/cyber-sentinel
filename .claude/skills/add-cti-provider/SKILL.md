@@ -24,7 +24,7 @@ Run `grill-me` style questions for anything not stated:
 
 ## 1. Secret (skip if no key)
 
-- `ansible/host_vars/*/vault.yml.example` (every host) and the vault example in `docs/deployment.md`: add `vault_<provider>_api_key: ''` with a comment on what it is for. The user adds the real value to every `host_vars/<host>/vault.yml`.
+- `ansible/host_vars/*/vault.yml.example` (every host) and the vault example in `docs/secrets-and-tls.md`: add `vault_<provider>_api_key: ''` with a comment on what it is for. The user adds the real value to every `host_vars/<host>/vault.yml`.
 - `ansible/06_1_initialize_provision_vault.yml`: add the var to `required_vars_always` and a line to the loop in `[06.1.4.1]` → path `cyber-sentinel/api-keys/<provider>/api-key`.
 - Never write the real key anywhere in the repo, an issue or a PR. To use a key in a one-off check, read it inside an Ansible task with `no_log: true` and print only the result.
 
@@ -50,7 +50,7 @@ Add each new `ai_settings` key to the settings dict, in the existing style: `min
 
 ## 5. Docs
 
-`docs/n8n.md` (what the source adds and when it is called), `docs/database.md` (new settings/tables), `docs/architecture.md` and `docs/assets/cyber_sentinel_flow.svg` if the flow changed. Release notes are done by `release-docs`.
+`docs/ai-pipeline.md` (what the source adds and when it is called), `docs/database.md` (new settings/tables), `docs/architecture.md` and `docs/assets/cyber_sentinel_flow.svg` if the flow changed. Release notes are done by `release-docs`.
 
 ## 6. Test on dev and UAT
 

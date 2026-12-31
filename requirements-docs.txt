@@ -1,0 +1,2 @@
+# Docs site: python3 -m venv ~/zensical_venv && ~/zensical_venv/bin/pip install -r requirements-docs.txt
+zensical==0.1.8

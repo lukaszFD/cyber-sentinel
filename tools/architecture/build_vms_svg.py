@@ -7,7 +7,7 @@ Drawn by build_flow_svg.py (same look, same animation); only the content is
 here. No addresses, routes, tags or firewall rules: the page is public.
 
 Usage:  python3 tools/architecture/build_vms_svg.py    (from the repo root)
-Then:   python3 tools/architecture/check_flow.py        (after mkdocs build)
+Then:   python3 tools/architecture/check_flow.py        (after zensical build)
 """
 import os
 
@@ -45,7 +45,7 @@ f.N = {
     "router": (44, 496, 210, 66, "ext", ["Router", "gives out the DNS address"], "#layouts",
                "The router tells every home device to use Pi-hole as its DNS server."),
     "inet": (44, 652, 210, 66, "ext", ["Internet", "websites · name servers"], "#layouts", "The public internet."),
-    "cti": (44, 734, 210, 66, "api", ["CTI services · Gemini", "VirusTotal · Shodan · …"], P + "n8n/#steps",
+    "cti": (44, 734, 210, 66, "api", ["CTI services · Gemini", "VirusTotal · Shodan · …"], P + "ai-pipeline/#steps",
             "The external services n8n asks about a domain or an IP."),
     "gw": (350, 124, 248, 66, "plat", ["Tailscale gateway", "end of the encrypted tunnel"], "#remote-access",
            "Receives the encrypted traffic and passes it on to Pi-hole and Nginx. The only way in from outside."),
@@ -58,8 +58,8 @@ f.N = {
     "logproc": (350, 560, 248, 56, "dns", ["dns_log_processor", "pihole.log → database"], P + "architecture/#1-dns-capture",
                 "Writes every query and its answer to the database in the app VM."),
     "nginx": (710, 124, 220, 72, "pipe", ["Nginx · TLS", "the only door to the web UIs"],
-              P + "deployment/#tls-certificates", "Every web UI is reached through Nginx over HTTPS."),
-    "n8n": (1040, 124, 230, 72, "pipe", ["n8n", "analyses every new domain"], P + "n8n/",
+              P + "secrets-and-tls/#tls-certificates", "Every web UI is reached through Nginx over HTTPS."),
+    "n8n": (1040, 124, 230, 72, "pipe", ["n8n", "analyses every new domain"], P + "ai-pipeline/",
             "The workflows: reputation, AI verdict, alerts, blocking."),
     "aiui": (710, 250, 220, 62, "cfg", ["AI Config UI", "settings · verdicts"], P + "architecture/#3-ai-configuration",
              "Settings, prompts, allow-lists and verdicts."),
@@ -69,7 +69,7 @@ f.N = {
               "Small TCP gateway: answers on the address Pi-hole has in the one-host layout."),
     "db": (1040, 380, 230, 72, "db", ["PostgreSQL + pgvector", "queries · verdicts · settings"], P + "database/",
            "The only database."),
-    "vault": (1360, 124, 208, 72, "sbx", ["HashiCorp Vault", "API keys · passwords · CA"], P + "deployment/#secrets",
+    "vault": (1360, 124, 208, 72, "sbx", ["HashiCorp Vault", "API keys · passwords · CA"], P + "secrets-and-tls/#secrets",
               "All secrets. This VM has no address on the home network."),
     "unseal": (1360, 250, 208, 62, "sbx", ["Unseal service", "encrypted unseal keys"], INFRA,
                "Opens Vault once after every start."),

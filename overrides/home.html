@@ -1,0 +1,59 @@
+{% extends "main.html" %}
+{% import "partials/cs-link.html" as cs %}
+{#- Home page. Headline and lead: docs/index.md. Cards: the nav in mkdocs.yml. -#}
+{% block extrahead %}<style>.md-main__inner{margin-top:0}</style>{% endblock %}
+{% block site_nav %}
+  <div class="md-sidebar md-sidebar--primary cs-home-nav" data-md-component="sidebar" data-md-type="navigation">
+    <div class="md-sidebar__scrollwrap"><div class="md-sidebar__inner">{% include "partials/nav.html" %}</div></div>
+  </div>
+{% endblock %}
+{% block container %}
+<div class="cs-home" data-md-component="content">
+  <a id="__skip" tabindex="-1"></a>
+  <section class="cs-hero">
+    <a class="cs-badge" href="{{ 'releases/' | url }}"><span class="cs-dot"></span>{{ config.extra.release }} &middot; amd64 and arm64</a>
+    {{ page.content }}
+    <div class="cs-actions">
+      <a class="cs-btn cs-btn--main" href="{{ 'deployment/' | url }}">Deploy in 2 steps {% include ".icons/lucide/arrow-right.svg" %}</a>
+      <a class="cs-btn" href="{{ 'architecture/' | url }}">See how it works</a>
+    </div>
+  </section>
+
+  {% set steps = [
+    ("server", "Pi-hole", "Every device at home asks Pi-hole. New domains from its log go into a queue; well-known ones are skipped."),
+    ("globe", "Threat intel", "VirusTotal and Shodan look at the address first. If VirusTotal finds something, ThreatFox, URLhaus and urlscan.io are asked too."),
+    ("funnel", "Rules", "Fixed rules in the database turn the answers into a score from 1 to 5. Clean domains stop here and never reach the AI."),
+    ("brain", "AI verdict", "Gemini reviews the evidence and explains the score. It can move it only within a limit you set, one point by default."),
+    ("shield-x", "Block or alert", "A high score sends you an e-mail. Enough VirusTotal detections put the domain on Pi-hole's denylist.")
+  ] %}
+  <section class="cs-pipe" aria-label="The path of a domain">
+    <div class="cs-pipe__steps">
+      {% for icon, name, text in steps %}
+        <button type="button" class="cs-step" aria-pressed="{{ 'true' if loop.first else 'false' }}" data-label="0{{ loop.index }} / {{ name }}:" data-text="{{ text | e }}">
+          <span class="cs-step__icon">{% include ".icons/lucide/" ~ icon ~ ".svg" %}</span><span>{{ name }}</span>
+        </button>
+        {% if not loop.last %}<span class="cs-chev" aria-hidden="true">{% include ".icons/lucide/chevron-right.svg" %}</span>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="cs-pipe__info">
+      <span class="cs-bullet"></span>
+      <p aria-live="polite"><b>01 / {{ steps[0][1] }}:</b> <span>{{ steps[0][2] }}</span></p>
+      <small>Click any step</small>
+    </div>
+  </section>
+
+  {% set icons = {"How it works": "code-xml", "Deploy": "rocket", "Project": "shield"} %}
+  <section class="cs-cards">
+    {% for item in nav.items if item.children %}
+      <div class="cs-card-nav">
+        <h2><span class="cs-tile">{% include ".icons/lucide/" ~ icons[item.title] ~ ".svg" %}</span>{{ item.title }}</h2>
+        <ul>
+          {% for sub in item.children %}
+            <li><a href="{{ cs.first(sub) | trim | url }}"><span>{{ sub.title }}</span>{% include ".icons/lucide/arrow-right.svg" %}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

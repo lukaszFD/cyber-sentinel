@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks for the animated diagrams (#101). Run after `mkdocs build`.
+"""Checks for the animated diagrams (#101). Run after `zensical build`.
 
   python3 tools/architecture/check_flow.py [site_dir]
 
@@ -70,7 +70,7 @@ def check(b, name, builder, page_name):
     # 2. XML and structure — of the SVG the built site serves
     site_svg = os.path.join(SITE, "assets", name)
     if not os.path.exists(site_svg):
-        result(False, f"{site_svg} missing (run: .venv/bin/mkdocs build --strict)")
+        result(False, f"{site_svg} missing (run: zensical build -s -c)")
         return
     svg = ET.parse(site_svg).getroot()
     nodes = {g.get("data-node") for g in svg.iter("{http://www.w3.org/2000/svg}g") if g.get("data-node")}
@@ -91,7 +91,7 @@ def check(b, name, builder, page_name):
     # 3. links resolve in the built site
     arch = os.path.join(SITE, page_name, "index.html")
     if not os.path.exists(arch):
-        result(False, f"built site not found at {SITE} (run: .venv/bin/mkdocs build --strict)")
+        result(False, f"built site not found at {SITE} (run: zensical build -s -c)")
     else:
         base = f"https://site.invalid/{page_name}/"
         broken = []

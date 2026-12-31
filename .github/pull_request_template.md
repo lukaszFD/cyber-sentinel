@@ -11,7 +11,7 @@ Closes #
 - [ ] SQL idempotent (re-run on an existing install, no data loss)
 - [ ] Images pinned in `images.yml` (amd64 + arm64)
 - [ ] No secrets in workflow JSON, `env.j2` or the repo; n8n workflows exported
-- [ ] `docs/` updated; `docs/releases.md` entry (with an upgrade step if needed)
+- [ ] `docs/` updated; `docs/releases/vX.Y.Z.md` entry (with an upgrade step if needed)
 
 ## Tested
 | Environment | Tested | What ran (test / playbooks, commit) | Baseline | After |

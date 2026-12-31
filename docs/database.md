@@ -1,12 +1,12 @@
 # Database
 
-One PostgreSQL 16 instance (`postgres_db`) with the `pgvector` and `pg_cron` extensions. Database `cyber_intelligence`, three schemas:
+One PostgreSQL 16 instance (`postgres_db`) with the `pgvector` and `pg_cron` extensions. Database `cyber_intelligence`, four schemas:
 
 | Schema | Holds | Written by |
 |---|---|---|
 | `cyber_sentinel` | DNS traffic, CTI results and verdicts — the data | `dns_log_processor`, n8n |
 | `cyber_sentinel_ai` | Everything that drives the AI pipeline — settings, prompts, allow-lists, audit, vector memory | AI Config UI, n8n, Tranco sync |
-| `cyber_sentinel_sandbox` | What the browser sandbox saw until v2.7.0 — requests, DNS, observables, CTI checks ([Data & CTI](sandbox/data.md)) | n8n *Sandbox Scan* (`sandbox_log_processor` until v2.7.0) |
+| `cyber_sentinel_sandbox` | What the browser sandbox saw until v2.7.0 — requests, DNS, observables, CTI checks ([details](blocklists-and-links.md#checks-of-stored-data)) and link checks | n8n *Sandbox Scan* (`sandbox_log_processor` until v2.7.0) |
 | `cyber_sentinel_dw` | Long-term daily facts — verdicts, DNS counts, API calls, prompt texts — kept after the 3-month retention and verdict resets | pg_cron job `dw_load_recent` |
 
 The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/postgres) and is applied in this order. Every file is idempotent and re-runs on each deployment.
@@ -207,3 +207,20 @@ SELECT * FROM cyber_sentinel.v_partition_info;
 SELECT * FROM cyber_sentinel.partition_maintenance_log ORDER BY executed_at DESC LIMIT 20;
 SELECT * FROM cron.job_run_details ORDER BY start_time DESC LIMIT 20;
 ```
+
+## Sandbox tables
+
+??? note "The old sandbox tables"
+
+    The browser sandbox left the stack in v2.7.0; its history stays in `cyber_sentinel_sandbox`, created by `db_sandbox.sql`. Only the check results and `adhoc_scans` ([link checks](blocklists-and-links.md#check-a-link)) still change.
+
+    | Object | Content | Retention |
+    |---|---|---|
+    | `url_events` | One row per mitmproxy record: all fields of `urls.jsonl`, headers and upstream TLS as `jsonb`, `is_navigation` | Monthly partitions, 3 months |
+    | `dns_queries` | Sandbox Pi-hole queries and answers (`query`, `reply`, `cached`) | Monthly partitions, 3 months |
+    | `observables` | Unique `host`, `ip`, `url`, `sha256`: first / last seen, count, status, verdict, urlscan state | Kept |
+    | `observable_checks` | Every lookup: provider, outcome (`hit`, `no_hit`, `pending`, `error`), summary, report link, details | Kept |
+    | `ingest_state` | Read position of each log | — |
+    | `v_pending_checks` | Queue: never checked, seen again after `sandbox_recheck_days`, or a private scan waiting for its result | — |
+    | `v_sessions` / `v_event_sessions` | Traffic split into sessions by a pause longer than `sandbox_session_gap_minutes` | — |
+    | `v_latest_checks`, `v_urlscan_budget` | Latest result per provider; private scans used today | — |

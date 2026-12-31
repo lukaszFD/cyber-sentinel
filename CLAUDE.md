@@ -25,7 +25,7 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
   - `postgres/` — schema SQL (`db_deployment.sql`, partitioning/retention, `db_ai_pipeline.sql`, `db_blocklists.sql`, `db_sandbox.sql`, AI config editor).
   - `pihole/`, `unbound/`.
 - `.db/` — SSH tunnel to Postgres, split by OS: `.db/mac/` and `.db/linux/` (`pg_tunnel.sh dev|prod`, `db_dev.sh`, `db_prod.sh`; Mac also has `pgadmin-servers.json`), plus shared ad-hoc SQL. See `.db/README.md`.
-- `docs/` + `mkdocs.yml` — MkDocs Material site published to https://lukaszfd.github.io/cyber-sentinel/.
+- `docs/` + `overrides/` + `mkdocs.yml` — docs site built with Zensical (reads `mkdocs.yml`; version in `requirements-docs.txt`), published to https://lukaszfd.github.io/cyber-sentinel/. Every release has its own page in `docs/releases/`.
 - `tests/` — pytest for `dns_log_processor` (`pytest` from the repo root; `tests/requirements.txt` hash-pinned). Runs in CI and inside the real images on dev/UAT.
 - `.github/workflows/` — CI (`ci.yml`: SQL migration test, clean DB + re-run, and Python unit tests, on every PR), CodeQL, Trivy, OpenSSF Scorecard (`.trivyignore` holds accepted findings).
 
@@ -70,7 +70,7 @@ Nothing is merged to `main` untested on dev and UAT. A step that could not be te
 - Stack must work on both `amd64` and `arm64`.
 - Schema changes go into the matching `config/postgres/*.sql` file and must stay idempotent (re-runnable deploys).
 - n8n workflows are edited in the n8n UI and exported to `config/n8n/workflows/`; keep credentials out of the JSON.
-- When behaviour changes, update the related page in `docs/` (and `docs/releases.md` for a release).
+- When behaviour changes, update the related page in `docs/` (and `docs/releases/vX.Y.Z.md` for a release).
 - Never commit secrets, `.env`, `ansible/.vault_pass` or decrypted vault files.
 
 ## Issues and pull requests

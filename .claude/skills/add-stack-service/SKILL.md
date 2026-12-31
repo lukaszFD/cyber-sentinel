@@ -30,7 +30,7 @@ Add `repo:tag@sha256:<index digest>`. If `linux/arm64` is missing, stop and tell
 
 ## 3. Secrets — HashiCorp Vault (mandatory)
 
-- New passwords/keys: `vault_<svc>_…` in every `ansible/host_vars/<host>/vault.yml` (generated passwords: `ansible/tools/vault_add_password.sh`), listed in each `vault.yml.example` and `docs/deployment.md`, provisioned to HashiCorp Vault in `ansible/06_1_initialize_provision_vault.yml`. Letters and digits only for anything that ends up in SQL or `.env`.
+- New passwords/keys: `vault_<svc>_…` in every `ansible/host_vars/<host>/vault.yml` (generated passwords: `ansible/tools/vault_add_password.sh`), listed in each `vault.yml.example` and `docs/secrets-and-tls.md`, provisioned to HashiCorp Vault in `ansible/06_1_initialize_provision_vault.yml`. Letters and digits only for anything that ends up in SQL or `.env`.
 - `ansible/templates/env.j2` only for what the container needs at start-up and cannot read from Vault.
 
 ## 4. Nginx TLS (mandatory for any UI)
@@ -61,4 +61,4 @@ cd ansible && ansible-playbook -i hosts.ini 00_main.yml --limit vm-prox-dev
 
 ## 7. Docs
 
-`docs/docker-compose.md` (service, image, IP, volumes, limits), `docs/architecture.md` + flow SVG if relevant, `docs/releases.md` entry with the upgrade steps, `.trivyignore` only with a written justification for each accepted finding.
+`docs/docker-compose.md` (service, image, IP, volumes, limits), `docs/architecture.md` + flow SVG if relevant, `docs/releases/vX.Y.Z.md` entry with the upgrade steps, `.trivyignore` only with a written justification for each accepted finding.

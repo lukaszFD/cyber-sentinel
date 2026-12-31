@@ -1,0 +1,20 @@
+{#- Header of every page: brand, the four sections, search. -#}
+{% import "partials/cs-link.html" as cs %}
+<header class="md-header cs-header" data-md-component="header">
+  <nav class="md-header__inner cs-header__inner" aria-label="{{ lang.t('header') }}">
+    <label class="md-header__button md-icon cs-menu" for="__drawer">
+      {% include ".icons/material/menu.svg" %}
+      <span class="md-visually-hidden">{{ lang.t('nav') }}</span>
+    </label>
+    <a href="{{ nav.homepage.url | url }}" class="cs-brand" data-md-component="logo" aria-label="{{ config.site_name }}">
+      <span class="cs-tile">{% include ".icons/lucide/shield.svg" %}</span>
+      <span>{{ config.site_name }}</span>
+    </a>
+    <div class="cs-tabs">
+      {% for item in nav.items %}
+        <a href="{{ cs.first(item) | trim | url }}" class="cs-tab{% if item.active %} cs-tab--active{% endif %}"{% if item.active %} aria-current="true"{% endif %}>{{ item.title }}</a>
+      {% endfor %}
+    </div>
+    <div class="cs-search">{% include "partials/search.html" %}</div>
+  </nav>
+</header>
