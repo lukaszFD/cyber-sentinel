@@ -637,6 +637,29 @@ SETTING_HELP = {
         "raise": "1 — e-mail on.",
         "lower": "0 — hits only on the Sandbox page.",
     },
+    "retro_hunt_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10, "switch": True,
+        "label": "Search old DNS queries for new threats",
+        "what": "Once a day the domains ThreatFox listed in the last week are looked up in the DNS queries that are "
+                "already stored. A match means that a device asked for a domain before it was known to be malicious. "
+                "Matches are e-mailed once and listed on the page Retro hunt; nothing is blocked.",
+        "raise": "On — you hear about past contacts with one request a day.",
+        "lower": "Off — a domain is only judged when it is asked for.",
+    },
+    "retro_hunt_days": {
+        "min": 1, "max": 120, "integer": True, "stage": 10,
+        "label": "Search back (days)",
+        "what": "How old a DNS query may be. Queries are kept for about three months.",
+        "raise": "Older contacts are found as well.",
+        "lower": "Only recent contacts are reported.",
+    },
+    "retro_hunt_min_confidence": {
+        "min": 0, "max": 100, "integer": True, "stage": 10,
+        "label": "Only entries with confidence from (0-100)",
+        "what": "ThreatFox gives each entry a confidence. Entries below this number are ignored.",
+        "raise": "Fewer false alarms; uncertain entries are missed.",
+        "lower": "More matches, also from uncertain entries.",
+    },
     "adhoc_scan_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10,
         "label": "Check links pasted on the Sandbox page",
@@ -852,6 +875,7 @@ NAV_GROUPS = [
                  ("verdicts_page", "Verdicts", ("verdict",)),
                  ("review_page", "Review verdicts", ()),
                  ("recon_page", "Deep recon", ("recon_",)),
+                 ("retro_page", "Retro hunt", ()),
                  ("api_usage_page", "API usage", ()),
                  ("audit_page", "Change log", ())]),
     ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
@@ -1211,6 +1235,7 @@ def _validate_settings(values):
 DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
     "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
+    "retro_hunt_days": "retro_hunt_enabled", "retro_hunt_min_confidence": "retro_hunt_enabled",
     "unblock_daily_limit": "unblock_review_enabled", "unblock_min_age_days": "unblock_review_enabled",
     "unblock_keep_days": "unblock_review_enabled",
     "urlscan_search_days": "urlscan_search_enabled",
@@ -2380,6 +2405,24 @@ def _urlscan_link(url):
 
 
 app.jinja_env.filters["urlscan_link"] = _urlscan_link
+
+
+@app.route("/retro-hunt")
+@login_required
+def retro_page():
+    """Domains that ThreatFox listed after a device had asked for them (#210). Read-only."""
+    with db(readonly=True) as conn:
+        if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.retro_hits') IS NOT NULL AS ok").fetchone()["ok"]:
+            flash("Retro hunt arrives with db_retro_hunt.sql — run playbooks 04.3 and 04.5.", "error")
+            return render_template("retro.html", ready=False)
+        settings = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'retro_hunt_')").fetchall()}
+        rows = conn.execute(
+            "SELECT *, found_at AT TIME ZONE 'Europe/Warsaw' AS found, listed_at AT TIME ZONE 'Europe/Warsaw' AS listed "
+            "FROM retro_hits ORDER BY found_at DESC, queries - blocked DESC, id LIMIT 200").fetchall()
+        last = conn.execute("SELECT max(called_at) AT TIME ZONE 'Europe/Warsaw' AS at FROM api_call_log "
+                            "WHERE caller = 'retro_hunt' AND outcome = 'ok'").fetchone()["at"]
+    return render_template("retro.html", ready=True, settings=settings, rows=rows, last=last)
 
 
 @app.route("/recon", methods=["GET", "POST"])

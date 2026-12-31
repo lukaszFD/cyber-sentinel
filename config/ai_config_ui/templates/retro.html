@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Retro hunt{% endblock %}
+{% block content %}
+<h1>Retro hunt</h1>
+{% if ready %}
+<p class="muted">Domains that ThreatFox listed after a device in your network had asked for them. Searched once a day in the queries of the last {{ settings.retro_hunt_days|num }} days; nothing is blocked. Change it in <a href="{{ url_for('settings_page') }}#stage-10">Pipeline settings</a>.
+{% if settings.retro_hunt_enabled == 1 %}<span class="tag ok">ON</span>{% else %}<span class="tag">OFF</span>{% endif %} Last search: {{ last|dt if last else 'never' }}</p>
+<section class="card">
+  <table class="list">
+    <thead><tr><th>Found</th><th>Domain</th><th>Malware</th><th>Listed since</th><th>Queries</th><th>Devices</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr data-hit="{{ r.id }}">
+        <td class="nowrap small">{{ r.found|dt }}</td>
+        <td class="mono">{{ r.domain }}{% if r.ioc != r.domain %}<div class="muted small">listed: {{ r.ioc }}</div>{% endif %}
+          {% if r.ioc_id %}<div class="small"><a href="https://threatfox.abuse.ch/ioc/{{ r.ioc_id|urlencode }}/" target="_blank" rel="noopener noreferrer">ThreatFox</a></div>{% endif %}</td>
+        <td class="small">{{ r.malware or 'unknown' }}<div class="muted">{{ r.threat_type or '' }}</div><div class="muted">confidence {{ r.confidence }}</div></td>
+        <td class="nowrap small">{{ r.listed|dt if r.listed else '—' }}</td>
+        <td class="small"><span class="mono">{{ r.queries }}</span>{% if r.queries and r.blocked >= r.queries %} <span class="tag ok">all blocked</span>{% elif r.blocked %} <span class="tag warn">{{ r.blocked }} blocked</span>{% else %} <span class="tag bad">not blocked</span>{% endif %}
+          <div class="muted nowrap">{{ r.first_query|dt }}</div><div class="muted nowrap">{{ r.last_query|dt }}</div></td>
+        <td class="mono small">{% for ip, n in r.clients|dictsort %}<div>{{ ip }} ({{ n }})</div>{% endfor %}</td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="muted">No match so far.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">What to do with a match: look at the device and at the time of the query. A blocked query did not reach the domain.</p>
+</section>
+{% endif %}
+{% endblock %}

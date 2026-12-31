@@ -457,6 +457,16 @@ WITH d AS (
               WHERE c.hour >= date_trunc('hour', p_now) - interval '24 hours' AND c.hour < date_trunc('hour', p_now)
               GROUP BY c.provider HAVING sum(c.seen) > sum(c.planned) * 1.2 + 10) x
     GROUP BY d.today
+    UNION ALL
+    -- Domains that turned out to be malicious after a device asked for them (#210).
+    SELECT 'retro_hunt', d.today,
+           count(*) || ' domain(s), now listed by ThreatFox: '
+           || string_agg(replace(x.domain, '.', '[.]') || ' (' || COALESCE(x.malware, 'malware') || ')', ', ' ORDER BY x.n) FILTER (WHERE x.n <= 5)
+           || '. Devices: page Retro hunt.'
+    FROM d, (SELECT r.domain, r.malware, row_number() OVER (ORDER BY r.queries - r.blocked DESC, r.domain) AS n
+               FROM cyber_sentinel_ai.retro_hits r
+              WHERE r.found_at > p_now - interval '24 hours' AND r.found_at <= p_now) x
+    GROUP BY d.today
 )
 INSERT INTO cyber_sentinel_ai.health_alert_log (check_name, day, detail)
 SELECT check_name, day, detail FROM problems

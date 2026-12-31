@@ -28,6 +28,8 @@
 #               6. db_dw.sql                    — long-term facts, labels, alerts
 #               7. db_prompt_eval.sql           — golden set and prompt tests
 #               8. db_unblock.sql               — unblock proposals
+#               9. db_retro_hunt.sql            — search of old DNS queries (runs
+#                                                 before db_dw.sql)
 #
 # Depends on: - Playbook 04.2 (postgres_db container running, built from
 #               Dockerfile.postgres with pg_cron preloaded)
@@ -62,6 +64,7 @@
       - { name: "dw",           src: "db_dw.sql" }
       - { name: "prompt_eval",  src: "db_prompt_eval.sql" }
       - { name: "unblock",      src: "db_unblock.sql" }
+      - { name: "retro_hunt",   src: "db_retro_hunt.sql" }
 
   tasks:
     # ============================================================
@@ -180,6 +183,17 @@
           register: pg_sandbox_result
           until: (pg_sandbox_result.rc | default(-1)) == 0
           retries: 10
+          delay: 10
+
+        # Search of old DNS queries (#210): db_dw.sql reads its table for the alerts.
+        - name: "[04.3.1.12] Execute retro hunt script (db_retro_hunt.sql)"
+          ansible.builtin.shell:
+            cmd: |
+              echo "--- Retro hunt Execution Date: $(date) ---" >> {{ postgres_init_log }}
+              docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_retro_hunt_rendered.sql >> {{ postgres_init_log }} 2>&1
+          register: pg_retro_result
+          until: (pg_retro_result.rc | default(-1)) == 0
+          retries: 3
           delay: 10
 
         # Long-term facts (#74). Reads every schema above, so it runs last;

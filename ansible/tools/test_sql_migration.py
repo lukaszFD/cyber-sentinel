@@ -54,6 +54,7 @@ SCRIPTS = [
     ("04.3", "db_ai_pipeline.sql"),
     ("04.3", "db_blocklists.sql"),
     ("04.3", "db_sandbox.sql"),
+    ("04.3", "db_retro_hunt.sql"),
     ("04.3", "db_dw.sql"),
     ("04.3", "db_prompt_eval.sql"),
     ("04.3", "db_unblock.sql"),
