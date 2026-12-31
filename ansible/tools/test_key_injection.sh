@@ -19,7 +19,7 @@ case "${1:-}" in
   *) echo "usage: $0 dev [--gemini]" >&2; exit 99 ;;
 esac
 echo "== key injection on dev — $(date '+%Y-%m-%d %H:%M:%S')"
-ssh -o BatchMode=yes "$DEV_APP" bash -s -- "${2:-}" <<'REMOTE'
+ssh -o BatchMode=yes "$DEV_APP" bash -s -- "${2:-none}" <<'REMOTE'
 set -uo pipefail
 gemini="$1"; failed=0
 ok() { if [ "$2" = 1 ]; then echo "$1 PASS  $3"; else echo "$1 FAIL  $3"; failed=$((failed+1)); fi; }
@@ -32,8 +32,9 @@ found() { grep -oFf "$keys" | sort -u | wc -l | tr -d ' '; }
 n=$(docker exec -e N8N_RUNNERS_BROKER_PORT=5691 n8n-server sh -c '
   n8n export:credentials --all --decrypted --output=/run/n8n/c.json >/dev/null 2>&1; node -e "
   const c=JSON.parse(require(\"fs\").readFileSync(\"/run/n8n/c.json\",\"utf8\")).find(x=>x.type===\"hashiCorpVaultApi\").data;
-  (async()=>{for(const p of [\"virustotal\",\"abuse/api-key\",\"urlscanio/api-key\",\"github/blocklists\",\"gemini/home-network-guardian\"])for(const v of [0,1,2,3,4,5,6,7,8,9,10,11,12]){
-    const r=await fetch(c.url+\"/v1/secret/data/cyber-sentinel/api-keys/\"+p+\"?version=\"+v,{headers:{\"X-Vault-Token\":c.token}});console.log(r.status,await r.text())}})()"
+  (async()=>{for(const p of [\"virustotal\",\"abuse/api-key\",\"urlscanio/api-key\",\"github/blocklists\",\"gemini/home-network-guardian\"]){let v=0;do{
+    const r=await fetch(c.url+\"/v1/secret/data/cyber-sentinel/api-keys/\"+p+\"?version=\"+v,{headers:{\"X-Vault-Token\":c.token}});const t=await r.text();console.log(r.status,t);
+    if(v===0)v=JSON.parse(t).data?.metadata?.version??1;v--}while(v>0)}})()"
   rm -f /run/n8n/c.json' </dev/null 2>/dev/null > "$keys.v"; grep -c '^200' "$keys.v"; found < "$keys.v"; rm -f "$keys.v")
 ok J1 "$([ "$(sed -n 1p <<<"$n")" -gt 0 ] && [ "$(sed -n 2p <<<"$n")" = 0 ] && echo 1)" "Vault answers read: $(sed -n 1p <<<"$n"), different keys in them: $(sed -n 2p <<<"$n")"
 n=$({ docker exec -e N8N_RUNNERS_BROKER_PORT=5691 n8n-server sh -c 'n8n export:credentials --all --decrypted --output=/run/n8n/c.json >/dev/null 2>&1; cat /run/n8n/c.json; rm -f /run/n8n/c.json; env' </dev/null; docker inspect n8n-server; } 2>/dev/null | found)
