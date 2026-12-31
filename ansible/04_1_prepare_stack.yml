@@ -16,7 +16,7 @@
 # Outputs:    Fully populated {{ remote_deploy_base }} tree containing:
 #               - docker-compose YAML (rendered — contains Jinja2)
 #               - Dockerfiles for custom images (postgres,
-#                 log_processor, vault unsealer)
+#                 log_processor)
 #               - ai_config_ui/ build context (AI config editor)
 #               - Service configs (unbound)
 #               - Pi-hole log directory (read by dns_log_processor)
@@ -124,22 +124,21 @@
         owner: "{{ deployment_user }}"
         mode: '0644'
 
-    # vault_unsealer is disabled in docker-compose-cyber-sentinel.yml
-    # (commented out, [SVC.SECRETS.UNSEALER]); these two files are staged
-    # so re-enabling the service needs no change here.
-    - name: "[04.1.2.6] Copy Dockerfile for Vault auto-unsealer"
+    - name: "[04.1.2.6] Copy requirements of the log processor"
       ansible.builtin.copy:
-        src: "{{ main_repo_source_dir }}/config/hcv/Dockerfile.unsealer"
-        dest: "{{ remote_deploy_base }}/Dockerfile.unsealer"
+        src: "{{ main_repo_source_dir }}/config/dns/requirements-log-processor.txt"
+        dest: "{{ remote_deploy_base }}/requirements-log-processor.txt"
         owner: "{{ deployment_user }}"
         mode: '0644'
 
-    - name: "[04.1.2.7] Copy Vault auto-unsealer Python script"
-      ansible.builtin.copy:
-        src: "{{ main_repo_source_dir }}/config/hcv/unsealer.py"
-        dest: "{{ remote_deploy_base }}/unsealer.py"
-        owner: "{{ deployment_user }}"
-        mode: '0644'
+    # The old container that unsealed Vault with keys in its environment.
+    - name: "[04.1.2.7] Remove leftovers of the old Vault unsealer"
+      ansible.builtin.file:
+        path: "{{ remote_deploy_base }}/{{ item }}"
+        state: absent
+      loop:
+        - "Dockerfile.unsealer"
+        - "unsealer.py"
 
     # Build context of the ai-config-ui service (compose:
     # build.context ./ai_config_ui). Source only, no secrets — those

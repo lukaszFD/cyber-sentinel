@@ -15,6 +15,7 @@ updates:
     directories:
       - "/"
       - "/config/ai_config_ui"
+      - "/config/dns"
       - "/ansible/tools"
       - "/tests"
     schedule:
@@ -36,7 +37,6 @@ updates:
     directories:
       - "/config/ai_config_ui"
       - "/config/dns"
-      - "/config/hcv"
       - "/config/postgres"
     schedule:
       interval: "weekly"

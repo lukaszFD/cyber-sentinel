@@ -20,7 +20,7 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 - `config/` — per-service config copied to the host:
   - `ai_config_ui/` — Flask app for editing AI pipeline config (`app.py`, `live_lookup.py`).
   - `dns/` — `log_processor.py` that ships Pi-hole's query log (`pihole.log`) to Postgres.
-  - `hcv/` — Vault auto-unsealer.
+  - `hcv/` — `cs_pki_renew.py`, daily renewal of the TLS certificates from Vault.
   - `n8n/workflows/` — exported n8n workflows (JSON).
   - `postgres/` — schema SQL (`db_deployment.sql`, partitioning/retention, `db_ai_pipeline.sql`, `db_blocklists.sql`, `db_sandbox.sql`, AI config editor).
   - `pihole/`, `unbound/`.

@@ -8,7 +8,7 @@
 # compiler or libpq-dev is needed in the image.
 # ============================================================
 
-FROM python:3.15-slim
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -18,7 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# pip itself is not needed at runtime and brings old bundled libraries.
+RUN pip install --no-deps --require-hashes -r requirements.txt \
+    && pip uninstall -y pip
 
 COPY app.py live_lookup.py link_reduce.py ./
 COPY templates/ templates/

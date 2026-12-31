@@ -19,11 +19,32 @@
 ARG PGVECTOR_IMAGE
 FROM ${PGVECTOR_IMAGE}
 
-# The version comes from the pinned base's PostgreSQL repository.
-# hadolint ignore=DL3008
+# Debian's security updates the base image does not have yet. PostgreSQL and
+# pgvector stay at the version of the pinned base (hold); Debian 12 keeps
+# glibc 2.36, so collations do not change. Runs again when the base changes.
+# The version of pg_cron comes from the base's PostgreSQL repository.
+# hadolint ignore=DL3005,DL3008
 RUN apt-get update \
+    && apt-mark hold postgresql-16 postgresql-client-16 postgresql-16-pgvector \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-mark unhold postgresql-16 postgresql-client-16 postgresql-16-pgvector \
     && apt-get install -y --no-install-recommends postgresql-16-cron \
     && rm -rf /var/lib/apt/lists/*
+
+# gosu in the base is built with an old Go (29 known vulnerabilities). The
+# entrypoint only needs "gosu <user> <command>", which setpriv does as well.
+# Another path on purpose: scanners keep reporting a file that is overwritten.
+RUN rm /usr/local/bin/gosu \
+    && printf '%s\n' \
+      '#!/bin/sh' \
+      '# gosu <user> <command> [args]: the user, its groups and its home directory' \
+      'set -eu' \
+      'user=$1; shift' \
+      'HOME=$(getent passwd "$user" | cut -d: -f6); export HOME' \
+      'exec setpriv --reuid "$user" --regid "$user" --init-groups -- "$@"' \
+      > /usr/bin/gosu \
+    && chmod 755 /usr/bin/gosu \
+    && [ "$(gosu postgres id -un)" = postgres ]
 
 # Trivy DS-0026 (no HEALTHCHECK defined). Same check as the one already
 # defined at the compose level (docker-compose-cyber-sentinel.yml's
