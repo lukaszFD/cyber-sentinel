@@ -36,19 +36,24 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.retro_hits (
 );
 CREATE INDEX IF NOT EXISTS idx_retro_hits_found ON cyber_sentinel_ai.retro_hits (found_at DESC);
 
--- p_iocs: [{"id", "type": "domain"|"url", "host", "malware", "threat_type",
---           "confidence", "first_seen"}]. Returns what is new. A domain found
+-- p_iocs: [{"id", "type": "domain"|"url", "host", "whole_host", "malware",
+--           "threat_type", "confidence", "first_seen"}]. whole_host = false:
+-- the entry is one page of the host. On a shared platform (the list of
+-- allow-list exclusions, e.g. githubusercontent.com) that says nothing about
+-- the host, so such an entry is left out. Returns what is new. A domain found
 -- before gets fresh numbers and is not returned again.
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.retro_hunt(p_iocs JSONB)
 RETURNS TABLE (domain TEXT, malware TEXT, queries INT)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 WITH ioc AS MATERIALIZED (
     SELECT DISTINCT ON (host) host, type, id, malware, threat_type, confidence, first_seen
-    FROM (SELECT lower(rtrim(x->>'host', '.')) AS host, x->>'type' AS type, x->>'id' AS id, left(x->>'malware', 100) AS malware,
+    FROM (SELECT lower(rtrim(x->>'host', '.')) AS host, x->>'type' AS type, COALESCE((x->>'whole_host')::boolean, true) AS whole_host, x->>'id' AS id, left(x->>'malware', 100) AS malware,
                  left(x->>'threat_type', 100) AS threat_type, (x->>'confidence')::int AS confidence,
                  (x->>'first_seen')::timestamptz AS first_seen
           FROM jsonb_array_elements(p_iocs) x) i
     WHERE host LIKE '%.%' AND confidence >= cyber_sentinel_ai.setting('retro_hunt_min_confidence')
+      AND (whole_host OR NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.domain_allowlist_exclusions e
+                                     WHERE e.domain = ANY (cyber_sentinel_ai.domain_suffixes(host))))
     ORDER BY host, (type = 'domain') DESC, first_seen
 ), asked AS MATERIALIZED (
     SELECT q.domain, q.source_ip, min(q."timestamp") AS first_query, max(q."timestamp") AS last_query,

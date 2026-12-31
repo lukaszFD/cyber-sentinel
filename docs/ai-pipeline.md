@@ -120,7 +120,7 @@ After *Unblock* the workflow removes the entry within a few minutes, but only on
 
 A domain is often recognised as malicious only days after a device asked for it. Every night *Retro Hunt* fetches the ThreatFox entries of the last 7 days with one request and looks for them in the stored DNS queries.
 
-- A `domain` entry also matches its subdomains, a `url` entry only its host. IP addresses are not compared: on shared servers they would give false alarms.
+- A `domain` entry also matches its subdomains, a `url` entry only its host. An entry for a single page on a shared platform such as `raw.githubusercontent.com` is ignored. IP addresses are not compared: on shared servers they would give false alarms.
 - Left out: allow-listed domains, [excluded devices](database.md#schema-cyber_sentinel_ai), entries with a confidence below `retro_hunt_min_confidence` (75).
 - `retro_hunt_days` (90) limits how far back it looks. `retro_hunt_enabled = 0` switches it off.
 
