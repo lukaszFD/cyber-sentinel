@@ -440,6 +440,23 @@ WITH d AS (
     FROM d, cyber_sentinel_ai.host_status h
     WHERE h.expires_at IS NULL
       AND COALESCE(h.ok_at, '-infinity') < p_now - interval '3 days'
+    UNION ALL
+    -- Something in n8n wanted to reach an address that is not allowed (#83).
+    SELECT 'egress_denied', d.today,
+           sum(x.n) || ' request(s) of n8n refused: ' || string_agg(x.host, ', ' ORDER BY x.n DESC, x.host) || '.'
+    FROM d, (SELECT l.host, count(*) AS n FROM cyber_sentinel_ai.egress_log l
+              WHERE l.denied IS NOT NULL AND l.at > p_now - interval '24 hours' AND l.at <= p_now
+              GROUP BY l.host ORDER BY 2 DESC LIMIT 5) x
+    GROUP BY d.today
+    UNION ALL
+    -- More requests left n8n than its workflows logged. Retries explain a few.
+    SELECT 'egress_unlogged', d.today,
+           string_agg(format('%s: %s sent, %s logged', x.provider, x.seen, x.planned), '; ' ORDER BY x.provider) || '.'
+    FROM d, (SELECT c.provider, sum(c.seen) AS seen, sum(c.planned) AS planned
+               FROM cyber_sentinel_ai.v_egress_compare c
+              WHERE c.hour >= date_trunc('hour', p_now) - interval '24 hours' AND c.hour < date_trunc('hour', p_now)
+              GROUP BY c.provider HAVING sum(c.seen) > sum(c.planned) * 1.2 + 10) x
+    GROUP BY d.today
 )
 INSERT INTO cyber_sentinel_ai.health_alert_log (check_name, day, detail)
 SELECT check_name, day, detail FROM problems

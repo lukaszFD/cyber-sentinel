@@ -67,6 +67,7 @@
         - "n8n_data"                                   # n8n workflows + credentials volume
         - "config/vault/config"                        # Vault HCL config files
         - "ai_config_ui"                               # AI config editor build context
+        - "egress"                                     # egress proxy build context
 
     # ============================================================
     # SECTION 2 — Stack manifests (docker-compose + build inputs)
@@ -139,6 +140,15 @@
       loop:
         - "Dockerfile.unsealer"
         - "unsealer.py"
+
+    - name: "[04.1.2.7a] Stage the build context of the egress proxy"
+      ansible.builtin.copy:
+        src: "{{ main_repo_source_dir }}/config/egress/{{ item }}"
+        dest: "{{ remote_deploy_base }}/egress/{{ item }}"
+        owner: "{{ deployment_user }}"
+        mode: '0644'
+      loop: [Dockerfile, requirements.txt, rules.py, egress.py]
+      when: "'app' in cs_roles"
 
     # Build context of the ai-config-ui service (compose:
     # build.context ./ai_config_ui). Source only, no secrets — those

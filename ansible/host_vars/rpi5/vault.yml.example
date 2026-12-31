@@ -41,6 +41,7 @@ vault_n8n_alert_to: ''                 # recipient (default: the sender)
 vault_virus_total_token: ''
 vault_gemini_api_key: ''
 vault_ai_config_db_password: ''        # openssl rand -hex 24 (hex only)
+vault_egress_db_password: ''           # ansible/tools/vault_add_secret.sh, or openssl rand -hex 24 (hex only)
 vault_n8n_encryption_key: ''           # existing host: ansible/tools/n8n_key_to_vault.sh; new host: openssl rand -hex 24
 vault_ai_ui_secret_key: ''             # openssl rand -hex 32
 vault_ai_ui_users:                     # password (>= 12 chars) or werkzeug hash

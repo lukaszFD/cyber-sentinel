@@ -1903,6 +1903,91 @@ GRANT SELECT          ON cyber_sentinel_ai.ops_settings            TO "{{ postgr
 GRANT SELECT, INSERT  ON cyber_sentinel_ai.workflow_failure_alerts TO "{{ postgres_user }}";
 
 -- ============================================
+-- SECTION 10a: EGRESS LOG (#83)
+-- ============================================
+-- What really left n8n: one row per request seen by the container `egress`
+-- (config/egress), the only way from n8n to the internet. api_call_log is what
+-- the workflows say they did; v_egress_compare puts both side by side.
+--   path      without the query string; an API key in a path is masked
+--   provider  same names as api_call_log; NULL for other hosts
+--   denied    NULL = allowed, else the reason (rules.py)
+-- Only the role egress_writer adds rows. n8n can read, not write: the log is
+-- evidence about n8n.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'egress_writer') THEN
+        CREATE ROLE egress_writer;
+    END IF;
+    ALTER ROLE egress_writer WITH LOGIN PASSWORD '{{ vault_egress_db_password }}'
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5;
+END
+$$;
+ALTER ROLE egress_writer SET statement_timeout = '10s';
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.egress_log (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY,
+    at           TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    method       VARCHAR(10)  NOT NULL,
+    host         VARCHAR(255) NOT NULL,
+    path         TEXT         NOT NULL DEFAULT '',
+    provider     VARCHAR(20),
+    status       INT,
+    bytes_out    BIGINT,
+    bytes_in     BIGINT,
+    duration_ms  INT,
+    denied       VARCHAR(20),
+    PRIMARY KEY (id, at)
+) PARTITION BY RANGE (at);
+CREATE INDEX IF NOT EXISTS idx_egress_log_at     ON cyber_sentinel_ai.egress_log (at DESC);
+CREATE INDEX IF NOT EXISTS idx_egress_log_denied ON cyber_sentinel_ai.egress_log (at DESC) WHERE denied IS NOT NULL;
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.egress_log_p_default
+    PARTITION OF cyber_sentinel_ai.egress_log DEFAULT;
+DO $$
+DECLARE
+    v_month DATE;
+    v_name  TEXT;
+BEGIN
+    FOR i IN 0..3 LOOP
+        v_month := date_trunc('month', CURRENT_DATE) + make_interval(months => i);
+        v_name  := 'egress_log_p' || to_char(v_month, 'YYYYMM');
+        IF to_regclass('cyber_sentinel_ai.' || v_name) IS NULL THEN
+            EXECUTE format('CREATE TABLE cyber_sentinel_ai.%I PARTITION OF cyber_sentinel_ai.egress_log '
+                           'FOR VALUES FROM (%L) TO (%L)', v_name, v_month, v_month + interval '1 month');
+        END IF;
+    END LOOP;
+END
+$$;
+
+-- Per hour and provider: logged by the workflows (planned), seen by the proxy
+-- (seen) and refused. A retry is seen more often than planned; the hour can
+-- differ by one request at its edge. Starts with the first row of egress_log.
+CREATE OR REPLACE VIEW cyber_sentinel_ai.v_egress_compare AS
+WITH since AS (
+    SELECT GREATEST(min(at), now() - interval '7 days') AS t FROM cyber_sentinel_ai.egress_log
+), planned AS (
+    SELECT date_trunc('hour', c.called_at) AS hour,
+           CASE c.provider WHEN 'virustotal_quota' THEN 'virustotal' ELSE c.provider END AS provider,
+           sum(c.requests)::int AS n
+      FROM cyber_sentinel_ai.api_call_log c, since
+     WHERE c.called_at >= since.t AND c.outcome <> 'claimed'
+     GROUP BY 1, 2
+), seen AS (
+    SELECT date_trunc('hour', l.at) AS hour, l.provider,
+           count(*) FILTER (WHERE l.denied IS NULL)::int AS n,
+           count(*) FILTER (WHERE l.denied IS NOT NULL)::int AS denied
+      FROM cyber_sentinel_ai.egress_log l, since
+     WHERE l.at >= since.t AND l.provider IS NOT NULL
+     GROUP BY 1, 2
+)
+SELECT hour, provider, COALESCE(p.n, 0) AS planned, COALESCE(s.n, 0) AS seen, COALESCE(s.denied, 0) AS denied
+  FROM planned p FULL JOIN seen s USING (hour, provider);
+
+GRANT USAGE  ON SCHEMA cyber_sentinel_ai TO egress_writer;
+GRANT INSERT ON cyber_sentinel_ai.egress_log TO egress_writer;
+GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ postgres_user }}";
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON cyber_sentinel_ai.egress_log FROM "{{ postgres_user }}";
+
+-- ============================================
 -- SECTION 11: VERDICTS FOR THE AI CONFIG UI (#76)
 -- ============================================
 -- One row per verdict: the AI audit, the stored verdict text and the

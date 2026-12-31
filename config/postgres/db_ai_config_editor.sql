@@ -824,6 +824,7 @@ GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
     TO "{{ ai_config_db_user }}";
 -- Gemini usage per prompt version (#143): days from the table, today from the
 -- call log. Prompt tests (#80, #81): read the results, start and stop a test.
+GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_dw.fact_llm_daily, cyber_sentinel_dw.eval_cases, cyber_sentinel_dw.eval_batches, cyber_sentinel_dw.eval_runs,
                 cyber_sentinel_dw.v_eval_results, cyber_sentinel_dw.v_eval_summary TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_dw.eval_request(TEXT[], INT, TEXT), cyber_sentinel_dw.eval_cancel(INT) TO "{{ ai_config_db_user }}";

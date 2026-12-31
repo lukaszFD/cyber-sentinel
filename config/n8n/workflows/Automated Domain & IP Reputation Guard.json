@@ -1176,7 +1176,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://10.10.10.4/api/auth",
+        "url": "http://pihole/api/auth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ password: $json.data?.password ?? '' }) }}",
@@ -1206,7 +1206,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://10.10.10.4/api/domains/deny/exact",
+        "url": "http://pihole/api/domains/deny/exact",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -1242,7 +1242,7 @@
     {
       "parameters": {
         "method": "DELETE",
-        "url": "http://10.10.10.4/api/auth",
+        "url": "http://pihole/api/auth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

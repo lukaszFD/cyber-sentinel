@@ -58,7 +58,8 @@
         name: "HashiCorp Vault account"
         type: "hashiCorpVaultApi"
         data:
-          url: "http://{{ vault_address }}:8200"
+          # By name: n8n is in its own network (#83).
+          url: "http://hashicorp_vault:8200"
           authMethod: "token"
           token: "{{ n8n_vault_token_effective }}"
       - id: "kin1B7xj2oBNB0Mj"
@@ -100,7 +101,6 @@
           '{{ item }}' is empty (host_vars/<host>/vault.yml or group_vars).
         quiet: true
       loop:
-        - vault_address
         - vault_postgres_password
         - vault_gemini_api_key
         - vault_n8n_user
@@ -111,7 +111,9 @@
 
     # ------------------------------------------------------------
     # Vault token: validate before it overwrites n8n's credential (#137).
-    # Never prints a token value.
+    # Never prints a token value. With a stale candidate the credential is
+    # still imported, with the token n8n already has: its address may have
+    # changed (#83).
     # ------------------------------------------------------------
     - name: "[06.2.0.2] Look up the candidate Vault token"
       ansible.builtin.uri:
@@ -150,11 +152,16 @@
         - not n8n_vault_candidate_ok
         - (n8n_vt_cred_accessor | default('', true)) | length == 0
 
-    - name: "[06.2.0.2d] Credentials to import (n8n keeps its token when the candidate is stale)"
+    - name: "[06.2.0.2d] Credentials to import (with n8n's own Vault token when the candidate is stale)"
       ansible.builtin.set_fact:
         n8n_credentials_to_import: >-
           {{ n8n_credentials if n8n_vault_candidate_ok
-             else (n8n_credentials | rejectattr('type', 'equalto', 'hashiCorpVaultApi') | list) }}
+             else (n8n_credentials | rejectattr('type', 'equalto', 'hashiCorpVaultApi') | list)
+                  + [n8n_vault_credential | combine({'data': n8n_vault_credential.data
+                     | combine({'token': (n8n_vt_export.stdout | from_json | first).data.token})})] }}
+      vars:
+        n8n_vault_credential: "{{ n8n_credentials | selectattr('type', 'equalto', 'hashiCorpVaultApi') | first }}"
+      no_log: true
 
     # Shows only the SOURCE and the decision, never a token value.
     - name: "[06.2.0.2e] Report the n8n Vault token decision"

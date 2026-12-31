@@ -109,6 +109,8 @@ erDiagram
 |---|---|
 | `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome; for Gemini also execution, prompt version, model, requests, tokens and time. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
+| `egress_log` | One row per request that left n8n or was refused: method, host, path without the query, status, size, reason. Written only by the container `egress`; n8n can read it. Partitioned by month, kept 3 months. |
+| `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
 | `v_vt_budget` | VirusTotal calls used today (the higher of the local count and VirusTotal's counter), in the last minute, calls left, reserve, next reset. |
@@ -227,7 +229,7 @@ One table: `pg_restore --data-only --table=<name>` into an empty table.
 
 ## Partitioning and Retention
 
-`dns_queries`, `threat_indicators`, `network_events`, `cyber_sentinel_ai.api_call_log` and the sandbox's `url_events` and `dns_queries` are partitioned by month (`<table>_pYYYYMM`) with a default partition catching anything outside the range. The list lives in `cyber_sentinel.partitioned_tables()`. Two pg_cron jobs run on the 1st of each month:
+`dns_queries`, `threat_indicators`, `network_events`, `cyber_sentinel_ai.api_call_log`, `cyber_sentinel_ai.egress_log` and the sandbox's `url_events` and `dns_queries` are partitioned by month (`<table>_pYYYYMM`) with a default partition catching anything outside the range. The list lives in `cyber_sentinel.partitioned_tables()`. Two pg_cron jobs run on the 1st of each month:
 
 | Job | Time | Action |
 |---|---|---|
