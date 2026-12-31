@@ -107,7 +107,7 @@ def reduce_link(text):
         if not _HOST.match(host):
             raise LinkError("The host name is not valid.")
         if host.endswith((".local", ".localhost", ".internal", ".lan", ".home", ".arpa", ".invalid", ".test")) \
-                or host.endswith((".prod", ".uat")):
+                or host.endswith((".prod", ".uat", ".zima")):
             raise LinkError("Local names are not checked.")
     netloc = host if port in (None, 80 if scheme == "http" else 443) else f"{host}:{port}"
 

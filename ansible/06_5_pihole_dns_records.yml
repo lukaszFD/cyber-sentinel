@@ -11,7 +11,7 @@
 # gitignored host vars: "<ip> <name>", for machines that run no service)
 # are added too; a name listed there belongs to this play. Target:
 # pihole_dns_sync_target (default: the Pi-holes the LAN asks, prod and
-# zima) — test it on dev with -e pihole_dns_sync_target=dev_vm.
+# zima) — test it on dev with -e pihole_dns_sync_target=zima_dns.
 # ============================================================
 
 - name: 06.5 - Pi-hole Local DNS records for all environments

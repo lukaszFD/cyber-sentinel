@@ -4,8 +4,8 @@ Closes #
 <!-- What changed and why; name the real settings, tables, workflows, playbooks. -->
 
 ## Definition of Done
-- [ ] Test defined **before** the change; the **baseline fails** on the old version (dev and UAT)
-- [ ] After the change the test **passes on dev AND UAT** — nothing is ready before that
+- [ ] Test defined **before** the change; the **baseline fails** on the old version (dev)
+- [ ] After the change the test **passes on dev** — nothing is ready before that
 - [ ] Re-deploy is idempotent (second run: no changes, no restarts)
 - [ ] CI green (SQL migration test, CodeQL, Trivy, dependency review)
 - [ ] SQL idempotent (re-run on an existing install, no data loss)
@@ -17,7 +17,6 @@ Closes #
 | Environment | Tested | What ran (test / playbooks, commit) | Baseline | After |
 |---|---|---|---|---|
 | dev | | | | |
-| UAT | | | | |
 | prod | | | | |
 | GitHub CI | | | | |
 

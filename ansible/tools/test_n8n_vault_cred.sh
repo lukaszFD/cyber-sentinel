@@ -7,7 +7,6 @@
 # checking it — a revoked value broke every Vault read in n8n.
 #
 #   ansible/tools/test_n8n_vault_cred.sh dev
-#   ansible/tools/test_n8n_vault_cred.sh uat
 #
 # Uses the inventory, vault.yml files and the 06.2 playbook of
 # $CS_ANSIBLE_DIR when set (a checkout of main for the baseline), else
@@ -25,9 +24,8 @@
 set -uo pipefail
 
 case "${1:-}" in
-  dev) lim=vm-prox-dev ;;
-  uat) lim=vm-prox-uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; lim=$DEV_APP_INV ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
 repo="$(cd "$(dirname "$0")/../.." && pwd)"

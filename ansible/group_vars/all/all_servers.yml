@@ -38,7 +38,7 @@ remote_deploy_base: "/home/{{ ansible_user }}"
 # Suffix of the service names behind Nginx (n8n.<suffix>,
 # pihole.<suffix>, ...) and of n8n's N8N_HOST / WEBHOOK_URL.
 # Default for prod (rpi5) and local_vm; hosts.ini overrides it per
-# host: dev_vm `local`, uat_vm `uat`. The TLS certificates are issued
+# host, e.g. dev (zima_*) `zima`. The TLS certificates are issued
 # for these names by the host's HashiCorp Vault PKI (playbook 06.4).
 domain_suffix: "prod"
 
@@ -55,7 +55,7 @@ domain_suffix: "prod"
 # ------------------------------------------------------------
 # [VARS.ROLES] Which parts of the stack this host runs
 # ------------------------------------------------------------
-# Default: everything on one host (prod, UAT, dev). A split environment
+# Default: everything on one host. A split environment
 # (VMs of infrastructure/) sets cs_roles per host in hosts.ini:
 #   dns    Unbound, Pi-hole, dns_log_processor
 #   app    Postgres, n8n, AI Config UI, Nginx (+ Unbound for lookups)
@@ -96,8 +96,8 @@ pki_renew_conf: "/etc/cyber-sentinel/pki-renew.json"   # AppRole creds, root 060
 pki_renew_script: "/usr/local/sbin/cs-pki-renew"
 pki_textfile_dir: "/opt/cyber-sentinel/monitoring/textfile_collector"
 # Root CA of this host is added to the login keychain of the control
-# machine (macOS only) — false for dev, whose Vault is re-created on
-# every restore (hosts.ini sets pki_trust_root=false for dev_vm).
+# machine (macOS only) — false for dev, whose Vault may be
+# re-created at any time (hosts.ini sets pki_trust_root=false).
 pki_trust_root: true
 # Root CA files fetched to the control machine (outside the repo).
 pki_local_ca_dir: "{{ lookup('env', 'HOME') }}/.cyber-sentinel/ca"

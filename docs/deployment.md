@@ -30,24 +30,23 @@ Step 1 is needed again only when the machine or a VM changes (size, addresses, T
 
 ## Inventory
 
-`ansible/hosts.ini` defines five environments. Production and `vm-zima` are split into two hosts each ([Platforms and VMs](platforms.md)):
+`ansible/hosts.ini` defines two environments in use, production and development, plus spare hosts. Both are split into two hosts each ([Platforms and VMs](platforms.md)):
 
 | Group | Host | Purpose | Domain suffix | SSH login |
 |---|---|---|---|---|
 | `rpi5-prod` | `rpi5_app`, `rpi5_dns` | production, VMs on a Raspberry Pi 5 (`arm64`) | `.prod` | YubiKey (touch + PIN) |
-| `vm-prox-uat` | `uat_vm` | UAT VM on Proxmox: the same changes as prod, before prod; never restored from a backup | `.uat` | SSH key on the control machine |
-| `vm-prox-dev` | `dev_vm` | test VM on Proxmox: everything is tried here first; restored from a clean backup by 00.1 | `.local` | SSH key on the control machine |
-| `vm-zima` | `zima_app`, `zima_dns` | development in the split layout, VMs on a ZimaBoard 2 (`amd64`) | `.zima` | YubiKey (touch + PIN) |
+| `vm-zima` | `zima_app`, `zima_dns` | development, VMs on a ZimaBoard 2 (`amd64`): every change is tested here first | `.zima` | YubiKey (touch + PIN) |
+| `vm-prox-dev`, `vm-prox-uat` | `dev_vm`, `uat_vm` | spare: earlier one-host VMs on Proxmox, switched off, not part of a release | `.local`, `.uat` | SSH key on the control machine |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
 
 Fill in the [secrets](secrets-and-tls.md#secrets) of every host first. Addresses are not in the repository either: put each host's `ansible_host` in `ansible/host_vars/<host>/local.yml` (git-ignored, template `local.yml.example`).
 
 The domain suffix is the host variable `domain_suffix`: default `prod` in `group_vars/all/all_servers.yml`, overridden per host in `hosts.ini`. Playbooks 04.1 (n8n `N8N_HOST`, `WEBHOOK_URL`) and 05 (Nginx `server_name`) use it, and each host's Vault PKI issues its TLS certificates for those names only (playbook 06.4, see [TLS certificates](secrets-and-tls.md#tls-certificates)).
 
-Release path: **dev → UAT → prod**. A change is tested on dev, then deployed to UAT exactly as it will go to prod (same playbooks, same upgrade steps), and only then to prod.
+Release path: **dev → prod**. A change is deployed to dev exactly as it will go to prod (same playbooks, same upgrade steps, same split into VMs) and tested there; only then it goes to prod. Dev is `amd64` and prod is `arm64`, so the images and the web UIs are checked once more on prod after its deployment.
 
 !!! warning "Always use `--limit`"
-Every playbook targets `all_servers`. Without `--limit` the run hits every environment (and restores dev).
+Every playbook targets `all_servers`. Without `--limit` the run hits every environment (and overwrites `dev_vm` from its backup).
 
 ## Run
 
@@ -78,9 +77,8 @@ ansible-playbook -e incus_host=rpi5_host ../tests/test_infrastructure.yml   # re
 
 ```bash
 cd ansible
+ansible-playbook 00_main.yml --limit vm-zima       # development
 ansible-playbook 00_main.yml --limit rpi5-prod     # production
-ansible-playbook 00_main.yml --limit vm-prox-uat   # UAT VM (no restore)
-ansible-playbook 00_main.yml --limit vm-prox-dev   # dev VM
 ```
 
 `ansible.cfg` already sets the inventory and the vault password file, so no extra flags are needed when running from `ansible/`.
@@ -99,7 +97,7 @@ Open ports (everything else is denied):
 !!! warning "Port 53"
     Pi-hole answers every client that reaches it (`dns.listeningMode = ALL`, needed to log LAN devices with their own IP). The host must not be reachable from the internet on port 53 — no port forward on the router — otherwise Pi-hole becomes an open resolver.
 
-Web UIs (`<suffix>` is `prod`, `uat` or `local`):
+Web UIs (`<suffix>` is `prod` or `zima`):
 
 | Service | URL |
 |---|---|
@@ -108,7 +106,7 @@ Web UIs (`<suffix>` is `prod`, `uat` or `local`):
 | Pi-hole | `https://pihole.<suffix>` |
 | Vault | `https://vault.<suffix>` (the old `hashicorp_vault.<suffix>` still answers in v2.6.x, without a matching certificate) |
 
-Playbook 06.5 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod and zima deploys only; other records in Pi-hole are left alone. On macOS `.local` goes to mDNS, not to Pi-hole: put the dev names into `/etc/hosts`.
+Playbook 06.5 keeps these names for **every** environment in prod's Pi-hole (Local DNS records `<name>.<suffix>` → the host's `ansible_host`), because the LAN resolves through it. It runs in prod and zima deploys only; other records in Pi-hole are left alone.
 
 ## Playbooks
 
@@ -116,7 +114,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 
 | # | Playbook | What it does |
 |---|---|---|
-| 00.1 | `00_1_restore_proxmox.yml` | Restores the dev VM from its latest Proxmox backup. Runs only for `vm-prox-dev` — never for UAT or prod. |
+| 00.1 | `00_1_restore_proxmox.yml` | Restores a one-host VM from its latest Proxmox backup. Runs only for `vm-prox-dev` — never for `vm-zima` or prod. |
 | 01 | `01_setup_secrets.yml` | Renders `.env` on the host from `vault.yml` |
 | 02 | `02_setup_security.yml` | UFW firewall |
 | 03 | `03_setup_system.yml` | Docker Engine, system packages, Pi 5 fan control |
@@ -149,7 +147,7 @@ Order matters in two places: 04.1 must run before 04.2 (it stages the build cont
 
 ??? note "How to set it up"
 
-    Playbook 00.1 is specific to the author's dev setup and is skipped everywhere else. To use it, add to `host_vars/dev_vm/vault.yml` (the dev host only; 00.1 reads them from there even when another host runs the task):
+    Playbook 00.1 is specific to the author's earlier dev VM and is skipped everywhere else. To use it, add to `host_vars/dev_vm/vault.yml` (that host only; 00.1 reads them from there even when another host runs the task):
 
     ```yaml
     proxmox_host: ""         # Proxmox VE host, API on port 8006

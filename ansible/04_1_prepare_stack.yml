@@ -34,7 +34,7 @@
     # docker-compose-cyber-sentinel.yml's Jinja2 uses {{ domain_suffix }}
     # in the n8n service block (N8N_HOST, WEBHOOK_URL). It is a host var:
     # default `prod` in group_vars/all/all_servers.yml, overridden per host
-    # in hosts.ini (dev `local`, UAT `uat`). 05 uses the same var for
+    # in hosts.ini (dev `zima`). 05 uses the same var for
     # Nginx's server_name, so both stay in step. Do not redefine it here —
     # play vars would override the host value.
 

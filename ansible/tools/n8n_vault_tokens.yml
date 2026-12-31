@@ -7,9 +7,9 @@
 # n8n-readonly policy. Never prints a token value.
 #
 #   cd ansible
-#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit vm-prox-dev
+#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit zima_app
 #   # revoke every n8n-readonly token except the one n8n uses:
-#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit vm-prox-dev \
+#   ansible-playbook -i hosts.ini tools/n8n_vault_tokens.yml --limit zima_app \
 #     -e n8n_vault_revoke_orphans=true
 #
 # Needs Vault unsealed and vault_root_token in the host's vault.yml.

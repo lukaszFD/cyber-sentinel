@@ -5,8 +5,8 @@
 # Purpose:    Every host's HashiCorp Vault becomes the CA for its own
 #             Nginx certificates, and a daily job renews them:
 #               - pki/      root CA, EC P-384, 10 years, Name Constraints
-#                           = this host's suffix only (dev .local,
-#                           UAT .uat, prod .prod)
+#                           = this host's suffix only (dev .zima,
+#                           prod .prod)
 #               - pki_int/  intermediate CA, EC P-256, 5 years, signed by
 #                           the root; role `nginx` issues 90-day EC P-256
 #                           leaf certificates for <hostname>.<suffix> only
@@ -16,8 +16,8 @@
 #                 (daily; renews a certificate < 30 days before expiry,
 #                 replaces the temporary self-signed pairs from 05)
 #               - root CA copied to the control machine and, on macOS,
-#                 trusted in the login keychain (UAT and prod; dev is
-#                 skipped — its Vault is re-created on every restore)
+#                 trusted in the login keychain (prod; dev is
+#                 skipped — its Vault may be re-created at any time)
 #
 # Depends on: - 06.1 (Vault initialized and unsealed; root token in
 #               host_vars/<host>/vault.yml as vault_root_token, or
@@ -31,7 +31,7 @@
 #             Rotate the CA: delete the pki/pki_int mounts in Vault and
 #             re-run (all leaf certificates are re-issued on that run).
 #
-# Usage:      ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit vm-prox-uat
+# Usage:      ansible-playbook -i hosts.ini 06_4_vault_pki_tls.yml --limit vm-zima
 #             Force-renew on the host:  sudo cs-pki-renew --force
 # ============================================================
 

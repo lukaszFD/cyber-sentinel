@@ -6,7 +6,7 @@
 # or silently bypass the n8n flow, warn about odd ones before saving, save
 # related values in one go with a diff, and be simpler to read.
 #
-#   ansible/tools/test_settings_dependencies.sh dev|uat
+#   ansible/tools/test_settings_dependencies.sh dev
 #
 # Runs Flask's test client inside the ai-config-ui container against the
 # host's real database (the same code path as a browser). Every value it
@@ -36,12 +36,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #77 settings dependencies test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #77 settings dependencies test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

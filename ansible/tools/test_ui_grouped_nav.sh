@@ -8,7 +8,7 @@
 # settings have a dependency conflict (#77), and the layout stacks at phone
 # width.
 #
-#   ansible/tools/test_ui_grouped_nav.sh dev|uat
+#   ansible/tools/test_ui_grouped_nav.sh dev
 #
 # Runs Flask's test client inside the ai-config-ui container against the
 # host's real database. N3 changes two settings to create and remove a
@@ -32,12 +32,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #160 grouped navigation test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #160 grouped navigation test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

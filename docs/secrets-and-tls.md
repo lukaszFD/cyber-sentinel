@@ -4,7 +4,7 @@ Nothing secret is in the repository. Each host has one encrypted file, its secre
 
 ## Secrets
 
-Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`dev_vm`, `uat_vm`, `rpi5_app`, `rpi5_dns`, …). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
+Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/vault.yml` (`rpi5_app`, `rpi5_dns`, `zima_app`, `zima_dns`, …). During deployment its secrets are copied into that host's HashiCorp Vault, where n8n reads them at runtime.
 
 | Part of the file | Holds |
 |---|---|
@@ -13,7 +13,7 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`dev_vm`), UAT (`uat_vm`) and prod (`rpi5_app`) run separate Vault instances, so their root tokens and unseal keys are different. UAT's file started as a copy of dev's secrets; its Vault keys are filled in after the first 06.1 run on UAT. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the dev one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
+Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the second one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
 
 ```yaml title="ansible/host_vars/<host>/vault.yml (decrypted) — shared keys"
 ansible_become_password: ""        # omit if the user has passwordless sudo
@@ -81,7 +81,7 @@ Every host's HashiCorp Vault is the CA for its own Nginx (playbook 06.4):
 
 | Part | Details |
 |---|---|
-| Root CA | `pki/`, EC P-384, 10 years, CN `Cyber Sentinel <ENV> Root CA`. Name Constraints: only names under the host's suffix (`.local`, `.uat`, `.prod`), so a root trusted on a laptop cannot vouch for anything else. |
+| Root CA | `pki/`, EC P-384, 10 years, CN `Cyber Sentinel <ENV> Root CA`. Name Constraints: only names under the host's suffix (`.zima`, `.prod`), so a root trusted on a laptop cannot vouch for anything else. |
 | Intermediate CA | `pki_int/`, EC P-256, 5 years, signed by the root |
 | Leaf certificates | role `pki_int/roles/nginx`: `<hostname>.<suffix>` only, EC P-256, 90 days, not stored in Vault |
 | Renewal | `/usr/local/sbin/cs-pki-renew` (`config/hcv/cs_pki_renew.py`), daily from `/etc/cron.d/cs-pki-renew`. Renews a certificate with less than 30 days left, one not issued by this Vault (e.g. the temporary self-signed pair written by 05 on a first deploy), or one whose name does not match. Writes the files atomically, runs `nginx -t` (puts the old files back if it fails) and reloads Nginx. Log: `journalctl -t cs-pki-renew`. |

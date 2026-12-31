@@ -2,7 +2,7 @@
 # ============================================================
 # Cyber Sentinel — fixture for tools/test_n8n_vault_cred.sh (#137)
 # ============================================================
-# dev / UAT only. Never prints a token value; token files are written
+# dev only. Never prints a token value; token files are written
 # on the control machine with mode 0600 and removed by the test.
 #
 #   -e phase=prepare -e fixture_dir=<dir>

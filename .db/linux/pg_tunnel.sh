@@ -15,7 +15,7 @@
 # connection).
 #
 # Usage:
-#   ./pg_tunnel.sh dev            # tunnel to dev_vm
+#   ./pg_tunnel.sh dev            # tunnel to zima_app
 #   ./pg_tunnel.sh prod           # tunnel to rpi5-prod
 #   ./pg_tunnel.sh dev 5433       # use local port 5433 instead of 5432
 #
@@ -60,7 +60,7 @@ fi
 
 case "${ENV_NAME}" in
     dev)
-        REMOTE_HOST="$(host_address dev_vm)"
+        REMOTE_HOST="$(host_address zima_app)"
         ;;
     prod)
         REMOTE_HOST="$(host_address rpi5_app)"

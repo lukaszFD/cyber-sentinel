@@ -3,7 +3,7 @@
 # Cyber Sentinel — acceptance test for #168 (Prometheus, node_exporter,
 # Portainer and the browser sandbox containers leave the stack)
 # ============================================================
-#   ansible/tools/test_retired_services.sh dev|uat
+#   ansible/tools/test_retired_services.sh dev
 #
 # Read-only, except one DNS lookup of example.org through the host's
 # Pi-hole and, while the old containers still exist (baseline), a file with
@@ -29,15 +29,14 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev; suffix=local; inv=dev_vm ;;
-  uat) host=uat; suffix=uat;   inv=uat_vm ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP; suffix=$DEV_SUFFIX; inv=$DEV_APP_INV ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 ansible_dir="$(cd "$(dirname "$0")/.." && pwd)"
 ansible_bin="$HOME/ansible_mac_venv/bin/ansible"
 [ -x "$ansible_bin" ] || ansible_bin=ansible
 
-echo "== #168 retired services test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S'), $(git -C "$ansible_dir" rev-parse --short HEAD)"
+echo "== #168 retired services test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S'), $(git -C "$ansible_dir" rev-parse --short HEAD)"
 
 read -r -d '' ROOT_CMD <<'EOS'
 echo ROOT_BEGIN
@@ -57,7 +56,9 @@ else
 fi
 left_b64=$(printf '%s' "$left" | base64 | tr -d '\n')
 
-ssh -o BatchMode=yes "$host" SUFFIX="$suffix" LEFT="$left_b64" bash -s <<'REMOTE'
+# The DNS VM is a host of its own: container states are read there.
+dns_st=$(ssh -o BatchMode=yes "$DEV_DNS" 'for c in unbound pihole dns_log_processor; do echo "$c=$(docker inspect -f "{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}" $c 2>/dev/null || echo missing)"; done' | tr '\n' ',')
+ssh -o BatchMode=yes "$host" SUFFIX="$suffix" LEFT="$left_b64" DNS="$DEV_DNS_ADDR" DNS_ST="$dns_st" bash -s <<'REMOTE'
 set -uo pipefail
 failed=0
 ok() { if [ "$2" = 1 ]; then echo "$1 PASS  $3"; else echo "$1 FAIL  $3"; failed=$((failed+1)); fi; }
@@ -86,19 +87,20 @@ bad=$(echo "$codes" | grep -Eo '[a-z0-9-]+=(000|4[0-9][0-9]|5[0-9][0-9])')
 ok R4 "$([ -z "$files$ren$bad" ] && [ "$nt" = ok ] && echo 1)" "left files: ${files:-none}; ${ren:-renewal list clean}; nginx -t $nt; $codes"
 
 bad=""; n=0
-for ctr in unbound pihole dns_log_processor n8n-server postgres_db ai-config-ui hashicorp_vault nginx-proxy; do
-  st=$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$ctr" 2>/dev/null || echo missing)
+for ctr in unbound pihole dns_log_processor n8n-server postgres_db ai-config-ui pihole-gateway vault-gateway nginx-proxy; do
+  st=$(echo "$DNS_ST" | tr ',' '\n' | sed -n "s/^$ctr=//p")
+  [ -n "$st" ] || st=$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$ctr" 2>/dev/null || echo missing)
   case "$st" in running/healthy|running/-) n=$((n+1));; *) bad="$bad $ctr($st)";; esac
 done
 t0=$(echo "SELECT to_char(localtimestamp - interval '5 seconds', 'YYYY-MM-DD HH24:MI:SS');" | q)
-dig +short +time=3 +tries=1 @127.0.0.1 example.org >/dev/null 2>&1
+dig +short +time=3 +tries=1 @"$DNS" example.org >/dev/null 2>&1
 rows=0
 for _ in $(seq 1 15); do
   rows=$(echo "SELECT count(*) FROM cyber_sentinel.dns_queries WHERE domain = 'example.org' AND created_at >= '$t0';" | q)
   [ "${rows:-0}" -gt 0 ] 2>/dev/null && break
   sleep 2
 done
-ok R5 "$([ -z "$bad" ] && [ "${rows:-0}" -gt 0 ] 2>/dev/null && echo 1)" "$n/8 containers up; problems:${bad:- none}; example.org rows since $t0: ${rows:-?}"
+ok R5 "$([ -z "$bad" ] && [ "${rows:-0}" -gt 0 ] 2>/dev/null && echo 1)" "$n/9 containers up; problems:${bad:- none}; example.org rows since $t0: ${rows:-?}"
 
 counts=$(for t in url_events dns_queries observables observable_checks; do echo "SELECT '$t=' || count(*) FROM cyber_sentinel_sandbox.$t;" | q; done | tr '\n' ' ')
 f=/var/tmp/cs_retired_r6

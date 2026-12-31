@@ -4,7 +4,7 @@ The DNS log processor lives in config/dns as a plain script (no package):
 its directory goes on sys.path, as in its container (/app). It imports
 psycopg2 at module level; the unit tests never touch a database, so a stub
 is used when psycopg2 is not installed (local runs, CI). Inside the real
-images (dev/UAT test runs) the real psycopg2 is used.
+images (dev test runs) the real psycopg2 is used.
 """
 import os
 import sys

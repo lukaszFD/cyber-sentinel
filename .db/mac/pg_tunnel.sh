@@ -15,13 +15,13 @@
 #     side by side and are never mixed up in pgAdmin.
 #
 # Usage:
-#   ./pg_tunnel.sh dev            # localhost:5432 -> dev_vm
+#   ./pg_tunnel.sh dev            # localhost:5432 -> zima_app
 #   ./pg_tunnel.sh prod           # localhost:5433 -> rpi5-prod (SELECT only!)
 #   ./pg_tunnel.sh dev 6432       # custom local port
 #
 # pgAdmin: Tools -> Import/Export Servers -> Import -> pgadmin-servers.json
 # (this folder). Database cyber_intelligence, user hunter (app role, postgres_user), password =
-# vault_postgres_password from ansible/host_vars/<dev_vm|rpi5_app>/vault.yml.
+# vault_postgres_password from ansible/host_vars/<zima_app|rpi5_app>/vault.yml.
 #
 # Stop the tunnel with Ctrl+C.
 # ============================================================
@@ -48,7 +48,7 @@ ENV_NAME="${1:-}"
 
 case "${ENV_NAME}" in
     dev)
-        REMOTE_HOST="$(host_address dev_vm)"
+        REMOTE_HOST="$(host_address zima_app)"
         DEFAULT_PORT="5432"
         ;;
     prod)

@@ -7,12 +7,11 @@
 # logs "ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR" and keys
 # every client on the Nginx container IP.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_n8n_proxy_hops.sh dev
-#   ansible/tools/test_n8n_proxy_hops.sh uat
 #
-# Uses the ~/.ssh/config aliases `dev` / `uat` (Mac key cs-dev-mac).
+# Dev = the application VM of vm-zima (_dev_env.sh).
 # Steps on the host:
 #   1. restarts n8n-server (express-rate-limit reports each validation
 #      error once per limiter instance, so counting needs a fresh process)
@@ -36,12 +35,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev; suffix=local ;;
-  uat) host=uat; suffix=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP; suffix=$DEV_SUFFIX ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #93 N8N_PROXY_HOPS test on $env ($host, n8n.$suffix) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #93 N8N_PROXY_HOPS test on $env ($DEV_APP_INV, n8n.$suffix) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" SUFFIX="$suffix" bash -s <<'REMOTE'
 set -uo pipefail

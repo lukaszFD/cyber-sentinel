@@ -10,11 +10,10 @@
 # Before #144 the name was a constant AI_MODEL in each workflow's Code node,
 # kept in sync by hand with the model node.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_ai_model_single_source.sh dev            # static checks
 #   ansible/tools/test_ai_model_single_source.sh dev --e2e      # + live verdicts
-#   ansible/tools/test_ai_model_single_source.sh uat [--e2e]
 #
 # Static checks (M*) read the DEPLOYED workflows (n8n export) and the
 # host's database; nothing runs in n8n and nothing is written (the
@@ -54,13 +53,12 @@ set -uo pipefail
 env="${1:-}"
 mode="${2:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat [--e2e]" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev [--e2e]" >&2; exit 99 ;;
 esac
-[ -z "$mode" ] || [ "$mode" = "--e2e" ] || { echo "usage: $0 dev|uat [--e2e]" >&2; exit 99; }
+[ -z "$mode" ] || [ "$mode" = "--e2e" ] || { echo "usage: $0 dev [--e2e]" >&2; exit 99; }
 
-echo "== #144 ai_model test on $env ($host) ${mode} — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #144 ai_model test on $env ($DEV_APP_INV) ${mode} — $(date '+%Y-%m-%d %H:%M:%S')"
 
 if [ "$mode" = "--e2e" ]; then
   repo=$(cd "$(dirname "$0")/../.." && pwd)

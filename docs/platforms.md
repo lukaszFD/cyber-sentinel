@@ -49,7 +49,7 @@ Tailscale is the only way in from outside, and it needs no open port on the rout
 
 === "One host"
 
-    The default: `cs_roles: [dns, app, vault]`. One machine runs the whole [Docker Compose](docker-compose.md) stack. Used by UAT.
+    The default: `cs_roles: [dns, app, vault]`. One machine runs the whole [Docker Compose](docker-compose.md) stack.
 
     ```mermaid
     flowchart LR

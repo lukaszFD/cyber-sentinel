@@ -4,14 +4,12 @@
 # ============================================================
 # A deploy with no changes must change nothing: no task `changed`,
 # no container recreated (Postgres restarting on every deploy was
-# the visible symptom), and the Vault data directory never handed
-# back to deployment_user.
+# the visible symptom).
 #
 # Run from the control machine (ansible/ is the working dir of the
-# playbooks) against dev or UAT — never prod:
+# playbooks) against dev — never prod:
 #
 #   ansible/tools/test_deploy_idempotency.sh dev
-#   ansible/tools/test_deploy_idempotency.sh uat
 #
 # Steps
 #   1. run 04.1 + 04.2 once (settles state left by older deploys),
@@ -23,7 +21,8 @@
 #   P1  04.1 second run: PLAY RECAP changed=0
 #   P2  04.2 second run: PLAY RECAP changed=0
 #   P3  watched containers have the same ID and StartedAt after run 2
-#   P4  config/vault/data is 100:1000 0700
+#   (P4 checked the data directory of a Vault container; in the split
+#       layout Vault is a VM of its own)
 #   P5  Vault answers and is unsealed (sys/seal-status)
 #
 # Baseline (before the fix): P1 FAIL (changed=2), P2 FAIL (changed=2),
@@ -34,34 +33,39 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev; limit=dev_vm ;;
-  uat) host=uat; limit=uat_vm ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP; limit=$DEV_LIMIT ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
 ansible_dir="$(cd "$(dirname "$0")/.." && pwd)"
 playbook_bin="${ANSIBLE_PLAYBOOK:-$HOME/ansible_mac_venv/bin/ansible-playbook}"
-watched="postgres_db ai-config-ui dns_log_processor n8n-server hashicorp_vault pihole"
+watched_app="postgres_db ai-config-ui n8n-server pihole-gateway vault-gateway nginx-proxy"
+watched_dns="pihole unbound dns_log_processor"
+watched="$watched_app $watched_dns"
 failed=0
 
 echo "== #106 deploy idempotency test on $env ($limit) — $(date '+%Y-%m-%d %H:%M:%S'), branch $(git -C "$ansible_dir" rev-parse --abbrev-ref HEAD) @ $(git -C "$ansible_dir" rev-parse --short HEAD)"
 
-# Runs one playbook with full output; prints its PLAY RECAP `changed` count
-# on the last line of stdout as "CHANGED=<n>".
+# Runs one playbook with full output; prints the sum of `changed` over
+# all hosts of its PLAY RECAP on the last line of stdout as "CHANGED=<n>".
 run_pb() {
   local pb="$1" log
   log="$(mktemp)"
   (cd "$ansible_dir" && "$playbook_bin" -i hosts.ini "$pb" --limit "$limit") 2>&1 | tee "$log" >&2
   local rc=${PIPESTATUS[0]}
   local changed
-  changed=$(grep -E "^[^ ]+ +: ok=" "$log" | sed -E 's/.*changed=([0-9]+).*/\1/' | tail -1)
+  changed=$(grep -E "^[^ ]+ +: ok=" "$log" | sed -E 's/.*changed=([0-9]+).*/\1/' | awk '{s+=$1; n++} END {if (n) print s}')
   rm -f "$log"
   [ "$rc" -eq 0 ] || { echo "CHANGED=rc$rc"; return; }
   echo "CHANGED=${changed:-?}"
 }
 
 snapshot() {
-  ssh -o BatchMode=yes "$host" "for c in $watched; do docker inspect -f '{{.Name}} {{slice .Id 0 12}} {{.State.StartedAt}}' \$c 2>/dev/null || echo \"/\$c missing\"; done"
+  local t list
+  for t in "$DEV_APP" "$DEV_DNS"; do
+  [ "$t" = "$DEV_APP" ] && list=$watched_app || list=$watched_dns
+  ssh -o BatchMode=yes "$t" "for c in $list; do docker inspect -f '{{.Name}} {{slice .Id 0 12}} {{.State.StartedAt}}' \$c 2>/dev/null || echo \"/\$c missing\"; done"
+  done
 }
 
 echo "-- run 1 (settle)"
@@ -90,10 +94,6 @@ else
   diff <(echo "$before") <(echo "$after") | grep '^[<>]' | sed 's/^/   /'
   failed=$((failed+1))
 fi
-
-perm=$(ssh -o BatchMode=yes "$host" 'stat -c "%u:%g %a" ~/config/vault/data')
-if [ "$perm" = "100:1000 700" ]; then echo "P4 PASS  config/vault/data = $perm"
-else echo "P4 FAIL  config/vault/data = $perm (want 100:1000 700)"; failed=$((failed+1)); fi
 
 seal=$(ssh -o BatchMode=yes "$host" 'curl -s --max-time 5 http://127.0.0.1:8200/v1/sys/seal-status' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("sealed=%s initialized=%s" % (d["sealed"], d["initialized"]))' 2>/dev/null || echo "no answer")
 if [ "$seal" = "sealed=False initialized=True" ]; then echo "P5 PASS  Vault $seal"

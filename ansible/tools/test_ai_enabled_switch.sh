@@ -6,10 +6,9 @@
 # verdicts keep coming from the rule engine (and alerts still go out for
 # high rule scores). ai_enabled = 1 (default) keeps today's behaviour.
 #
-# Run from the control machine against dev or UAT (never prod):
+# Run from the control machine against dev (never prod):
 #
 #   ansible/tools/test_ai_enabled_switch.sh dev
-#   ansible/tools/test_ai_enabled_switch.sh uat
 #
 # How: exports the DEPLOYED main workflow (Automated Domain & IP Reputation
 # Guard) from n8n-server and evaluates, inside the n8n container, with the
@@ -40,12 +39,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #117 ai_enabled test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #117 ai_enabled test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

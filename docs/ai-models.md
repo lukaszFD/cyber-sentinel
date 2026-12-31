@@ -86,6 +86,6 @@ When the kill criterion is met, `ai_enabled = 0` is the first step: the pipeline
 
 ## Owner
 
-One owner: the maintainer of this repository, who runs every environment (dev, UAT, prod). The owner activates prompt versions, changes AI settings in the AI Config UI, and decides on the kill criterion below. There is no other user of the AI output: verdicts and e-mails go to the owner only.
+One owner: the maintainer of this repository, who runs every environment (dev, prod). The owner activates prompt versions, changes AI settings in the AI Config UI, and decides on the kill criterion below. There is no other user of the AI output: verdicts and e-mails go to the owner only.
 
 This page is the *govern* part of the AI observability epic ([#72](https://github.com/lukaszFD/cyber-sentinel/issues/72)), following the NIST AI RMF and ISO/IEC 42001.

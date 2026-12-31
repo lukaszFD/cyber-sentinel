@@ -26,9 +26,10 @@ Walk the decision tree of the user's plan one branch at a time until nothing is 
 - **Secrets:** where each key lives (`vault.yml` → HashiCorp Vault → n8n), nothing in workflow JSON or `env.j2`.
 - **Untrusted data:** page content, WHOIS/RDAP, feed text reaching the AI prompt — sanitised, defanged, treated as data.
 - **Idempotency and upgrade path:** can every SQL and playbook be re-run on an existing install with no data loss? What goes into "Upgrading from" in `docs/releases/vX.Y.Z.md`?
-- **Architectures:** works on `arm64` (prod RPi 5) and `amd64` (dev).
-- **Proof:** which check fails today and passes after the change, and how it is run on dev and UAT without mailing the user or touching real blocklists. **THE CHANGE IS READY ONLY WHEN THAT CHECK PASSES ON DEV AND ON UAT.**
-- **Rollout:** what is tested on `vm-prox-dev` first, and what the user must do by hand in n8n or the AI Config UI.
+- **Architectures:** works on `arm64` (prod RPi 5) and `amd64` (dev, ZimaBoard)? Dev cannot show an ARM-only problem: what is checked on prod right after its deploy?
+- **Layout:** dev and prod are split into VMs (`dns`, `app`, Vault outside); which VM does the change touch, and does the one-host layout still work?
+- **Proof:** which check fails today and passes after the change, and how it is run on dev without mailing the user or touching real blocklists. **THE CHANGE IS READY ONLY WHEN THAT CHECK PASSES ON DEV.**
+- **Rollout:** what is tested on `vm-zima` first, and what the user must do by hand in n8n or the AI Config UI.
 - **Failure modes:** API down, timeout, empty result, rate-limit response, partial data.
 - **Prod volume:** does a new view, query or job still work at prod size (`dns_queries` ~750k rows a week, RPi 5 CPU), not only on the small dev database? Who calls it and how often (n8n every minute, UI with a 15 s timeout)?
 - **Host steps:** reboot, cgroup, disk space for new images, Vault sealed afterwards, workflows to publish again after 04.6.
@@ -36,4 +37,4 @@ Walk the decision tree of the user's plan one branch at a time until nothing is 
 
 ## Finish
 
-End with a summary: each decision and the chosen answer, risks accepted, **the test that proves the change** (reproducible, concrete pass/fail criterion, run as a baseline on the old version and again on dev and UAT — CLAUDE.md → *Testing*), the issue(s) to create or update (title in `<type>(<area>): …` form, labels, milestone, parent epic), and the next step (usually the matching skill: `add-cti-provider`, `db-schema-change`, `add-stack-service`, `release-docs`). Ask whether to proceed.
+End with a summary: each decision and the chosen answer, risks accepted, **the test that proves the change** (reproducible, concrete pass/fail criterion, run as a baseline on the old version and again on dev — CLAUDE.md → *Testing*), the issue(s) to create or update (title in `<type>(<area>): …` form, labels, milestone, parent epic), and the next step (usually the matching skill: `add-cti-provider`, `db-schema-change`, `add-stack-service`, `release-docs`). Ask whether to proceed.

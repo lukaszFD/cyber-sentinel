@@ -6,7 +6,7 @@
 # The start page of the AI Config UI answers "is the pipeline working, and
 # is anything waiting for me?" with live values from the database.
 #
-#   ansible/tools/test_ui_overview.sh dev|uat
+#   ansible/tools/test_ui_overview.sh dev
 #
 # Runs Flask's test client inside the ai-config-ui container against the
 # host's real database. O3 changes two settings (restored at the end, also
@@ -31,12 +31,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #161 overview test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #161 overview test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

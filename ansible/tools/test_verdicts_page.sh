@@ -6,7 +6,7 @@
 # filters and CSV export, a detail page, and stats per prompt version; the
 # UI role reads verdicts through a view and cannot write verdict tables.
 #
-#   ansible/tools/test_verdicts_page.sh dev|uat
+#   ansible/tools/test_verdicts_page.sh dev
 #
 # Creates three synthetic verdicts (domains *.v76.test.invalid, prompt
 # version 'v76', one of them with a Deep Recon row) and deletes them at the
@@ -33,12 +33,11 @@ set -uo pipefail
 
 env="${1:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev" >&2; exit 99 ;;
 esac
 
-echo "== #76 Verdicts page test on $env ($host) — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #76 Verdicts page test on $env ($DEV_APP_INV) — $(date '+%Y-%m-%d %H:%M:%S')"
 
 ssh -o BatchMode=yes "$host" bash -s <<'REMOTE'
 set -uo pipefail

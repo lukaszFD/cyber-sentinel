@@ -2,12 +2,11 @@
 # ============================================================
 # Cyber Sentinel — acceptance test for #95 (Nginx TLS from Vault PKI)
 # ============================================================
-# Run from the control machine against dev or UAT (SSH alias from
-# ~/.ssh/config). Prints PASS/FAIL per check and a summary line;
+# Run from the control machine against dev (vm-zima; its
+# application VM serves the web UIs). Prints PASS/FAIL per check and a summary line;
 # exit code = number of failed checks.
 #
-#   ansible/tools/test_tls_pki.sh dev  local <dev-ip> dev_vm
-#   ansible/tools/test_tls_pki.sh uat  uat   <uat-ip> uat_vm
+#   ansible/tools/test_tls_pki.sh dev  zima  <app-ip> zima_app
 #
 # Checks
 #   T1  every Nginx service presents a certificate issued by
@@ -24,7 +23,7 @@
 # On the old version (baseline) T1, T3, T4, T5 fail by design.
 # ============================================================
 set -u
-SSH_HOST=${1:?ssh alias (dev|uat)}; : "$SSH_HOST"; SFX=${2:?suffix}; IP=${3:?host ip}; INV=${4:?inventory host}
+SSH_HOST=${1:?environment (dev)}; : "$SSH_HOST"; SFX=${2:?suffix}; IP=${3:?host ip}; INV=${4:?inventory host}
 ROOT="$HOME/.cyber-sentinel/ca/${INV}-root-ca.pem"
 ENV_UP=$(echo "$SFX" | tr '[:lower:]' '[:upper:]')
 INT_CN="Cyber Sentinel ${ENV_UP} Intermediate CA"

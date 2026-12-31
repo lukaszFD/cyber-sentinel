@@ -6,7 +6,7 @@
 # model wanted before the clamp; a prompt version that produced verdicts is
 # locked against edits and deletes (main, recon and blocklist prompts).
 #
-#   ansible/tools/test_audit_attribution.sh dev|uat [--e2e]
+#   ansible/tools/test_audit_attribution.sh dev [--e2e]
 #
 # Static checks (writes only inside BEGIN … ROLLBACK, except A7, which
 # creates a draft prompt + a synthetic verdict and removes both at the end):
@@ -41,13 +41,12 @@ set -uo pipefail
 env="${1:-}"
 mode="${2:-}"
 case "$env" in
-  dev) host=dev ;;
-  uat) host=uat ;;
-  *) echo "usage: $0 dev|uat [--e2e]" >&2; exit 99 ;;
+  dev) . "$(dirname "$0")/_dev_env.sh"; host=$DEV_APP ;;
+  *) echo "usage: $0 dev [--e2e]" >&2; exit 99 ;;
 esac
-[ -z "$mode" ] || [ "$mode" = "--e2e" ] || { echo "usage: $0 dev|uat [--e2e]" >&2; exit 99; }
+[ -z "$mode" ] || [ "$mode" = "--e2e" ] || { echo "usage: $0 dev [--e2e]" >&2; exit 99; }
 
-echo "== #75 audit attribution test on $env ($host) ${mode} — $(date '+%Y-%m-%d %H:%M:%S')"
+echo "== #75 audit attribution test on $env ($DEV_APP_INV) ${mode} — $(date '+%Y-%m-%d %H:%M:%S')"
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 if [ "$mode" = "--e2e" ]; then
   scp -q -o BatchMode=yes "$repo/.db/reset_ai_verdicts.sql" "$host:/tmp/cs_reset_ai_verdicts.sql" || exit 99
