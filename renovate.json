@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Cyber Sentinel (#68): proposes newer versions of the container images pinned in images.yml. Everything else (pip, Dockerfiles, GitHub Actions) stays with Dependabot.",
+    "Nothing is merged automatically: merge, deploy to dev, test, then prod."
+  ],
+  "enabledManagers": ["custom.regex"],
+  "timezone": "Europe/Warsaw",
+  "schedule": ["before 8am on monday"],
+  "minimumReleaseAge": "7 days",
+  "prConcurrentLimit": 5,
+  "automerge": false,
+  "labels": ["type:chore", "area:ansible"],
+  "assignees": ["lukaszFD"],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "images",
+  "prBodyNotes": [
+    "Before the merge: the check *Trivy image scan* is green, and the index has `linux/arm64` (the scan pulls that platform).",
+    "After the merge: deploy to dev, run `ansible/tools/test_image_pins.sh dev`, then prod. Vault: `test_vault_version.sh`, after a backup."
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "repo:tag@sha256:digest in images.yml",
+      "managerFilePatterns": ["/^ansible/group_vars/all/images\\.yml$/"],
+      "matchStrings": ["\\s+[a-z0-9_]+:\\s+\"(?<depName>[^:\"\\s]+):(?<currentValue>[^@\"\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The Vault package of the Vault VM: same version as the image",
+      "managerFilePatterns": ["/^infrastructure/ansible/host_vars/vault_vm/main\\.yml$/"],
+      "matchStrings": ["vault_version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)-1\""],
+      "depNameTemplate": "hashicorp/vault",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Major versions separately, with their release notes",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["prio:med"]
+    },
+    {
+      "description": "nginx: every release line is stable enough here, but stay on x.y.z tags",
+      "matchPackageNames": ["nginx"],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "n8n: no pre-releases",
+      "matchPackageNames": ["n8nio/n8n"],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "PostgreSQL 16 on Debian bookworm: another major version or Debian release needs a migration (images.yml)",
+      "matchPackageNames": ["pgvector/pgvector"],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+-pg16-bookworm$/"
+    },
+    {
+      "description": "python is also the FROM line of our Dockerfiles, which Dependabot updates",
+      "matchPackageNames": ["python"],
+      "enabled": false
+    }
+  ]
+}

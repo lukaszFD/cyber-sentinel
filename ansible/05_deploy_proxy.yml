@@ -169,10 +169,10 @@
         ports:
           - "443:443"
           - "80:80"
-      register: nginx_container
+      register: nginx_run
 
     - name: "[05.4.1b] Load new server blocks and certificates"
-      when: nginx_container is not changed and (nginx_blocks is changed or nginx_bootstrap is changed or nginx_retired is changed)
+      when: nginx_run is not changed and (nginx_blocks is changed or nginx_bootstrap is changed or nginx_retired is changed)
       ansible.builtin.shell: "docker exec nginx-proxy nginx -t && docker exec nginx-proxy nginx -s reload"
 
     # Only now: up to v2.6.x nginx-proxy was attached to the sandbox network,

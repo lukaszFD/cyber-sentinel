@@ -19,6 +19,8 @@ Step 1 is needed again only when the machine or a VM changes (size, addresses, T
     pipx inject ansible hvac docker
     ```
 
+    [Trivy](https://trivy.dev/latest/getting-started/installation/) scans the images before each deploy (macOS: `brew install trivy`).
+
 === "Target server"
 
     | | |
@@ -83,6 +85,22 @@ ansible-playbook 00_main.yml --limit rpi5-prod     # production
 
 `ansible.cfg` already sets the inventory and the vault password file, so no extra flags are needed when running from `ansible/`.
 
+### Checks before a deploy
+
+`00_main.yml` starts with `00_0_preflight.yml`. It works on the control machine and takes about half a minute:
+
+- **Trivy** scans every pinned image for the platform of the target. A CRITICAL vulnerability that is already fixed upstream stops the deploy; HIGH is only shown.
+- **The unit tests** run. One failure stops the deploy.
+
+Nothing has been changed on the host at that point. The table names the image and the version with the fix; full reports are in `ansible/.preflight/`. A finding that does not matter here can be accepted with a reason in `ansible/.trivyignore-images.yaml`.
+
+```bash
+ansible-playbook 00_0_preflight.yml --limit vm-zima                      # only the checks
+ansible-playbook 00_main.yml --limit vm-zima -e preflight_skip=true      # an emergency: deploy without them
+```
+
+After the deploy, `ansible/tools/verify_deployment.sh dev` (or `prod`) checks containers, images, logs, database, DNS, web pages, Vault and n8n. It only reads, and writes a report to `.tmp/verification/`.
+
 ## After Deployment
 
 Open ports (everything else is denied):
@@ -114,6 +132,7 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 
 | # | Playbook | What it does |
 |---|---|---|
+| 00.0 | `00_0_preflight.yml` | [Checks before a deploy](#checks-before-a-deploy), on the control machine |
 | 00.1 | `00_1_restore_proxmox.yml` | Restores a one-host VM from its latest Proxmox backup. Runs only for `vm-prox-dev` — never for `vm-zima` or prod. |
 | 01 | `01_setup_secrets.yml` | Renders `.env` on the host from `vault.yml` |
 | 02 | `02_setup_security.yml` | UFW firewall |

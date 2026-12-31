@@ -18,10 +18,21 @@
 #             same index in the registry (except nginx, see below),
 #             and every index includes linux/arm64 (prod = RPi 5).
 #
-#             unbound, pihole, n8n and nginx: 2026-12-31, index digests
-#             from Docker Hub, linux/amd64 + linux/arm64 (#174).
+#             unbound, pihole, n8n, nginx (#174) and vault (#134):
+#             2026-12-31, index digests from Docker Hub, linux/amd64 +
+#             linux/arm64.
 #
-# Updating:   1. Test the new version on dev.
+# Updating:   Renovate (renovate.json, #68) opens a pull request on Mondays
+#             for a newer stable tag, with the index digest filled in; the
+#             Trivy image scan runs on it. Nobody merges it automatically:
+#             merge -> deploy to dev -> test_image_pins.sh -> prod.
+#             Vault: vault_version in infrastructure/ansible/host_vars/
+#             vault_vm/main.yml changes in the same pull request.
+#             postgres_db: PostgreSQL 16 on bookworm only (see below).
+#             The python base images: Dependabot, with the Dockerfiles.
+#
+#             By hand:
+#             1. Test the new version on dev.
 #             2. Read the digest of the multi-arch index (NOT a
 #                platform-specific manifest):
 #                  docker buildx imagetools inspect <repo>:<tag> | awk '/^Digest:/{print $2; exit}'
@@ -41,7 +52,7 @@ cs_images:
   n8n:            "n8nio/n8n:2.50.23@sha256:12af36fbd980376988d0e39d7cc047a60de844bcdc7463744442e4a5596163c4"
 
   # Secrets
-  vault:          "hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569"
+  vault:          "hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f"
 
   # Reverse proxy (outside compose — playbook 05)
   nginx:          "nginx:1.31.11@sha256:b7045cf4e8f06ed868be035be6769cf74868104a44c0f137edb65385c9ebbae1"

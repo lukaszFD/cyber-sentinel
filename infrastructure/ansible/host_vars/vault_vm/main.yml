@@ -16,7 +16,7 @@ vm_description: "HashiCorp Vault (internal network only). Managed by OpenTofu + 
 
 # Package from apt.releases.hashicorp.com (amd64 + arm64). Same version
 # as cs_images.vault in cyber-sentinel: file storage moves between them.
-vault_version: "1.21.4-1"
+vault_version: "2.2.3-1"
 
 # SSH arrives from the Incus host, which passes the connection on
 # (04.2); the key exchange is still with the control machine.

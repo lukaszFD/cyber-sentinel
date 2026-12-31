@@ -1,0 +1,54 @@
+# ============================================================
+# Cyber Sentinel — security alerts become issues (#62)
+# ============================================================
+# Every day: open code scanning alerts are grouped into issues (one per
+# scanned image, else one per tool + rule); an issue closes when its alerts
+# are gone. How it works: .github/scripts/sync_security_alerts.py.
+#
+# Dependabot and secret scanning alerts cannot be read with GITHUB_TOKEN. They
+# join when the repository secret SECURITY_ALERTS_TOKEN exists: a fine-grained
+# token for this repository only, with "Dependabot alerts" and "Secret
+# scanning alerts": read. The issues are written with GITHUB_TOKEN.
+# ============================================================
+name: Security alerts to issues
+
+on:
+  schedule:
+    - cron: '40 6 * * *'   # 06:40 UTC, after the weekly scans
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would change"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-alerts-to-issues
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync alerts and issues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: read   # code scanning alerts
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERTS_TOKEN: ${{ secrets.SECURITY_ALERTS_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = true ]; then args=(--dry-run); fi
+          python3 .github/scripts/sync_security_alerts.py "${args[@]}"
