@@ -25,6 +25,9 @@
 #   run --sql-dir DIR --image TAG    run the rendered SQL in a fresh container
 #                                    (needs docker; Python stdlib only)
 #   all --image TAG                  render into a temp dir, then run
+#   ... --speed                      afterwards fill the database with a week
+#                                    of made-up DNS queries and time the
+#                                    queries the workflows wait for, see SPEED
 #   ... --ui-image TAG               afterwards start the AI Config UI on that
 #                                    database and open every page, see UI_CHECK
 #
@@ -141,6 +144,63 @@ def render(out_dir):
     print(f"rendered {len(SCRIPTS)} SQL files into {out_dir}")
 
 
+# The size of a busy week at home: 750,000 queries of 12 devices for 7,000
+# domains with up to 4 addresses each, 20,000 allow-listed domains, 20,000
+# verdicts of the last 60 days.
+SPEED_DATA = """
+INSERT INTO cyber_sentinel.dns_queries (timestamp, query_type, source_ip, domain, response_ip)
+SELECT LOCALTIMESTAMP - random() * interval '7 days', 'reply', '192.0.2.' || (1 + n % 12),
+       CASE WHEN d % 40 = 0 THEN 'telemetry' ELSE 'www' END || d || '.site' || d % 15000 || '.example',
+       '93.' || d % 200 || '.' || d % 250 || '.' || n % 4
+FROM (SELECT n, (7000 * random() ^ 3)::int AS d FROM generate_series(1, 750000) n) x;
+INSERT INTO cyber_sentinel_ai.domain_allowlist (domain, source, rank)
+SELECT CASE WHEN n % 4 = 0 THEN 'site' || n || '.example' ELSE 'popular' || n || '.example' END, 'tranco', n
+FROM generate_series(1, 20000) n ON CONFLICT DO NOTHING;
+WITH r AS (INSERT INTO cyber_sentinel.ai_analysis_results (threat_score, threat_label, analyzed_at)
+           SELECT 1 + n % 5, 'test', LOCALTIMESTAMP - n * interval '4 minutes' FROM generate_series(1, 20000) n
+           RETURNING id, threat_score, analyzed_at)
+INSERT INTO cyber_sentinel_ai.verdict_audit (analysis_result_id, fqdn, observable_ip, vt_malicious, rule_score, final_score, ai_status, analyzed_at)
+SELECT id, 'www' || id || '.site' || id % 15000 || '.example', '93.' || id % 200 || '.' || id % 250 || '.0', 0,
+       threat_score, threat_score, 'ok', analyzed_at FROM r;
+VACUUM ANALYZE;
+"""
+# (what, seconds allowed, SQL). 15 s is where the panel gives up. The limits
+# only have to catch a query that became many times slower, as in v2.5.0,
+# where the two queues went from about 4 s to 50 s on prod.
+SPEED = [
+    ("queue of the main workflow", 15, "SELECT count(*) > 1000 FROM cyber_sentinel_ai.v_pending_observables;"),
+    ("next domain for the main workflow", 15, "BEGIN; SELECT count(*) = 1 FROM cyber_sentinel_ai.claim_next_observable(); ROLLBACK;"),
+    ("queue of the blocklist workflow", 15, "SELECT count(*) > 10 FROM cyber_sentinel_ai.v_blocklist_ai_queue;"),
+    ("queue of Deep Recon", 5, "SELECT count(*) > 0 FROM cyber_sentinel_ai.v_pending_recon;"),
+    ("list of verdicts", 5, "SELECT count(*) = 50 FROM (SELECT * FROM cyber_sentinel_ai.v_verdicts_ui ORDER BY analyzed_at DESC LIMIT 50) v;"),
+    ("retro hunt, 3000 entries", 10, """BEGIN; SELECT count(*) = 0 FROM cyber_sentinel_ai.retro_hunt((SELECT jsonb_agg(jsonb_build_object(
+        'id', n::text, 'type', 'domain', 'host', 'bad' || n || '.example', 'confidence', 100)) FROM generate_series(1, 3000) n));
+        ROLLBACK;"""),
+    ("daily statistics", 10, "BEGIN; SELECT cyber_sentinel_dw.load_day(CURRENT_DATE - 1) IS NOT NULL; ROLLBACK;"),
+]
+
+
+def check_speed(db_container):
+    """Number of queries that are too slow or answer wrongly."""
+    psql = ["docker", "exec", "-i", db_container, "psql", "-U", "postgres", "-d", "cyber_intelligence", "-XAtq", "-v", "ON_ERROR_STOP=1"]
+    print("-- speed with a week of made-up queries")
+    t0 = time.time()
+    r = sh(psql, input=SPEED_DATA)
+    if r.returncode:
+        print(f"   FAIL  test data: {r.stderr.strip()[:300]}")
+        return 1
+    print(f"         test data written in {time.time() - t0:.0f} s")
+    failed = 0
+    for what, limit, q in SPEED:
+        t0 = time.time()
+        r = sh(psql, input=f"SET statement_timeout = '{limit}s';\n{q}")
+        ok = r.returncode == 0 and r.stdout.strip() == "t"
+        failed += not ok
+        note = "" if ok else ": " + (r.stderr.strip() or "answer " + r.stdout.strip())[:200]
+        print(f"   {'PASS' if ok else 'FAIL'}  {what:<34} {time.time() - t0:6.2f} s of {limit}{note}")
+    return failed
+
+
 # Runs inside the ai-config-ui image, with the real role of the panel. Opens
 # every page that needs no argument, saves one setting and reads it back.
 UI_CHECK = r"""
@@ -209,7 +269,7 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, text=True, capture_output=True, **kw)
 
 
-def run(sql_dir, image, keep=False, ui_image=None):
+def run(sql_dir, image, keep=False, ui_image=None, speed=False):
     name = f"cs-sql-test-{uuid.uuid4().hex[:8]}"
     ui_user = open(os.path.join(sql_dir, "ai_config_db_user")).read().strip()
     start = sh([
@@ -276,6 +336,8 @@ def run(sql_dir, image, keep=False, ui_image=None):
             if failed:
                 break
 
+        if speed and not failed:
+            failed += check_speed(name)
         if ui_image and not failed:
             failed += check_ui(name, sql_dir, ui_image)
 
@@ -303,15 +365,16 @@ def main():
     a = sub.add_parser("all"); a.add_argument("--image", required=True); a.add_argument("--keep", action="store_true")
     for p in (x, a):
         p.add_argument("--ui-image")
+        p.add_argument("--speed", action="store_true")
     args = ap.parse_args()
     if args.cmd == "render":
         render(args.out)
         return 0
     if args.cmd == "run":
-        return run(args.sql_dir, args.image, args.keep, args.ui_image)
+        return run(args.sql_dir, args.image, args.keep, args.ui_image, args.speed)
     with tempfile.TemporaryDirectory() as d:
         render(d)
-        return run(d, args.image, args.keep, args.ui_image)
+        return run(d, args.image, args.keep, args.ui_image, args.speed)
 
 
 if __name__ == "__main__":

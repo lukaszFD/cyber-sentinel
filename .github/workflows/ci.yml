@@ -10,7 +10,9 @@
 # pinned base from images.yml, pg_cron preloaded as in the compose file).
 # Details: ansible/tools/test_sql_migration.py.
 #
-# Panel and database: the same, then the AI Config UI opens every page and
+# Panel and database: the same, then the queries the workflows wait for are
+# timed on a week of made-up data (v2.5.0 made two of them 12 times slower and
+# nobody noticed before prod), and the AI Config UI opens every page and
 # saves a setting with its own database role, on amd64 and arm64.
 #
 # Runs on every pull request so it can be a required check on `main`. When
@@ -141,9 +143,9 @@ jobs:
           python3 -m venv /tmp/sqltest
           /tmp/sqltest/bin/pip install --quiet --no-deps --require-hashes -r ansible/tools/requirements-sql-test.txt
 
-      - name: Create the schema twice, then open every page
+      - name: Create the schema twice, time the queries, open every page
         if: steps.changes.outputs.run == 'true'
-        run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci --ui-image cs-ui:ci
+        run: /tmp/sqltest/bin/python ansible/tools/test_sql_migration.py all --image cs-postgres:ci --speed --ui-image cs-ui:ci
 
   unit-tests:
     name: Python unit tests
