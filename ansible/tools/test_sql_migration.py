@@ -83,6 +83,19 @@ CHECKS = {
            AND has_table_privilege('{u}', 'cyber_sentinel_ai.excluded_clients', 'INSERT')
            AND NOT has_schema_privilege('{u}', 'cyber_sentinel_ai', 'CREATE')
            AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = '{u}');""",
+    # Rolled back: a popular site (Tranco) that hosts user content is analysed,
+    # Amazon's shared S3 endpoint is not, a bucket is.
+    "default exclusions and allow-list entries": """
+        BEGIN;
+        INSERT INTO cyber_sentinel_ai.domain_allowlist (domain, source, rank)
+        VALUES ('weebly.com', 'tranco', 1), ('run.app', 'tranco', 2), ('popular.test', 'tranco', 3),
+               ('amazonaws.com', 'tranco', 4);
+        SELECT cyber_sentinel_ai.is_allowlisted('www.popular.test')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.weebly.com')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.run.app')
+           AND cyber_sentinel_ai.is_allowlisted('s3-w.us-east-1.amazonaws.com')
+           AND NOT cyber_sentinel_ai.is_allowlisted('evil.s3.us-east-1.amazonaws.com');
+        ROLLBACK;""",
     # Rolled back: a domain only an excluded device asks for is in neither
     # queue, one another device asks for too stays, a disabled entry is ignored.
     "excluded devices stay out of both work queues": """

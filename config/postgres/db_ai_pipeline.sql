@@ -605,6 +605,45 @@ INSERT INTO cyber_sentinel_ai.domain_allowlist_exclusions (domain, note) VALUES
                                                                              ('telegra.ph',            'anonymous publishing')
     ON CONFLICT (domain) DO NOTHING;
 
+-- More platforms that Tranco lists as popular sites (v3.0.0).
+INSERT INTO cyber_sentinel_ai.domain_allowlist_exclusions (domain, note) VALUES
+    ('web.core.windows.net',            'Azure static websites'),
+    ('azurestaticapps.net',             'Azure Static Web Apps'),
+    ('firebasestorage.googleapis.com',  'Firebase storage buckets'),
+    ('run.app',                         'Google Cloud Run apps'),
+    ('translate.goog',                  'Google Translate proxy - any site'),
+    ('r2.cloudflarestorage.com',        'Cloudflare R2 buckets'),
+    ('digitaloceanspaces.com',          'DigitalOcean buckets'),
+    ('ondigitalocean.app',              'DigitalOcean apps'),
+    ('backblazeb2.com',                 'Backblaze buckets'),
+    ('supabase.co',                     'Supabase projects'),
+    ('ipfs.io',                         'IPFS gateway'),
+    ('weebly.com',                      'free website builder'),
+    ('wixsite.com',                     'free website builder'),
+    ('webflow.io',                      'website builder'),
+    ('framer.app',                      'website builder'),
+    ('godaddysites.com',                'website builder'),
+    ('carrd.co',                        'one-page sites'),
+    ('lovable.app',                     'AI-built apps'),
+    ('hopto.org',                       'dynamic DNS'),
+    ('zapto.org',                       'dynamic DNS'),
+    ('sytes.net',                       'dynamic DNS'),
+    ('gofile.io',                       'file sharing - malware hosting'),
+    ('catbox.moe',                      'file sharing - malware hosting'),
+    ('rentry.co',                       'paste site - payload staging'),
+    ('is.gd',                           'URL shortener'),
+    ('cutt.ly',                         'URL shortener'),
+    ('rebrand.ly',                      'URL shortener')
+    ON CONFLICT (domain) DO NOTHING;
+
+-- Amazon's shared S3 endpoints: bucket names are CNAMEs to them, and their
+-- IP address changes all the time, so each new address used up a VirusTotal
+-- call. The bucket names themselves (*.s3.amazonaws.com) are still analysed.
+INSERT INTO cyber_sentinel_ai.domain_allowlist (domain, source, note) VALUES
+    ('s3-w.us-east-1.amazonaws.com',    'manual', 'Amazon S3 shared endpoint, IP changes constantly'),
+    ('s3-r-w.eu-central-1.amazonaws.com', 'manual', 'Amazon S3 shared endpoint, IP changes constantly')
+    ON CONFLICT (domain) DO NOTHING;
+
 -- UNLOGGED: bulk-loaded weekly and emptied after every sync; no WAL and no
 -- crash safety needed (a lost staging table just means re-running the sync).
 CREATE UNLOGGED TABLE IF NOT EXISTS cyber_sentinel_ai.domain_allowlist_staging (
