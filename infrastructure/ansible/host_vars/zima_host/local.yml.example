@@ -24,7 +24,7 @@ incus_pool_device: /dev/nvme0n1p3
 
 # Second disk for the nightly backup of the VMs (05_vm_backup.yml), whole
 # disk, by id: ls -l /dev/disk/by-id. Leave out = no backup.
-# vm_backup_device: /dev/disk/by-id/usb-Vendor_Model_Serial-0:0
+# vm_backup_device: /dev/disk/by-id/ata-Model_Serial
 
 # --- OpenTofu client (this machine, outside the repo) ------------------
 incus_remote_name: zima

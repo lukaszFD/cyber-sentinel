@@ -121,7 +121,7 @@ The last two rows are handled by `infrastructure/`.
 
 ## Backup of the VMs
 
-With a second disk on the Incus host, for example an SSD on USB, the host saves all its VMs every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.
+With a second disk on the Incus host, for example an SSD on USB or SATA, the host saves all its VMs every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.
 
 | | |
 |---|---|
