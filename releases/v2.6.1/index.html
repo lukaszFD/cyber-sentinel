@@ -1,0 +1,1777 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://lukaszfd.github.io/cyber-sentinel/releases/v2.6.1/">
+      
+      
+      
+      
+        <link rel="prev" href="../v2.6.2/">
+      
+      
+        <link rel="next" href="../v2.6.0/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.ico">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>v2.6.1 - Cyber Sentinel</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/css/theme.css">
+    
+      <link rel="stylesheet" href="../../assets/css/roadmap.css">
+    
+      <link rel="stylesheet" href="../../assets/css/architecture.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+<header class="md-header cs-header" data-md-component="header">
+  <nav class="md-header__inner cs-header__inner" aria-label="Header">
+    <label class="md-header__button md-icon cs-menu" for="__drawer">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <a href="../.." class="cs-brand" data-md-component="logo" aria-label="Cyber Sentinel">
+      <span class="cs-tile"><svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg></span>
+      <span>Cyber Sentinel</span>
+    </a>
+    <div class="cs-tabs">
+      
+        <a href="../.." class="cs-tab">Home</a>
+      
+        <a href="../../architecture/" class="cs-tab">How it works</a>
+      
+        <a href="../../deployment/" class="cs-tab">Deploy</a>
+      
+        <a href="../" class="cs-tab cs-tab--active" aria-current="true">Project</a>
+      
+    </div>
+    <div class="cs-search"><div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div></div>
+  </nav>
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Cyber Sentinel" class="md-nav__button md-logo" aria-label="Cyber Sentinel" data-md-component="logo">
+      
+  <img src="../../assets/logo.png" alt="Cyber Sentinel">
+
+    </a>
+    Cyber Sentinel
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lukaszFD/cyber-sentinel" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How it works
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How it works
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ai-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI pipeline
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ai-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI models and limits
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blocklists-and-links/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Blocklists and link checks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Database
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploy
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Deploy
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quick start: 2 steps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../platforms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platforms and VMs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docker-compose/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Docker services
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../secrets-and-tls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Secrets and TLS
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Project
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Project
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releases
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4_1">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Releases
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v3.0.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.7.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.7.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.6.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.6.2
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.6.1
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.6.1
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-ansible" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Deploy (Ansible)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#n8n-deep-recon" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        n8n — Deep Recon
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-config-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AI Config UI
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#docs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Docs
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sql" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SQL
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Security
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-from-v260" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrading from v2.6.0
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Tested
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.6.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.6.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.5.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.5.1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.5.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.5.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.4.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.4.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.3.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.3.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.2.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.2.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.1.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.1.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v2.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v2.0.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v1.0.3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v1.0.3
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v1.0.2-rc1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v1.0.2-rc1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v1.0.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v1.0.1
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v1.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  v1.0.0
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../future-roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Roadmap
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  License
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-ansible" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Deploy (Ansible)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#n8n-deep-recon" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        n8n — Deep Recon
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-config-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AI Config UI
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#docs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Docs
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sql" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SQL
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Security
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-from-v260" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrading from v2.6.0
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Tested
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="v261">v2.6.1</h1>
+<p>Fixes only. Upgrades v2.6.0 in place and no data is lost. The first deploy recreates <code>ai-config-ui</code> (new switch) and <code>n8n-server</code> (<code>N8N_PROXY_HOPS</code>). It also recreates any self-built container whose image was built with a provenance attestation, up to <code>postgres_db</code>, <code>dns_log_processor</code> and <code>sandbox_log_processor</code>. That happened on dev and UAT (containerd image store); prod's images had none, so Postgres kept running there. After that, a deploy that changes nothing restarts nothing. Do not deploy 04.2 from an older checkout: it builds Postgres on the unpinned base that moved to Debian trixie (see <em>Postgres base image</em>).</p>
+<h2 id="deploy-ansible">Deploy (Ansible)</h2>
+<ul>
+<li><strong>Idempotent 04.1 / 04.2</strong> (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/106">#106</a>): BuildKit's default provenance attestation carries the build time, so every build produced a new image ID, and <code>up</code> recreated the four self-built containers on every run, Postgres included. 04.2 now builds with <code>BUILDX_NO_DEFAULT_ATTESTATIONS=1</code> (04.5 as well, for <code>ai-config-ui</code>). Build <code>[04.2.1.0d]</code> and start <code>[04.2.1.1]</code> are separate tasks, and <code>changed</code> is reported only when an image ID or a container really changed. <code>config/vault/data</code> is created only by <code>[04.1.4.2]</code> (100:1000, 0700); before, two tasks fought over its owner and mode on every run. A deploy with no changes now reports <code>changed=0</code> for 04.1 and 04.2.</li>
+<li><strong>Postgres base image pinned</strong> (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/107">#107</a>): <code>Dockerfile.postgres</code> was built <code>FROM pgvector/pgvector:pg16</code>, a floating tag that BuildKit resolves on every build. In December 2026 that tag moved to Debian 13 trixie (glibc 2.41) and pgvector 1.0.0, while the databases were created on bookworm (glibc 2.36) with the <code>vector</code> extension 0.8.7. The result was <code>collation version mismatch</code> warnings, text indexes possibly out of order, and a library ahead of the installed extension. The base is now <code>cs_base_images.postgres_db</code> in <code>images.yml</code>: <code>pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e8380…</code> (amd64 and arm64), passed as the build arg <code>PGVECTOR_IMAGE</code>.</li>
+<li><strong>Collation check in 04.3</strong> (<code>[04.3.0.1]</code>): when Postgres reports a collation version mismatch, 04.3 runs <code>REINDEX DATABASE CONCURRENTLY</code> on that database and then, only if that succeeded, <code>ALTER DATABASE … REFRESH COLLATION VERSION</code>. Tables stay writable during the reindex. When the versions match, the step does nothing.</li>
+<li><strong><code>N8N_PROXY_HOPS=1</code></strong> for <code>n8n-server</code> (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/93">#93</a>): n8n now trusts the one Nginx hop. express-rate-limit no longer logs <code>ERR_ERL_UNEXPECTED_X_FORWARDED_FOR</code> on every request and no longer keys all clients on the Nginx IP.</li>
+</ul>
+<h2 id="n8n-deep-recon">n8n — Deep Recon</h2>
+<ul>
+<li><strong>One e-mail per verdict</strong> (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/66">#66</a>): recon almost always lowered a 3/5 by one point, so most verdicts produced a second e-mail. A <strong>lower</strong> proposed score is now e-mailed only with the new setting <code>recon_email_on_downgrade = 1</code> (default <code>0</code>). A <strong>higher</strong> score is e-mailed as before (<code>recon_email_enabled</code>). Every result stays on the Deep recon page. The root cause, VirusTotal looked up by IP only, is planned for v2.7.0 (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/88">#88</a>, <a href="https://github.com/lukaszFD/cyber-sentinel/issues/89">#89</a>, <a href="https://github.com/lukaszFD/cyber-sentinel/issues/90">#90</a>).</li>
+<li><strong>Domain age</strong> (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/91">#91</a>): the RDAP lookup sends a <code>User-Agent</code> (rdap.org answered 403 without one) and reads the <code>application/rdap+json</code> body that n8n delivers as text. <code>deep_recon.message</code> says why when there is no domain age (<code>RDAP no_data: …</code>, <code>RDAP error: …</code>).</li>
+</ul>
+<h2 id="ai-config-ui">AI Config UI</h2>
+<ul>
+<li>Stage 7 has a new switch, <em>Also e-mail when the second look lowers the score</em> (<code>recon_email_on_downgrade</code>). The Deep recon page shows <code>raised only</code> or <code>raised and lowered</code>.</li>
+</ul>
+<h2 id="docs">Docs</h2>
+<ul>
+<li>The Architecture page has an animated, interactive data-flow diagram (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/101">#101</a>). It fetches the SVG with <code>cache: "no-cache"</code>, so a browser with an old cached copy no longer falls back to the static image (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/103">#103</a>).</li>
+</ul>
+<h2 id="sql">SQL</h2>
+<ul>
+<li><code>db_ai_pipeline.sql</code> 2.6.1: an <code>ai_settings</code> row <code>recon_email_on_downgrade</code> (<code>ON CONFLICT DO NOTHING</code>).</li>
+</ul>
+<h2 id="security">Security</h2>
+<p>Open code scanning alerts at release time: 31 (4 high, 25 medium, 2 low), the same as in v2.6.0. They are OpenSSF Scorecard posture checks, plus Trivy DS-0026 on the disabled unsealer and CodeQL <code>py/url-redirection</code> in the AI Config UI (#53, open since v2.0). The four <code>high</code> ones are still deferred to v2.7.0 (<a href="https://github.com/lukaszFD/cyber-sentinel/issues/61">#61</a>). There are no Dependabot or secret scanning alerts. Pinning the Postgres base closes a supply-chain gap: until now, a rebuild could silently pull a new upstream image.</p>
+<h2 id="upgrading-from-v260">Upgrading from v2.6.0</h2>
+<p>Vault must be unsealed.</p>
+<p><strong>1. Read-only check before the upgrade</strong> (on the RPi, <code>ssh hunter@&lt;rpi5-ip&gt;</code>). Note the output:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>postgres_db<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'. /etc/os-release; echo "$VERSION_CODENAME"; ldd --version | head -1'</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>postgres_db<span class="w"> </span>psql<span class="w"> </span>-U<span class="w"> </span>postgres<span class="w"> </span>-d<span class="w"> </span>cyber_intelligence<span class="w"> </span>-XAt<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>-c<span class="w"> </span><span class="s2">"SELECT datname, datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datcollversion IS NOT NULL"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>-c<span class="w"> </span><span class="s2">"SELECT 'vector ' || extversion FROM pg_extension WHERE extname = 'vector'"</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>n8n-server<span class="w"> </span>n8n<span class="w"> </span>list:workflow<span class="w"> </span>--active<span class="o">=</span><span class="nb">true</span><span class="w">   </span><span class="c1"># workflows to publish again after 04.6</span>
+</span></code></pre></div>
+<ul>
+<li>If it shows <code>bookworm</code>, glibc 2.36 and <code>vector 0.8.7</code>, prod is in the expected state.</li>
+<li>If it shows <code>trixie</code> / glibc 2.41, an earlier deploy already rebuilt Postgres on the moved base. Do the optional REINDEX in step 3.</li>
+<li>If <code>vector</code> is anything other than 0.8.x, stop and check before the upgrade.</li>
+</ul>
+<p><strong>2. Deploy</strong> (from <code>ansible/</code> on the Mac, YubiKey):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>04_1_prepare_stack.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">      </span><span class="c1"># compose: N8N_PROXY_HOPS, PGVECTOR_IMAGE; build contexts</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>04_2_deploy_containers.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">  </span><span class="c1"># Postgres on the pinned base; 5 containers recreated once</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>04_3_db_postgres.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">        </span><span class="c1"># recon_email_on_downgrade; [04.3.0.1] collation check</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>04_5_ai_config_editor.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">   </span><span class="c1"># UI role and grants after 04.3, ai-config-ui with the new switch</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>04_6_post_config.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">        </span><span class="c1"># imports Deep Recon (and all workflows) INACTIVE</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>hosts.ini<span class="w"> </span>06_3_n8n_api_key.yml<span class="w"> </span>--limit<span class="w"> </span>rpi5-prod<span class="w">        </span><span class="c1"># re-activates Failure Guard</span>
+</span></code></pre></div>
+<p><strong>3. After the deploy</strong></p>
+<ol>
+<li>
+<p>Publish again every workflow from step 1's <code>list:workflow --active=true</code> except Failure Guard (06.3 activates it). Workflows that are not in the repo are not touched by 04.6. On the RPi:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">for</span><span class="w"> </span>id<span class="w"> </span><span class="k">in</span><span class="w"> </span>ILhKRbyvF5NaIRYL<span class="w"> </span>DpRecon2SentnlX1<span class="w"> </span>BlkCandidates01X<span class="w"> </span>BlkPublish0001XY<span class="w"> </span>ApiUsageMonitor1<span class="w"> </span>SandboxScan0001X<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>n8n-server<span class="w"> </span>n8n<span class="w"> </span>publish:workflow<span class="w"> </span>--id<span class="o">=</span><span class="nv">$id</span><span class="w">     </span><span class="c1"># only the ones that were active in step 1</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="k">done</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>docker<span class="w"> </span>restart<span class="w"> </span>n8n-server
+</span></code></pre></div>
+</li>
+<li>
+<p>Only if step 1 showed trixie: <code>docker exec postgres_db psql -U postgres -d cyber_intelligence -c "REINDEX DATABASE CONCURRENTLY cyber_intelligence"</code>. It takes a few minutes and the tables stay writable. Postgres no longer reports a mismatch after going back to bookworm, but index entries written while it ran on glibc 2.41 should be rebuilt.</p>
+</li>
+<li>Check: run the step 1 commands again. They should show <code>bookworm</code>, glibc 2.36, <code>datcollversion</code> = actual for every database, and <code>vector 0.8.7</code>. Also check <code>docker exec n8n-server printenv N8N_PROXY_HOPS</code> → <code>1</code>.</li>
+<li>Check idempotence: run 04.1 and 04.2 again. Both should report <code>changed=0</code>, and the <code>StartedAt</code> of <code>postgres_db</code> should not change: <code>docker inspect -f '{{.State.StartedAt}}' postgres_db</code> before and after.</li>
+</ol>
+<h2 id="tested">Tested</h2>
+<p>Each change has an acceptance test in <code>ansible/tools/</code>. Each test was run on <code>main</code> before the change (baseline) and on the change, on dev and UAT (details in PRs #105, #108–#112):</p>
+<ul>
+<li><strong>#106</strong> (<code>test_deploy_idempotency.sh</code>). Baseline on dev and UAT: 04.1 run 2 <code>changed=2</code>, 04.2 run 2 <code>changed=2</code>, 4 containers recreated. After: <code>changed=0</code> / <code>changed=0</code>, 0 of 7 watched containers recreated, <code>config/vault/data</code> 100:1000 700, Vault unsealed. An intermediate attempt with <code>provenance: false</code> in compose still failed (Compose v2.40 ignores it).</li>
+<li><strong>#107</strong> (<code>test_postgres_base_pin.sh</code>). Baseline on dev and UAT: unpinned <code>FROM</code>, trixie with glibc 2.41, collation 2.36→2.41 on all three databases, <code>vector</code> 0.8.7 vs library 1.0.0. After: pinned base, bookworm with glibc 2.36, no mismatch, 0.8.7 = 0.8.7, amcheck <code>bt_index_check</code> 239 btree indexes and 0 failed, healthy. <code>[04.3.0.1]</code> was exercised on dev with a forced mismatch: reindex (<code>changed</code>), then <code>ok</code> on the re-run. On UAT, along the prod path, it reported <code>ok</code> twice.</li>
+<li><strong>#93</strong> (<code>test_n8n_proxy_hops.sh</code>). Baseline on dev and UAT: variable not set, 3 <code>ERR_ERL_UNEXPECTED_X_FORWARDED_FOR</code> lines after a login attempt. After: <code>N8N_PROXY_HOPS=1</code>, 0 lines.</li>
+<li><strong>#66</strong> (<code>test_recon_email_downgrade.sh</code>, which evaluates the deployed <code>Score changed?</code> node against the host's settings, with no e-mail sent). Baseline on dev and UAT: setting missing, 3→2 sends an e-mail. After: setting = 0, 3→2 no e-mail, 3→4 e-mail, the switch and the master switch work (7/7).</li>
+<li><strong>#91</strong> (<code>test_deep_recon_rdap.sh</code>). Baseline on dev and UAT: 1 of 3 checks passed. After: 3 of 3 (wp.pl <code>domain_age_days = 10451</code>, google.de with the RDAP reason).</li>
+<li><strong>#103</strong> (<code>test_architecture_svg_cache.py</code>, local headless Chromium): baseline: static image after a normal reload. After: scenario bar with 10/10 buttons.</li>
+<li><strong>Combined v2.6.1</strong> (all five branches on one local branch). Deployed on dev and UAT with 04.1, 04.2, 04.3, 04.5, 04.6, 06.3, all <code>failed=0</code>, and all four host tests passed on both. Published workflows before and after: only Failure Guard.</li>
+<li><strong>Prod</strong> (RPi 5, 2026-12-09, upgraded by the user along <em>Upgrading from v2.6.0</em>). The read-only check before the upgrade showed <code>bookworm</code>, glibc 2.36, <code>datcollversion</code> = actual (2.36) on all four databases, <code>vector 0.8.7</code>, Vault unsealed and 8 published workflows. Deploy: 04.1 <code>ok=17 changed=3</code>, 04.2 <code>ok=7 changed=2</code>, 04.3 <code>ok=10 changed=7</code> (<code>[04.3.0.1]</code> <code>ok</code>, no reindex needed), 04.5 <code>ok=12 changed=3</code>, 04.6 <code>ok=19 changed=8</code>, 06.3 <code>ok=14 changed=3</code>, all <code>failed=0</code>. The <code>postgres_db</code> image was unchanged: it had been built on 2026-11-18, when <code>pg16</code> still pointed to this exact base, so the pinned build hit the cache. Postgres kept running (StartedAt 2026-11-23), and only <code>ai-config-ui</code> and <code>n8n-server</code> were recreated. After: <code>bookworm</code>, glibc 2.36, no collation mismatch, <code>vector 0.8.7</code> / library 0.8.7, <code>recon_email_on_downgrade = 0</code>, <code>N8N_PROXY_HOPS=1</code>, all containers running (Postgres, AI Config UI and sandbox processor healthy). All 8 workflows were published again. A <code>REINDEX DATABASE CONCURRENTLY cyber_intelligence</code> was run by mistake (not needed on bookworm) and finished OK. Idempotence: a second 04.1 + 04.2 gave <code>changed=0</code> / <code>changed=0</code>, and the StartedAt of <code>postgres_db</code>, <code>ai-config-ui</code> and <code>n8n-server</code> did not change.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../v2.6.2/" class="md-footer__link md-footer__link--prev" aria-label="Previous: v2.6.2">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                v2.6.2
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../v2.6.0/" class="md-footer__link md-footer__link--next" aria-label="Next: v2.6.0">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                v2.6.0
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  <span>Copyright &copy; 2026 Lukasz Dejko &middot; Built with <a href="https://zensical.org/" target="_blank" rel="noopener">Zensical</a></span>
+  <a class="cs-version" href="../">v3.0.0</a>
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://www.linkedin.com/in/lukaszfd84/" target="_blank" rel="noopener" title="My LinkedIn Profile" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3M135.4 416H69V202.2h66.5V416zM102.2 96a38.5 38.5 0 1 1 0 77 38.5 38.5 0 1 1 0-77m282.1 320h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://lukaszfd.github.io/ICYB_PW/" target="_blank" rel="noopener" title="My Cybersecurity Blog" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M351.9 280H161c2.9 64.5 17.2 123.9 37.5 167.4 11.4 24.5 23.7 41.8 35.1 52.4 11.2 10.5 18.9 12.2 22.9 12.2s11.7-1.7 22.9-12.2c11.4-10.6 23.7-28 35.1-52.4 20.3-43.5 34.6-102.9 37.5-167.4zm-191-48h190.9c-2.8-64.5-17.1-123.9-37.4-167.4-11.4-24.4-23.7-41.8-35.1-52.4C268.1 1.7 260.4 0 256.4 0s-11.7 1.7-22.9 12.2c-11.4 10.6-23.7 28-35.1 52.4-20.3 43.5-34.6 102.9-37.5 167.4m-48 0c3.5-85.6 25.6-165.1 57.9-217.3C78.7 47.3 10.9 131.2 1.5 232zM1.5 280c9.4 100.8 77.2 184.7 169.3 217.3-32.3-52.2-54.4-131.7-57.9-217.3zm398.4 0c-3.5 85.6-25.6 165.1-57.9 217.3 92.1-32.7 159.9-116.5 169.3-217.3zm111.4-48C501.9 131.2 434.1 47.3 342 14.7c32.3 52.2 54.4 131.7 57.9 217.3z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://github.com/lukaszFD" target="_blank" rel="noopener" title="My GitHub Projects" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+          
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.tabs","navigation.indexes","navigation.footer","navigation.top","content.code.copy","content.tabs.link","toc.follow"],"redirect":"../../redirect.json","search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+        <script src="../../assets/js/home.js"></script>
+      
+        <script src="../../assets/js/roadmap.js"></script>
+      
+        <script src="../../assets/js/architecture.js"></script>
+      
+    
+  </body>
+</html>

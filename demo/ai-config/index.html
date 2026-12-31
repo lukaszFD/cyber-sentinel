@@ -1,0 +1,1357 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pipeline settings · Cyber Sentinel</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="demo.css">
+  <meta name="robots" content="noindex">
+  <script type="application/json" id="demo-data">{"help": {"allowlist_enabled": {"label": "Skip popular and trusted domains", "min": 0, "max": 1, "integer": true, "stage": 1}, "cache_ttl_days": {"label": "Re-check a domain after (days)", "min": 1, "max": 365, "integer": true, "stage": 1}, "vt_daily_limit": {"label": "Antivirus checks per day", "min": 1, "max": 100000, "integer": true, "stage": 2}, "vt_per_minute_limit": {"label": "Antivirus checks per minute", "min": 1, "max": 1000, "integer": true, "stage": 2}, "vt_reserve_per_hour": {"label": "Keep for later (checks per remaining hour)", "min": 0, "max": 100, "integer": true, "stage": 2}, "vt_gate_min_malicious": {"label": "Deep analysis from (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 2}, "shodan_internetdb_enabled": {"label": "Check what runs on the server (Shodan)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_enabled": {"label": "Look up earlier page scans (urlscan.io)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_days": {"label": "Use page scans not older than (days)", "min": 1, "max": 365, "integer": true, "stage": 2}, "vt_low_max": {"label": "Low-risk ceiling (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_medium_max": {"label": "Malicious from (antivirus detections, above this number)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_big_player_noise_max": {"label": "Tolerated detections for trusted providers", "min": 0, "max": 100, "integer": true, "stage": 3}, "tf_active_days": {"label": "Threat report counts as current for (days)", "min": 1, "max": 3650, "integer": true, "stage": 3}, "tf_active_vt_min": {"label": "Critical alert needs (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "ai_enabled": {"label": "Use the AI for suspicious domains", "min": 0, "max": 1, "integer": true, "stage": 4}, "ai_model": {"label": "AI model (Google Gemini)", "stage": 4, "text": true, "pattern": "^gemini-[a-z0-9][a-z0-9.\\-]{0,58}$"}, "ai_max_deviation": {"label": "How far the AI may change the score (points)", "min": 0, "max": 4, "integer": true, "stage": 4}, "email_min_score": {"label": "E-mail alerts from score", "min": 1, "max": 5, "integer": true, "stage": 5}, "pihole_block_enabled": {"label": "Block malicious domains automatically", "min": 0, "max": 1, "integer": true, "stage": 6}, "pihole_block_min_vt_malicious": {"label": "Block from (antivirus detections)", "min": 1, "max": 100, "integer": true, "stage": 6}, "recon_enabled": {"label": "Take a second look at high-scored domains", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_min_score": {"label": "Second look from score", "min": 1, "max": 5, "integer": true, "stage": 7}, "recon_max_deviation": {"label": "How far the second look may move the score (points)", "min": 0, "max": 4, "integer": true, "stage": 7}, "recon_email_enabled": {"label": "E-mail when the second look changes the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_email_on_downgrade": {"label": "Also e-mail when the second look lowers the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_lookback_days": {"label": "Only verdicts from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 7}, "recon_reuse_days": {"label": "Reuse an existing page scan for (days)", "min": 0, "max": 90, "integer": true, "stage": 7}, "recon_daily_limit": {"label": "New page scans per day (at most)", "min": 0, "max": 1000, "integer": true, "stage": 7}, "recon_private_scans": {"label": "Private page scans", "min": 0, "max": 1, "integer": true, "stage": 7}, "blocklist_publish_enabled": {"label": "Publish the lists to GitHub", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_malicious_ttl_days": {"label": "Keep malicious domains on the list for (days)", "min": 1, "max": 3650, "integer": true, "stage": 8}, "blocklist_ai_enabled": {"label": "Look for telemetry and tracking with AI", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_ai_daily_limit": {"label": "Domains checked by AI per day (at most)", "min": 1, "max": 2000, "integer": true, "stage": 8}, "blocklist_ai_batch_size": {"label": "Domains per AI request", "min": 1, "max": 100, "integer": true, "stage": 8}, "blocklist_lookback_days": {"label": "Consider domains from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 8}, "blocklist_min_queries": {"label": "Queried at least (times)", "min": 1, "max": 100000, "integer": true, "stage": 8}, "blocklist_ai_min_confidence": {"label": "Propose from AI confidence (1 low · 2 medium · 3 high)", "min": 1, "max": 3, "integer": true, "stage": 8}, "api_alert_threshold_pct": {"label": "E-mail when a daily limit is used up to (%)", "min": 0, "max": 100, "integer": true, "stage": 9}, "api_daily_limit_gemini": {"label": "Gemini requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_urlscan": {"label": "urlscan.io requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_shodan": {"label": "Shodan requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_abusech": {"label": "abuse.ch requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "failure_guard_threshold": {"label": "Stop a workflow after this many failed runs in a row", "min": 2, "max": 100, "integer": true, "stage": 9}, "sandbox_scan_enabled": {"label": "Check what the sandbox saw", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_scan_batch_size": {"label": "Sandbox items checked per run", "min": 1, "max": 200, "integer": true, "stage": 10}, "sandbox_recheck_days": {"label": "Check a sandbox item again after (days)", "min": 1, "max": 365, "integer": true, "stage": 10}, "sandbox_session_gap_minutes": {"label": "New sandbox session after a pause of (minutes)", "min": 1, "max": 1440, "integer": true, "stage": 10}, "sandbox_urlscan_enabled": {"label": "Look up sandbox pages on urlscan.io", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_urlscan_daily_limit": {"label": "Private urlscan.io scans per day (sandbox)", "min": 0, "max": 50, "integer": true, "stage": 10}, "sandbox_alert_enabled": {"label": "E-mail on a sandbox hit", "min": 0, "max": 1, "integer": true, "stage": 10}, "adhoc_scan_enabled": {"label": "Check links pasted on the Sandbox page", "min": 0, "max": 1, "integer": true, "stage": 10}, "adhoc_scan_daily_limit": {"label": "Link checks per day", "min": 1, "max": 50, "integer": true, "stage": 10}, "adhoc_vt_hit_min": {"label": "Link is a hit from (VirusTotal engines)", "min": 1, "max": 50, "integer": true, "stage": 10}}, "pihole_gate_keys": ["pihole_block_enabled", "pihole_block_min_vt_malicious", "vt_gate_min_malicious"], "step_master": {"4": "ai_enabled", "6": "pihole_block_enabled", "7": "recon_enabled", "8": "blocklist_publish_enabled", "10": "sandbox_scan_enabled"}, "steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}</script>
+  <script src="demo.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<div class="demo-bar"><strong>Demo</strong> Sample data. Change what you like: nothing is saved or sent. <a href="../../">Back to the docs</a></div>
+<div class="layout">
+  <nav class="sidenav" aria-label="Main">
+    <a class="brand" href="overview.html"><span class="dot"></span>Cyber Sentinel <em>AI config</em></a>
+    <div class="nav-groups">
+      <div class="nav-group">
+        <div class="nav-group-title">Monitor</div>
+          <a class="nav-item" href="overview.html">Overview</a>
+          <a class="nav-item" href="#" data-not-in-demo>Verdicts</a>
+          <a class="nav-item" href="#" data-not-in-demo>Deep recon</a>
+          <a class="nav-item" href="#" data-not-in-demo>API usage</a>
+          <a class="nav-item" href="#" data-not-in-demo>Change log</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Configure</div>
+          <a class="nav-item active" href="index.html" aria-current="page">Pipeline settings</a>
+          <a class="nav-item" href="#" data-not-in-demo>Prompts</a>
+          <a class="nav-item" href="#" data-not-in-demo>Threat scale</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Lists</div>
+          <a class="nav-item" href="#" data-not-in-demo>Allow-list</a>
+          <a class="nav-item" href="#" data-not-in-demo>Trusted infra</a>
+          <a class="nav-item" href="#" data-not-in-demo>Blocklists</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Tools</div>
+          <a class="nav-item" href="#" data-not-in-demo>Simulator</a>
+          <a class="nav-item" href="#" data-not-in-demo>Sandbox</a>
+      </div>
+    </div>
+  </nav>
+  <main class="content page">
+<header class="page-head">
+  <div>
+    <h1>Pipeline settings</h1>
+    <p class="muted">What happens to a domain your network visits — pick a step to change it. A saved change applies from the next check. Try it first in the <a href="#" data-not-in-demo>Simulator</a>.</p>
+  </div>
+  <div class="save-box">
+    <span class="muted small" data-save-status>No unsaved changes</span>
+    <button class="btn primary" type="submit" form="settings-form">Review and save</button>
+  </div>
+</header>
+<section class="card pipeline" aria-label="Pipeline">
+  <h2>The path of a domain</h2>
+  <div class="step-cards">
+    <a class="step-card status-on" href="#stage-1" data-step="1" data-status="on">
+      <span class="step-num">1 · Pick</span>
+      <span class="step-value">re-check after 7 days</span>
+      <span class="step-meaning">Domains your devices visited are picked up for checking, except local addresses, domains checked recently and popular or trusted domains.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-2" data-step="2" data-status="on">
+      <span class="step-num">2 · VirusTotal</span>
+      <span class="step-value">500 / day · AI from 5</span>
+      <span class="step-meaning">Each domain&#39;s server is checked by about 90 antivirus engines (VirusTotal).</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-3" data-step="3" data-status="on">
+      <span class="step-num">3 · Scoring</span>
+      <span class="step-value">LOW ≤ 3 · MEDIUM ≤ 9</span>
+      <span class="step-meaning">Fixed rules turn the evidence into a score from 1 (clean) to 5 (critical).</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-4" data-step="4" data-status="on">
+      <span class="step-num">4 · AI analyst</span>
+      <span class="step-value">3.1-flash-lite · ±1</span>
+      <span class="step-meaning">An AI analyst explains the score in English and Polish and may correct it slightly.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-5" data-step="5" data-status="on">
+      <span class="step-num">5 · E-mail</span>
+      <span class="step-value">score ≥ 3</span>
+      <span class="step-meaning">Every verdict is stored in the database; serious ones are e-mailed.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-6" data-step="6" data-status="on">
+      <span class="step-num">6 · Pi-hole</span>
+      <span class="step-value">≥ 5 detections</span>
+      <span class="step-meaning">Domains that are clearly malicious are blocked in Pi-hole for the whole network.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-7" data-step="7" data-status="on">
+      <span class="step-num">7 · Deep recon</span>
+      <span class="step-value">score ≥ 3 · 50 scans a day</span>
+      <span class="step-meaning">A separate hourly workflow takes a second look at high-scored domains: domain age, certificate history and the web page.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-off" href="#stage-8" data-step="8" data-status="off">
+      <span class="step-num">8 · Own blocklists</span>
+      <span class="step-value">publish off · AI on</span>
+      <span class="step-meaning">Malicious domains plus telemetry and tracking you approved go to your public sentinel-blocklists repository, which Pi-hole downloads.</span>
+      <span class="step-status">off</span>
+    </a>
+    <a class="step-card status-on" href="#stage-9" data-step="9" data-status="on">
+      <span class="step-num">9 · API limits</span>
+      <span class="step-value">warn at 80% · stop after 10 fails</span>
+      <span class="step-meaning">How many requests each outside service gets (VirusTotal, Gemini, urlscan.io, Shodan, abuse.ch), when you are warned, and when a failing workflow is switched off.</span>
+      <span class="step-status">on</span>
+    </a>
+    <a class="step-card status-on" href="#stage-10" data-step="10" data-status="on">
+      <span class="step-num">10 · Sandbox</span>
+      <span class="step-value">20 page scans a day</span>
+      <span class="step-meaning">Hosts, URLs and files in the sandbox data are checked at abuse.ch and urlscan.io, apart from your network&#39;s traffic.</span>
+      <span class="step-status">on</span>
+    </a>
+  </div>
+</section>
+<section class="card path-summary" id="path-summary">
+  <h2>What the pipeline does with these values</h2>
+  <ol class="path-steps" data-summary-steps>
+    <li>VirusTotal ≥ 5 detections → AI analyst (gemini-3.1-flash-lite, may move the rule score by ±1)</li><li>E-mail when the final score is ≥ 3 (only domains past the AI gate)</li><li>Pi-hole blocks at ≥ 5 detections</li><li>Deep Recon re-checks final scores ≥ 3</li>
+  </ol>
+  <ul class="muted small" data-summary-notes>
+    <li>The AI can lift a rule score of 2 to the e-mail threshold, or lower one below it.</li>
+  </ul>
+  <ul class="warnings" data-summary-warnings>
+  </ul>
+  <p class="muted small">Updated while you edit. Settings that belong to a switch are hidden while the switch is Off; rarely changed values are under <em>Advanced</em> in each step.</p>
+</section>
+<form method="post" id="settings-form" data-check-url="/settings/check">
+  <section class="card step-editor" id="stage-1" data-stage="1">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 1</span>
+        <h2>Choosing what to check</h2>
+        <p class="muted small">Domains your devices visited are picked up for checking, except local addresses, domains checked recently and popular or trusted domains.</p>
+      <div class="setting" data-key="allowlist_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Skip popular and trusted domains</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__allowlist_enabled" value="1">
+              <select name="v__allowlist_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Well-known websites (the most visited sites worldwide plus the domains you added on the Allow-list page) are not checked at all. This keeps the free daily lookup budget for domains nobody has vouched for.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — popular sites such as google.com or wp.pl are never checked. The lookup budget lasts for unknown domains and big sites stop producing false alarms.</div>
+          <div><span class="tag">Off</span> Off — every domain your network visits is checked. The daily budget runs out much sooner and large sites with a few unreliable detections can trigger alerts.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="cache_ttl_days">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Re-check a domain after (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__cache_ttl_days" value="7">
+              <input class="num" name="v__cache_ttl_days" value="7" inputmode="numeric"
+                     type="number" min="1" max="365" step="1">
+            <div class="muted small">range 1–365 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How long a verdict stays valid. A domain already checked is not checked again during this period. Only domains visited within the same period are picked up.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer repeat checks and a smaller share of the daily lookup budget — but a site that turns malicious after a clean verdict is noticed later.</div>
+          <div><span class="tag">Lower value</span> Verdicts stay fresher, at the cost of more lookups. Very short periods can use up the daily budget on a busy network.</div>
+        </div>
+      </div>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-2" data-chip-step="2">VirusTotal · <span data-chip-value>500 / day · AI from 5</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-2" data-stage="2">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 2</span>
+        <h2>Antivirus check</h2>
+        <p class="muted small">Each domain&#39;s server is checked by about 90 antivirus engines (VirusTotal). Clearly suspicious domains go on to deep analysis.</p>
+<div class="vt-scale-box">
+  <div class="scale-head muted small"><span>VirusTotal detections (of about 90 engines)</span><span data-scale-levels>LOW 1–3 · MEDIUM 4–9 · HIGH 10+</span></div>
+  <svg class="vt-scale" data-low="3" data-medium="9" data-gate="5" data-pihole="5" data-max="20"
+       viewBox="0 0 100 26" preserveAspectRatio="none" role="img" aria-label="LOW up to 3, MEDIUM up to 9, AI from 5, Pi-hole from 5 detections">
+    <rect class="lvl-low" x="0" y="10" height="8" width="15.0"></rect>
+    <rect class="lvl-med" x="15.0" y="10" height="8" width="30.0"></rect>
+    <rect class="lvl-high" x="45.0" y="10" height="8" width="55.0"></rect>
+    <line class="mk-gate" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+    <line class="mk-pihole" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+  </svg>
+  <div class="scale-legend small"><span class="lg-gate">AI + e-mail from <strong data-scale-gate>5</strong></span>
+    <span class="lg-pihole">Pi-hole blocks from <strong data-scale-pihole>5</strong></span>
+    <span class="muted">scale 0–<span data-scale-max>20</span>+</span></div>
+</div>
+          <p class="small">VirusTotal today: <strong class="mono">212 / 500</strong> used
+            · 288 left, 35 of them kept for later
+            · resets 2026-01-16 01:00
+            </p>
+      <div class="setting" data-key="vt_daily_limit">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Antivirus checks per day</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_daily_limit" value="500">
+              <input class="num" name="v__vt_daily_limit" value="500" inputmode="numeric"
+                     type="number" min="1" max="100000" step="1">
+            <div class="muted small">range 1–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Your VirusTotal daily quota (free account: 500). Every check uses one. When they are used up, checking stops until the quota resets at 02:00 (summer) / 01:00 (winter) Polish time.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Only with a paid VirusTotal plan — above your real quota the checks fail.</div>
+          <div><span class="tag">Lower value</span> Leaves part of the quota for other use, e.g. the live lookups in the Simulator.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="vt_gate_min_malicious">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Deep analysis from (antivirus detections)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_gate_min_malicious" value="5">
+              <input class="num" name="v__vt_gate_min_malicious" value="5" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How many antivirus engines must flag a domain before it gets the full treatment: a check against two additional threat databases, an AI-written explanation and an e-mail. Domains below this number get a quick automatic verdict only.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Only clearly suspicious domains get deep analysis — lower AI cost, fewer e-mails. Threats that few engines recognise yet are judged on the quick check alone.</div>
+          <div><span class="tag">Lower value</span> More domains get deep analysis and an e-mail. Higher AI cost and more noise from domains that only one or two engines flag.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="shodan_internetdb_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Check what runs on the server (Shodan)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__shodan_internetdb_enabled" value="1">
+              <select name="v__shodan_internetdb_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Every domain&#39;s IP is looked up in Shodan&#39;s free database: open ports, server software, known vulnerabilities and how many other websites share the server. Free and without a daily limit; the data is refreshed weekly. It helps the AI analyst — e.g. a detection on a server shared by hundreds of sites may belong to a neighbour — and is shown in the alert e-mail. It does not change the score.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — the AI analyst and the e-mail see what runs on the server.</div>
+          <div><span class="tag">Off</span> Off — no Shodan lookups.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="urlscan_search_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Look up earlier page scans (urlscan.io)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__urlscan_search_enabled" value="1">
+              <select name="v__urlscan_search_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>During deep analysis, the system also asks urlscan.io whether anyone scanned the domain&#39;s web page recently: page title, final address, server and whether urlscan.io found it malicious. Nothing is visited — only existing scans are read. The result helps the AI analyst and is shown in the alert e-mail; it does not change the score.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — the AI analyst and the e-mail see what the page looked like when it was scanned.</div>
+          <div><span class="tag">Off</span> Off — no urlscan.io lookups in the main check.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="urlscan_search_days" data-depends-on="urlscan_search_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Use page scans not older than (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__urlscan_search_days" value="30">
+              <input class="num" name="v__urlscan_search_days" value="30" inputmode="numeric"
+                     type="number" min="1" max="365" step="1">
+            <div class="muted small">range 1–365 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Earlier urlscan.io scans older than this are ignored during deep analysis.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Older scans count too — more domains have some page information, but it may be out of date.</div>
+          <div><span class="tag">Lower value</span> Only fresh scans count — the information is current, but fewer domains have any.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 2 rarely changed values</summary>
+      <div class="setting" data-key="vt_per_minute_limit">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Antivirus checks per minute</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_per_minute_limit" value="4">
+              <input class="num" name="v__vt_per_minute_limit" value="4" inputmode="numeric"
+                     type="number" min="1" max="1000" step="1">
+            <div class="muted small">range 1–1000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How many checks may start within one minute (free account: 4). The workflow runs every minute and checks one domain per run, so with the default schedule this only matters when runs overlap or when the schedule is set to run more often.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> A backlog is cleared faster, if the schedule runs often enough. Above your plan&#39;s limit VirusTotal refuses checks.</div>
+          <div><span class="tag">Lower value</span> Slower and steadier use of the quota.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="vt_reserve_per_hour">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Keep for later (checks per remaining hour)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_reserve_per_hour" value="5">
+              <input class="num" name="v__vt_reserve_per_hour" value="5" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>When there is a backlog, checks run as fast as the per-minute limit allows, but this many checks per hour left until the quota resets are kept back for domains your devices visit later. Example: 5 at 18:00 keeps 40 checks for the 8 hours until 02:00.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More checks stay free for the evening and night — a big backlog is cleared more slowly.</div>
+          <div><span class="tag">Lower value</span> 0 — the whole quota is spent as soon as there is work; domains visited late in the day may wait until the next day.</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-3" data-chip-step="3">Scoring · <span data-chip-value>LOW ≤ 3 · MEDIUM ≤ 9</span></a><a class="chip" href="#stage-4" data-chip-step="4">AI analyst · <span data-chip-value>3.1-flash-lite · ±1</span></a><a class="chip" href="#stage-6" data-chip-step="6">Pi-hole · <span data-chip-value>≥ 5 detections</span></a><a class="chip" href="#stage-9" data-chip-step="9">API limits · <span data-chip-value>warn at 80% · stop after 10 fails</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-3" data-stage="3">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 3</span>
+        <h2>Scoring rules</h2>
+        <p class="muted small">Fixed rules turn the evidence into a score from 1 (clean) to 5 (critical).</p>
+<div class="vt-scale-box">
+  <div class="scale-head muted small"><span>VirusTotal detections (of about 90 engines)</span><span data-scale-levels>LOW 1–3 · MEDIUM 4–9 · HIGH 10+</span></div>
+  <svg class="vt-scale" data-low="3" data-medium="9" data-gate="5" data-pihole="5" data-max="20"
+       viewBox="0 0 100 26" preserveAspectRatio="none" role="img" aria-label="LOW up to 3, MEDIUM up to 9, AI from 5, Pi-hole from 5 detections">
+    <rect class="lvl-low" x="0" y="10" height="8" width="15.0"></rect>
+    <rect class="lvl-med" x="15.0" y="10" height="8" width="30.0"></rect>
+    <rect class="lvl-high" x="45.0" y="10" height="8" width="55.0"></rect>
+    <line class="mk-gate" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+    <line class="mk-pihole" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+  </svg>
+  <div class="scale-legend small"><span class="lg-gate">AI + e-mail from <strong data-scale-gate>5</strong></span>
+    <span class="lg-pihole">Pi-hole blocks from <strong data-scale-pihole>5</strong></span>
+    <span class="muted">scale 0–<span data-scale-max>20</span>+</span></div>
+</div>
+      <div class="setting" data-key="vt_low_max">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Low-risk ceiling (antivirus detections)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_low_max" value="3">
+              <input class="num" name="v__vt_low_max" value="3" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Up to this many antivirus detections a domain is treated as low risk: it is only watched (score 2, Monitor), nobody needs to act.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More domains are only watched instead of being sent for manual review.</div>
+          <div><span class="tag">Lower value</span> Fewer detections are enough to ask for a manual review (score 3).</div>
+        </div>
+      </div>
+      <div class="setting" data-key="vt_medium_max">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Malicious from (antivirus detections, above this number)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_medium_max" value="9">
+              <input class="num" name="v__vt_medium_max" value="9" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Above this many antivirus detections a domain is considered malicious (score 4, Block). Between the low-risk ceiling and this number it needs manual review (score 3).</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More engines must agree before a domain is called malicious — fewer false alarms, later reaction.</div>
+          <div><span class="tag">Lower value</span> A domain is called malicious with fewer engines agreeing — faster reaction, more false alarms.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 3 rarely changed values</summary>
+      <div class="setting" data-key="vt_big_player_noise_max">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Tolerated detections for trusted providers</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__vt_big_player_noise_max" value="2">
+              <input class="num" name="v__vt_big_player_noise_max" value="2" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Large providers listed on the Trusted infra page (Google, Microsoft, Cloudflare, ...) always collect a few false detections because millions of sites share their servers. Up to this many detections are ignored for them.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Trusted providers stay clean even with more detections.</div>
+          <div><span class="tag">Lower value</span> Even one or two detections on a trusted provider count. Their score still stays at 2 (Monitor) unless a known malware family is identified.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="tf_active_days">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Threat report counts as current for (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__tf_active_days" value="30">
+              <input class="num" name="v__tf_active_days" value="30" inputmode="numeric"
+                     type="number" min="1" max="3650" step="1">
+            <div class="muted small">range 1–3650 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>A report in the malware-infrastructure database (ThreatFox) counts as an active threat when it was seen within this many days. An active report is the strongest signal and the only way to the highest score, 5 (Critical).</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Older reports still count as active — more Critical verdicts.</div>
+          <div><span class="tag">Lower value</span> Only very recent reports count; older ones only raise the score moderately.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="tf_active_vt_min">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Critical alert needs (antivirus detections)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__tf_active_vt_min" value="4">
+              <input class="num" name="v__tf_active_vt_min" value="4" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>A Critical verdict (score 5, Block + Alert) needs an active threat report AND either at least this many antivirus detections or a named malware family.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Critical needs stronger antivirus confirmation (a named malware family still qualifies).</div>
+          <div><span class="tag">Lower value</span> An active threat report becomes Critical with weaker antivirus support.</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-2" data-chip-step="2">VirusTotal · <span data-chip-value>500 / day · AI from 5</span></a><a class="chip" href="#stage-4" data-chip-step="4">AI analyst · <span data-chip-value>3.1-flash-lite · ±1</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-4" data-stage="4">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 4</span>
+        <h2>AI analyst</h2>
+        <p class="muted small">An AI analyst explains the score in English and Polish and may correct it slightly.</p>
+      <div class="setting" data-key="ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Use the AI for suspicious domains</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__ai_enabled" value="1">
+              <select name="v__ai_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Domains that pass the VirusTotal check are sent to the AI (Google Gemini) with their evidence, and it may correct the rule score. Off: the score comes from the rules only and nothing is sent to Gemini; verdicts, e-mails and Pi-hole blocking keep working. The kill switch of the AI inventory.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — the AI reviews suspicious domains (domain names leave the house, see AI Inventory).</div>
+          <div><span class="tag">Off</span> Off — rule-based verdicts only; no data goes to Gemini.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="ai_model" data-depends-on="ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">AI model (Google Gemini)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__ai_model" value="gemini-3.1-flash-lite">
+              <input class="text mono" name="v__ai_model" value="gemini-3.1-flash-lite" type="text"
+                     pattern="gemini-[a-z0-9][a-z0-9.\-]{0,58}" required spellcheck="false">
+            <div class="muted small">Gemini model id · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The Gemini model that answers in every AI step: the AI analyst here, Deep Recon and the blocklist classifier. The same name is recorded with each verdict, so the history always shows which model gave it. Use a model id from Google AI Studio, e.g. gemini-3.1-flash-lite.</p>
+        <div class="effects">
+          <div><span class="tag">Larger model</span> A larger model (e.g. a Pro one) — more careful answers, slower, uses more of the paid or free quota.</div>
+          <div><span class="tag">Smaller model</span> A smaller model (e.g. a Flash-Lite one) — faster and cheaper, simpler explanations.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="ai_max_deviation" data-depends-on="ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">How far the AI may change the score (points)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__ai_max_deviation" value="1">
+              <input class="num" name="v__ai_max_deviation" value="1" inputmode="numeric"
+                     type="number" min="0" max="4" step="1">
+            <div class="muted small">range 0–4 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The score comes from fixed rules. The AI explains it and may correct it by at most this many points, only when the evidence clearly justifies it (for example: only adware, only unreliable engines, a security researcher&#39;s sinkhole).</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> The AI can overrule the rules more — more judgement, less predictable results.</div>
+          <div><span class="tag">Lower value</span> 0 — the AI only explains; the final score always equals the rule score.</div>
+        </div>
+      </div>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-3" data-chip-step="3">Scoring · <span data-chip-value>LOW ≤ 3 · MEDIUM ≤ 9</span></a><a class="chip" href="#stage-5" data-chip-step="5">E-mail · <span data-chip-value>score ≥ 3</span></a><a class="chip" href="#stage-7" data-chip-step="7">Deep recon · <span data-chip-value>score ≥ 3 · 50 scans a day</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-5" data-stage="5">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 5</span>
+        <h2>Alerts</h2>
+        <p class="muted small">Every verdict is stored in the database; serious ones are e-mailed.</p>
+      <div class="setting" data-key="email_min_score">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">E-mail alerts from score</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__email_min_score" value="3">
+              <input class="num" name="v__email_min_score" value="3" inputmode="numeric"
+                     type="number" min="1" max="5" step="1">
+            <div class="muted small">range 1–5 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Domains that went through deep analysis and reached at least this score are reported by e-mail. Domains with a quick verdict only are never e-mailed.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 4 — only Malicious and Critical; 5 — only Critical. Fewer e-mails.</div>
+          <div><span class="tag">Lower value</span> 3 — also domains that need a manual review. More e-mails.</div>
+        </div>
+      </div>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-2" data-chip-step="2">VirusTotal · <span data-chip-value>500 / day · AI from 5</span></a><a class="chip" href="#stage-4" data-chip-step="4">AI analyst · <span data-chip-value>3.1-flash-lite · ±1</span></a><a class="chip" href="#stage-7" data-chip-step="7">Deep recon · <span data-chip-value>score ≥ 3 · 50 scans a day</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-6" data-stage="6">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 6</span>
+        <h2>Automatic blocking</h2>
+        <p class="muted small">Domains that are clearly malicious are blocked in Pi-hole for the whole network.</p>
+<div class="vt-scale-box">
+  <div class="scale-head muted small"><span>VirusTotal detections (of about 90 engines)</span><span data-scale-levels>LOW 1–3 · MEDIUM 4–9 · HIGH 10+</span></div>
+  <svg class="vt-scale" data-low="3" data-medium="9" data-gate="5" data-pihole="5" data-max="20"
+       viewBox="0 0 100 26" preserveAspectRatio="none" role="img" aria-label="LOW up to 3, MEDIUM up to 9, AI from 5, Pi-hole from 5 detections">
+    <rect class="lvl-low" x="0" y="10" height="8" width="15.0"></rect>
+    <rect class="lvl-med" x="15.0" y="10" height="8" width="30.0"></rect>
+    <rect class="lvl-high" x="45.0" y="10" height="8" width="55.0"></rect>
+    <line class="mk-gate" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+    <line class="mk-pihole" x1="25.0" x2="25.0" y1="4" y2="24"></line>
+  </svg>
+  <div class="scale-legend small"><span class="lg-gate">AI + e-mail from <strong data-scale-gate>5</strong></span>
+    <span class="lg-pihole">Pi-hole blocks from <strong data-scale-pihole>5</strong></span>
+    <span class="muted">scale 0–<span data-scale-max>20</span>+</span></div>
+</div>
+      <div class="setting" data-key="pihole_block_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Block malicious domains automatically</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__pihole_block_enabled" value="1">
+              <select name="v__pihole_block_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Domains with enough antivirus detections are added to the Pi-hole block list right after the check, so no device in the network can reach them any more. Domains of trusted providers are never blocked. Every block is listed at the bottom of this section.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — the network is protected within minutes of the first visit, without waiting for you.</div>
+          <div><span class="tag">Off</span> Off — nothing is blocked automatically; you decide based on the e-mails.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="pihole_block_min_vt_malicious" data-depends-on="pihole_block_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Block from (antivirus detections)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__pihole_block_min_vt_malicious" value="5">
+              <input class="num" name="v__pihole_block_min_vt_malicious" value="5" inputmode="numeric"
+                     type="number" min="1" max="100" step="1">
+            <div class="muted small">range 1–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How many antivirus engines must flag a domain before it is blocked automatically. Blocking works on the domain name; to unblock, remove it in Pi-hole (Domains → Denylist).</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Only domains many engines agree on are blocked — fewer sites blocked by mistake.</div>
+          <div><span class="tag">Lower value</span> Blocking starts earlier — more protection, but a legitimate site may be blocked now and then.</div>
+        </div>
+      </div>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-2" data-chip-step="2">VirusTotal · <span data-chip-value>500 / day · AI from 5</span></a><a class="chip" href="#stage-5" data-chip-step="5">E-mail · <span data-chip-value>score ≥ 3</span></a><a class="chip" href="#stage-8" data-chip-step="8">Own blocklists · <span data-chip-value>publish off · AI on</span></a>
+        </div>
+          <h3>Recently blocked</h3>
+          <table class="list compact">
+            <thead><tr><th>When</th><th>Domain</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr><td class="small nowrap">2026-01-15 17:42</td><td class="mono small">login-check.example</td>
+                <td><span class="tag ok" title=" · 12 detections">blocked</span></td></tr>
+              <tr><td class="small nowrap">2026-01-15 16:00</td><td class="mono small">free-prizes.example</td>
+                <td><span class="tag ok" title=" · 9 detections">blocked</span></td></tr>
+              <tr><td class="small nowrap">2026-01-15 09:00</td><td class="mono small">update-now.example</td>
+                <td><span class="tag ok" title=" · 6 detections">blocked</span></td></tr>
+              <tr><td class="small nowrap">2026-01-14 22:00</td><td class="mono small">bad-files.example</td>
+                <td><span class="tag ok" title=" · 14 detections">blocked</span></td></tr>
+            </tbody>
+          </table>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-7" data-stage="7">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 7</span>
+        <h2>Deep recon</h2>
+        <p class="muted small">A separate hourly workflow takes a second look at high-scored domains: domain age, certificate history and the web page. An AI analyst may propose a different score; nothing is changed automatically.</p>
+      <div class="setting" data-key="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Take a second look at high-scored domains</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_enabled" value="1">
+              <select name="v__recon_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Once an hour, a domain that received a high score gets a second look with information the first check does not collect: when the domain was registered, its certificate history, and what its web page shows (urlscan.io opens it from its own servers — never from your network). An AI analyst then says whether this confirms the score and may propose a different one. Nothing is changed or blocked automatically; results are on the Deep recon page.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — every high-scored domain gets a second opinion within about an hour.</div>
+          <div><span class="tag">Off</span> Off — no second look; the Deep recon page stops filling up.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_min_score" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Second look from score</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_min_score" value="3">
+              <input class="num" name="v__recon_min_score" value="3" inputmode="numeric"
+                     type="number" min="1" max="5" step="1">
+            <div class="muted small">range 1–5 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Domains whose final score reached at least this value get the second look.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 4 — only malicious and critical domains. Fewer page scans, the daily limit lasts longer.</div>
+          <div><span class="tag">Lower value</span> 3 — also domains that need a manual review, where extra context helps most to decide.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_max_deviation" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">How far the second look may move the score (points)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_max_deviation" value="1">
+              <input class="num" name="v__recon_max_deviation" value="1" inputmode="numeric"
+                     type="number" min="0" max="4" step="1">
+            <div class="muted small">range 0–4 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The AI analyst may propose a score at most this many points away from the verdict. The verdict itself is not changed — the proposal is shown on the Deep recon page and e-mailed.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> The second look can disagree more strongly, e.g. turn a 3 into a 5 when the page is a clear phishing site.</div>
+          <div><span class="tag">Lower value</span> 0 — the analyst only confirms or contradicts; it never proposes another score and no e-mail is sent.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_email_enabled" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">E-mail when the second look changes the score</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_email_enabled" value="1">
+              <select name="v__recon_email_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>An e-mail with the old and the proposed score, the reason, the page and the domain history is sent when the AI analyst proposes a higher score than the verdict (a lower one only with the switch below).</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — you hear about every disagreement.</div>
+          <div><span class="tag">Off</span> Off — check the Deep recon page yourself.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_email_on_downgrade" data-depends-on="recon_email_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Also e-mail when the second look lowers the score</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_email_on_downgrade" value="0">
+              <select name="v__recon_email_on_downgrade">
+                <option value="1" >On</option>
+                <option value="0" selected>Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The alert e-mail for the verdict has already gone out. When the second look only lowers the score (e.g. 3 to 2), that second e-mail is mostly noise, so by default a lower score is shown on the Deep recon page only. A higher score is always e-mailed (when e-mails for the second look are on).</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — an e-mail for every lowered score too (two e-mails for many verdicts).</div>
+          <div><span class="tag">Off</span> Off — one e-mail per verdict unless the second look raises the score.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_daily_limit" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">New page scans per day (at most)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_daily_limit" value="50">
+              <input class="num" name="v__recon_daily_limit" value="50" inputmode="numeric"
+                     type="number" min="0" max="1000" step="1">
+            <div class="muted small">range 0–1000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>When this many new page scans were made today, the second look pauses until midnight. Reused scans do not count. The urlscan.io free plan allows 1000 unlisted or 50 private scans per day.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More domains get a second look on busy days.</div>
+          <div><span class="tag">Lower value</span> Keeps the urlscan.io quota free for other use; the queue waits for the next day sooner.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 3 rarely changed values</summary>
+      <div class="setting" data-key="recon_lookback_days" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Only verdicts from the last (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_lookback_days" value="7">
+              <input class="num" name="v__recon_lookback_days" value="7" inputmode="numeric"
+                     type="number" min="1" max="90" step="1">
+            <div class="muted small">range 1–90 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Older verdicts are not queued. Keeps the first run after switching this on (or after lowering the score threshold) from going through months of history.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Older verdicts get a second look too — more history, more of the daily limit used at once.</div>
+          <div><span class="tag">Lower value</span> Only recent verdicts get a second look.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_reuse_days" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Reuse an existing page scan for (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_reuse_days" value="7">
+              <input class="num" name="v__recon_reuse_days" value="7" inputmode="numeric"
+                     type="number" min="0" max="90" step="1">
+            <div class="muted small">range 0–90 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>When urlscan.io already has a scan of the domain younger than this, it is used instead of a new one, and the domain gets no second look again during this period.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer new scans — but a page that changed in the meantime is described as it was.</div>
+          <div><span class="tag">Lower value</span> 0 — always a new scan; uses more of the daily limit.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="recon_private_scans" data-depends-on="recon_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Private page scans</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__recon_private_scans" value="0">
+              <select name="v__recon_private_scans">
+                <option value="1" >On</option>
+                <option value="0" selected>Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Unlisted scans are not shown in urlscan.io&#39;s public feed, but urlscan.io and its security partners can still see them. Private scans are visible only to your account. The free plan allows 50 private scans per day.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — private scans. Keep the daily limit at 50 or lower.</div>
+          <div><span class="tag">Off</span> Off — unlisted scans (up to 1000 per day on the free plan).</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-5" data-chip-step="5">E-mail · <span data-chip-value>score ≥ 3</span></a><a class="chip" href="#stage-9" data-chip-step="9">API limits · <span data-chip-value>warn at 80% · stop after 10 fails</span></a><a class="chip" href="#stage-10" data-chip-step="10">Sandbox · <span data-chip-value>20 page scans a day</span></a>
+        </div>
+          <p class="small"><a href="#" data-not-in-demo>Deep recon results →</a><br><a href="#" data-not-in-demo>Recon analyst prompt →</a></p>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-8" data-stage="8">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 8</span>
+        <h2>Own blocklists</h2>
+        <p class="muted small">Malicious domains plus telemetry and tracking you approved go to your public sentinel-blocklists repository, which Pi-hole downloads. Every change waits for your merge on GitHub.</p>
+      <div class="setting" data-key="blocklist_publish_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Publish the lists to GitHub</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_publish_enabled" value="0">
+              <select name="v__blocklist_publish_enabled">
+                <option value="1" >On</option>
+                <option value="0" selected>Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Once a day the lists are compared with the sentinel-blocklists repository. When they differ, one pull request is opened or updated; you merge it on GitHub and Pi-hole picks the change up on its next list update. The publish log on the Blocklists page shows every run.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — a pull request appears whenever the lists change. Keep it off on the dev server.</div>
+          <div><span class="tag">Off</span> Off — dry run: nothing is sent to GitHub, the log still shows what would change.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Look for telemetry and tracking with AI</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_ai_enabled" value="1">
+              <select name="v__blocklist_ai_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Once a day, domains your devices reached whose name looks like telemetry or tracking (see Name patterns on the Blocklists page) are shown to the AI, without any antivirus lookups. Likely telemetry and tracking domains wait for your approval; nothing is blocked before that.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — new candidates appear on the Blocklists page and you get an e-mail about them.</div>
+          <div><span class="tag">Off</span> Off — only the malicious list and domains you add yourself are published.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_ai_daily_limit" data-depends-on="blocklist_ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Domains checked by AI per day (at most)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_ai_daily_limit" value="200">
+              <input class="num" name="v__blocklist_ai_daily_limit" value="200" inputmode="numeric"
+                     type="number" min="1" max="2000" step="1">
+            <div class="muted small">range 1–2000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Caps the AI work per day. Domains that do not fit wait for the next day, most queried first.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> A backlog is cleared faster; more AI requests per day.</div>
+          <div><span class="tag">Lower value</span> Fewer AI requests; new domains take longer to be proposed.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_min_queries">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Queried at least (times)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_min_queries" value="3">
+              <input class="num" name="v__blocklist_min_queries" value="3" inputmode="numeric"
+                     type="number" min="1" max="100000" step="1">
+            <div class="muted small">range 1–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Telemetry calls home again and again; a domain asked for only once or twice is skipped. Answers Pi-hole serves from its cache are not counted, so real numbers are higher.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Only the chattiest domains are checked — fewer AI requests.</div>
+          <div><span class="tag">Lower value</span> Occasional domains are checked too.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_ai_min_confidence" data-depends-on="blocklist_ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Propose from AI confidence (1 low · 2 medium · 3 high)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_ai_min_confidence" value="2">
+              <input class="num" name="v__blocklist_ai_min_confidence" value="2" inputmode="numeric"
+                     type="number" min="1" max="3" step="1">
+            <div class="muted small">range 1–3 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>AI answers below this confidence are kept for reference but not proposed for review.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 3 — only well-known telemetry and tracking endpoints reach the review queue.</div>
+          <div><span class="tag">Lower value</span> 1 — every guess is proposed; more to review.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 3 rarely changed values</summary>
+      <div class="setting" data-key="blocklist_malicious_ttl_days">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Keep malicious domains on the list for (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_malicious_ttl_days" value="90">
+              <input class="num" name="v__blocklist_malicious_ttl_days" value="90" inputmode="numeric"
+                     type="number" min="1" max="3650" step="1">
+            <div class="muted small">range 1–3650 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>A domain that Pi-hole blocked automatically stays on the public malicious list this long after its last block. Every new block starts the period again.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Old threats stay blocked longer, also on the backup Pi-hole.</div>
+          <div><span class="tag">Lower value</span> The list stays short and current; a domain that returns is listed again after its next detection.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_ai_batch_size" data-depends-on="blocklist_ai_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Domains per AI request</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_ai_batch_size" value="50">
+              <input class="num" name="v__blocklist_ai_batch_size" value="50" inputmode="numeric"
+                     type="number" min="1" max="100" step="1">
+            <div class="muted small">range 1–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How many domains the AI looks at in one request.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer requests (helps with the free plan&#39;s per-minute limit); a failed request delays more domains.</div>
+          <div><span class="tag">Lower value</span> More, smaller requests; a failure affects fewer domains.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="blocklist_lookback_days">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Consider domains from the last (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__blocklist_lookback_days" value="7">
+              <input class="num" name="v__blocklist_lookback_days" value="7" inputmode="numeric"
+                     type="number" min="1" max="90" step="1">
+            <div class="muted small">range 1–90 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Only domains your devices reached within this period are considered.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Rarely used domains are found too.</div>
+          <div><span class="tag">Lower value</span> Only current traffic counts.</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-6" data-chip-step="6">Pi-hole · <span data-chip-value>≥ 5 detections</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-9" data-stage="9">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 9</span>
+        <h2>API usage and failures</h2>
+        <p class="muted small">How many requests each outside service gets (VirusTotal, Gemini, urlscan.io, Shodan, abuse.ch), when you are warned, and when a failing workflow is switched off. Details on the API usage page.</p>
+      <div class="setting" data-key="api_alert_threshold_pct">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">E-mail when a daily limit is used up to (%)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__api_alert_threshold_pct" value="80">
+              <input class="num" name="v__api_alert_threshold_pct" value="80" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Once a day per service, an e-mail tells you that this share of its daily limit is used. VirusTotal counts what the service itself reports too, so calls from the dev setup or manual tests are included. The services and their use are on the API usage page.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer, later warnings — maybe only when the limit is nearly gone.</div>
+          <div><span class="tag">Lower value</span> Earlier warnings. 0 turns usage e-mails off.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 5 rarely changed values</summary>
+      <div class="setting" data-key="api_daily_limit_gemini">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Gemini requests per day (limit for the warning)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__api_daily_limit_gemini" value="0">
+              <input class="num" name="v__api_daily_limit_gemini" value="0" inputmode="numeric"
+                     type="number" min="0" max="100000" step="1">
+            <div class="muted small">range 0–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Your Gemini plan&#39;s daily request limit. It only draws the line on the API usage page and triggers the warning e-mail — Gemini calls are never stopped by it. 0 = no limit known.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Use the real limit of your Gemini plan so the warning comes at the right time.</div>
+          <div><span class="tag">Lower value</span> 0 — no warning for Gemini.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="api_daily_limit_urlscan">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">urlscan.io requests per day (limit for the warning)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__api_daily_limit_urlscan" value="1000">
+              <input class="num" name="v__api_daily_limit_urlscan" value="1000" inputmode="numeric"
+                     type="number" min="0" max="100000" step="1">
+            <div class="muted small">range 0–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>urlscan.io searches and scans per day (main workflow and deep recon). Only for the warning and the API usage page; deep recon has its own scan limit in step 7.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Matches a bigger urlscan.io plan.</div>
+          <div><span class="tag">Lower value</span> 0 — no warning for urlscan.io.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="api_daily_limit_shodan">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Shodan requests per day (limit for the warning)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__api_daily_limit_shodan" value="0">
+              <input class="num" name="v__api_daily_limit_shodan" value="0" inputmode="numeric"
+                     type="number" min="0" max="100000" step="1">
+            <div class="muted small">range 0–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Shodan&#39;s free database has no daily limit; set one only if you want a warning above it.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> A warning when the pipeline is unusually busy.</div>
+          <div><span class="tag">Lower value</span> 0 — no warning for Shodan.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="api_daily_limit_abusech">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">abuse.ch requests per day (limit for the warning)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__api_daily_limit_abusech" value="0">
+              <input class="num" name="v__api_daily_limit_abusech" value="0" inputmode="numeric"
+                     type="number" min="0" max="100000" step="1">
+            <div class="muted small">range 0–100000 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>ThreatFox and URLhaus requests together. abuse.ch publishes no hard daily limit; set one only for a warning.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> A warning when the pipeline is unusually busy.</div>
+          <div><span class="tag">Lower value</span> 0 — no warning for abuse.ch.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="failure_guard_threshold">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Stop a workflow after this many failed runs in a row</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__failure_guard_threshold" value="10">
+              <input class="num" name="v__failure_guard_threshold" value="10" inputmode="numeric"
+                     type="number" min="2" max="100" step="1">
+            <div class="muted small">range 2–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>When this many runs of a workflow fail one after another (for example Vault is sealed or the network is down), the workflow is switched off and you get one e-mail. A successful run starts the count again. Turn the workflow back on in n8n after fixing the cause.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More tolerance for short outages — but more failed runs before you hear about it.</div>
+          <div><span class="tag">Lower value</span> You hear about a problem sooner; a short outage may already stop the workflow.</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-2" data-chip-step="2">VirusTotal · <span data-chip-value>500 / day · AI from 5</span></a><a class="chip" href="#stage-7" data-chip-step="7">Deep recon · <span data-chip-value>score ≥ 3 · 50 scans a day</span></a><a class="chip" href="#stage-10" data-chip-step="10">Sandbox · <span data-chip-value>20 page scans a day</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card step-editor" id="stage-10" data-stage="10">
+    <div class="editor-grid">
+      <div class="editor-main">
+        <span class="muted small">Step 10</span>
+        <h2>Sandbox checks</h2>
+        <p class="muted small">Hosts, URLs and files in the sandbox data are checked at abuse.ch and urlscan.io, apart from your network&#39;s traffic. Results on the Sandbox page.</p>
+      <div class="setting" data-key="sandbox_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Check what the sandbox saw</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_scan_enabled" value="1">
+              <input class="num" name="v__sandbox_scan_enabled" value="1" inputmode="numeric"
+                     type="number" min="0" max="1" step="1">
+            <div class="muted small">range 0–1 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>1 = every 2 minutes the Sandbox Scan workflow looks up hosts, IPs, URLs and files in the sandbox data at abuse.ch (and top-level pages at urlscan.io). 0 = nothing is looked up.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 1 — lookups on.</div>
+          <div><span class="tag">Lower value</span> 0 — lookups off, for example while testing many sites.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="sandbox_urlscan_enabled" data-depends-on="sandbox_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Look up sandbox pages on urlscan.io</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_urlscan_enabled" value="1">
+              <input class="num" name="v__sandbox_urlscan_enabled" value="1" inputmode="numeric"
+                     type="number" min="0" max="1" step="1">
+            <div class="muted small">range 0–1 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>1 = pages you opened in the sandbox (not the files they load) are searched on urlscan.io; without an earlier scan a private scan is made. Private scans are visible only to your account.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 1 — on.</div>
+          <div><span class="tag">Lower value</span> 0 — no urlscan.io requests from the sandbox.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="sandbox_urlscan_daily_limit" data-depends-on="sandbox_urlscan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Private urlscan.io scans per day (sandbox)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_urlscan_daily_limit" value="20">
+              <input class="num" name="v__sandbox_urlscan_daily_limit" value="20" inputmode="numeric"
+                     type="number" min="0" max="50" step="1">
+            <div class="muted small">range 0–50 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>At most this many private scans per UTC day. urlscan.io&#39;s free plan allows 50 private scans a day; Deep Recon uses unlisted scans by default, so it is not affected.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More pages get a fresh scan.</div>
+          <div><span class="tag">Lower value</span> 0 — search only, never a new scan.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="sandbox_alert_enabled" data-depends-on="sandbox_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">E-mail on a sandbox hit</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_alert_enabled" value="1">
+              <input class="num" name="v__sandbox_alert_enabled" value="1" inputmode="numeric"
+                     type="number" min="0" max="1" step="1">
+            <div class="muted small">range 0–1 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>1 = one e-mail when abuse.ch or urlscan.io reports something the sandbox opened or downloaded.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 1 — e-mail on.</div>
+          <div><span class="tag">Lower value</span> 0 — hits only on the Sandbox page.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="adhoc_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Check links pasted on the Sandbox page</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__adhoc_scan_enabled" value="1">
+              <input class="num" name="v__adhoc_scan_enabled" value="1" inputmode="numeric"
+                     type="number" min="0" max="1" step="1">
+            <div class="muted small">range 0–1 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>1 = a link pasted on the Sandbox page is checked by VirusTotal, URLhaus, ThreatFox and urlscan.io (n8n Adhoc Link Scan, every minute). Only scheme, host and path leave the stack; nothing in the stack opens the link.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 1 — link checks on.</div>
+          <div><span class="tag">Lower value</span> 0 — the form refuses new checks; earlier results stay visible.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="adhoc_scan_daily_limit" data-depends-on="adhoc_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Link checks per day</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__adhoc_scan_daily_limit" value="10">
+              <input class="num" name="v__adhoc_scan_daily_limit" value="10" inputmode="numeric"
+                     type="number" min="1" max="50" step="1">
+            <div class="muted small">range 1–50 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>At most this many links a UTC day. Each one costs two VirusTotal requests from the main pipeline&#39;s daily budget and one private urlscan.io scan when you ask for it.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> More checks a day; less VirusTotal budget left for your network&#39;s domains.</div>
+          <div><span class="tag">Lower value</span> Keeps the VirusTotal budget for the main pipeline.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="adhoc_vt_hit_min" data-depends-on="adhoc_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Link is a hit from (VirusTotal engines)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__adhoc_vt_hit_min" value="3">
+              <input class="num" name="v__adhoc_vt_hit_min" value="3" inputmode="numeric"
+                     type="number" min="1" max="50" step="1">
+            <div class="muted small">range 1–50 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>A checked link counts as a hit when at least this many VirusTotal engines flag the URL or its domain as malicious; fewer make it suspicious. A URLhaus or ThreatFox listing is always a hit.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer links marked as hits; single noisy engines are ignored.</div>
+          <div><span class="tag">Lower value</span> More links marked as hits, also on weak evidence.</div>
+        </div>
+      </div>
+        <details class="advanced">
+          <summary>Advanced · 3 rarely changed values</summary>
+      <div class="setting" data-key="sandbox_scan_batch_size" data-depends-on="sandbox_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Sandbox items checked per run</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_scan_batch_size" value="20">
+              <input class="num" name="v__sandbox_scan_batch_size" value="20" inputmode="numeric"
+                     type="number" min="1" max="200" step="1">
+            <div class="muted small">range 1–200 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>How many hosts, URLs and files one run (every 2 minutes) checks. Each one is one or two abuse.ch requests.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> A busy browsing session is checked faster; more requests per run.</div>
+          <div><span class="tag">Lower value</span> Gentler on abuse.ch; a long session takes longer to finish.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="sandbox_recheck_days" data-depends-on="sandbox_scan_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Check a sandbox item again after (days)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_recheck_days" value="7">
+              <input class="num" name="v__sandbox_recheck_days" value="7" inputmode="numeric"
+                     type="number" min="1" max="365" step="1">
+            <div class="muted small">range 1–365 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>An item seen again in the sandbox is looked up again when its last check is older than this. Items not seen again are never re-checked.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer requests; a site that turned malicious later is noticed later.</div>
+          <div><span class="tag">Lower value</span> Fresher results for sites you open often.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="sandbox_session_gap_minutes">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">New sandbox session after a pause of (minutes)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__sandbox_session_gap_minutes" value="30">
+              <input class="num" name="v__sandbox_session_gap_minutes" value="30" inputmode="numeric"
+                     type="number" min="1" max="1440" step="1">
+            <div class="muted small">range 1–1440 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The Sandbox page groups traffic into sessions: a pause longer than this starts a new one.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer, longer sessions.</div>
+          <div><span class="tag">Lower value</span> More, shorter sessions.</div>
+        </div>
+      </div>
+        </details>
+      </div>
+      <aside class="editor-side">
+        <h3>Linked to</h3>
+        <div class="chips">
+          <a class="chip" href="#stage-7" data-chip-step="7">Deep recon · <span data-chip-value>score ≥ 3 · 50 scans a day</span></a><a class="chip" href="#stage-9" data-chip-step="9">API limits · <span data-chip-value>warn at 80% · stop after 10 fails</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="card review" id="settings-review" hidden>
+    <h2>Check before saving</h2>
+    <ul class="errors" data-review-errors></ul>
+    <table class="list compact"><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody data-review-diff></tbody></table>
+    <ul class="warnings" data-review-warnings></ul>
+  </section>
+  <div class="actions sticky">
+    <label class="ack small" data-ack><input type="checkbox" name="ack_warnings" value="1"> I understand the warnings</label>
+    <button class="btn primary" type="submit">Save changes</button>
+    <a class="btn ghost" href="index.html">Discard</a>
+    <a class="btn ghost" href="#" data-not-in-demo>Test in the simulator →</a>
+  </div>
+</form>
+  </main>
+</div>
+</body>
+</html>

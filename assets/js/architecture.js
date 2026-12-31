@@ -1,13 +1,13 @@
 /*
- * Animated architecture diagram for docs/architecture.md.
+ * Animated diagrams for docs/architecture.md and docs/platforms.md.
  *
- * The page shows docs/assets/cyber_sentinel_flow.svg as an image (that is
+ * A page shows docs/assets/cyber_sentinel_flow.svg (or ..._vms_flow.svg) as an image (that is
  * also the fallback without JavaScript). This script replaces the image with
  * the same SVG inline, so its links and hover titles work, and plays the
  * scenarios stored in <metadata id="cs-flow-data">: data packets travel along
  * the arrows step by step, the active part is highlighted and a caption
  * explains each step. Source of the SVG and the scenarios:
- * tools/architecture/build_flow_svg.py.
+ * tools/architecture/build_flow_svg.py and build_vms_svg.py. One per page.
  *
  * Motion: plays by itself while the diagram is on screen; respects
  * prefers-reduced-motion (then steps only on click, no moving packets).
@@ -32,7 +32,7 @@
   }
 
   function init() {
-    var img = document.querySelector('img[src*="cyber_sentinel_flow.svg"]');
+    var img = document.querySelector('img[src*="cyber_sentinel_"][src*="flow.svg"]');
     if (!img || !window.fetch || !window.DOMParser) return;
     // "no-cache" revalidates with the server (a cheap 304 when unchanged):
     // GitHub Pages sends max-age=600, and a stale cached SVG without
