@@ -138,8 +138,6 @@ def render(out_dir):
             f.write(text)
     with open(os.path.join(out_dir, "ai_config_db_user"), "w") as f:
         f.write(TEST_VARS["ai_config_db_user"])
-    with open(os.path.join(out_dir, "ai_config_db_password"), "w") as f:  # made up for this run
-        f.write(TEST_VARS["vault_ai_config_db_password"])
     print(f"rendered {len(SCRIPTS)} SQL files into {out_dir}")
 
 
@@ -184,10 +182,16 @@ sys.exit(bad)
 
 def check_ui(db_container, sql_dir, image):
     """Number of failed panel checks."""
-    def secret(name):
-        with open(os.path.join(sql_dir, name)) as f:
-            return f.read().strip()
-    env = {"AI_UI_DB_HOST": "127.0.0.1", "AI_UI_DB_USER": secret("ai_config_db_user"), "AI_UI_DB_PASSWORD": secret("ai_config_db_password"),
+    with open(os.path.join(sql_dir, "ai_config_db_user")) as f:
+        user = f.read().strip()
+    # A new password for the panel's role, so none has to be written to a file.
+    password = secrets.token_hex(16)
+    r = sh(["docker", "exec", "-i", db_container, "psql", "-U", "postgres", "-d", "cyber_intelligence", "-Xq", "-v", "ON_ERROR_STOP=1"],
+           input=f"ALTER ROLE {user} PASSWORD '{password}';")
+    if r.returncode:
+        print(f"   FAIL  password of the panel's role: {r.stderr.strip()[:200]}")
+        return 1
+    env = {"AI_UI_DB_HOST": "127.0.0.1", "AI_UI_DB_USER": user, "AI_UI_DB_PASSWORD": password,
            "AI_UI_SECRET_KEY": secrets.token_hex(32), "AI_UI_USERS": '{"ci": "%s"}' % secrets.token_hex(16)}
     print("-- AI Config UI on this database")
     r = subprocess.run(["docker", "run", "--rm", "-i", "--network", f"container:{db_container}"]

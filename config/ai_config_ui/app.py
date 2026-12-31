@@ -1498,8 +1498,9 @@ def settings_impact():
                 "SELECT avg(calls)::float AS n FROM (SELECT day, sum(calls) AS calls FROM v_api_usage_daily "
                 "WHERE provider = 'virustotal' AND day < (now() AT TIME ZONE 'UTC')::date "
                 "GROUP BY day ORDER BY day DESC LIMIT 7) d").fetchone()["n"]
-    except psycopg.Error as exc:
-        return jsonify({"error": f"Database error: {db_error(exc)}"}), 500
+    except psycopg.Error:
+        log.exception("settings impact")
+        return jsonify({"error": "The database could not calculate this. Details are in the log of ai-config-ui."}), 500
     if impact["observables"] and per_day is not None:
         new = {**cur, **{k: float(v) for k, v in r["changed"].items()}}
         deep = lambda v, side: (impact["deep"][side] / impact["days"]) if v.get("vt_domain_lookup_enabled") == 1 else 0
