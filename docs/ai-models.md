@@ -11,7 +11,9 @@ Which AI Cyber Sentinel uses, what it may do, what leaves the house, and when it
 | **Deep Recon:** propose a score within `recon_max_deviation` of the verdict. The proposal is stored and shown, and **never changes the verdict**. | act on the page it reads: the page text is untrusted data, and the analyst has no tools |
 | **Blocklist classifier:** classify candidate domains. Results at or above `blocklist_ai_min_confidence` wait for the owner's approval on the Blocklists page. | publish to a blocklist: publishing needs the owner's approval and a merged pull request |
 
-Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) is decided by VirusTotal detections and the final score, not by the AI alone. The AI can move that score by at most `ai_max_deviation`.
+Pi-hole auto-blocking (`pihole_block_enabled`, `pihole_block_min_vt_malicious`) is decided by VirusTotal detections alone, and trusted providers are never blocked. The AI score plays no part in it. The AI only influences the e-mail alert, by at most `ai_max_deviation` points.
+
+Try the settings page yourself: [AI Config UI demo with sample data](demo/ai-config/index.html).
 
 ## Models
 
