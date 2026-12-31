@@ -268,46 +268,37 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cs-green); outl
 
 .cs-btn--main:hover { background: rgba(var(--cs-green-rgb), .25); border-color: var(--cs-green); box-shadow: 0 0 1.25rem -.25rem rgba(var(--cs-green-rgb), .55); }
 
-/* the scoring chart next to the headline */
-.cs-score { padding: 1.2rem; background: rgba(17, 21, 22, .8); border: 1px solid var(--cs-line); border-radius: .6rem; box-shadow: 0 0 3rem -1rem rgba(var(--cs-green-rgb), .25); }
-.cs-score__head { display: flex; justify-content: space-between; gap: 1rem; }
-.cs-score h2 { margin: 0; font-size: .8rem; font-weight: 600; }
-.cs-hero .cs-score p { margin: .2rem 0 0; font-size: .65rem; line-height: 1.5; color: var(--cs-muted); }
-.cs-score__value { flex: none; text-align: right; color: var(--cs-score); }
-.cs-score__value b { display: block; font: 600 1.6rem/1 var(--md-code-font), monospace; }
-.cs-score__value span { font-size: .6rem; }
-
+/* the scoring chart next to the headline; everything glows in the colour of the score */
 .cs-s1 { --cs-score: #4ade80; }
 .cs-s2 { --cs-score: #a3e635; }
 .cs-s3 { --cs-score: #facc15; }
-.cs-s4 { --cs-score: #fb923c; }
-.cs-s5 { --cs-score: #f87171; }
+.cs-s4 { --cs-score: #fb7185; }
 
-.cs-score__chart { position: relative; height: 8rem; margin-top: 1rem; cursor: ew-resize; touch-action: pan-y; }
+.cs-score { padding: 1.3rem; background: rgba(17, 21, 22, .8); border: 1px solid color-mix(in srgb, var(--cs-score) 40%, transparent); border-radius: .7rem; box-shadow: 0 0 3.5rem -.8rem color-mix(in srgb, var(--cs-score) 45%, transparent); }
+.cs-score__head { display: flex; justify-content: space-between; gap: 1rem; }
+.cs-score h2 { margin: 0; font-size: .85rem; font-weight: 600; }
+.cs-hero .cs-score p { margin: .2rem 0 0; font-size: .68rem; line-height: 1.5; color: var(--cs-muted); }
+.cs-score__value { flex: none; min-width: 3.6rem; text-align: right; color: var(--cs-score); }
+.cs-score__value b { display: block; font: 600 1.7rem/1 var(--md-code-font), monospace; text-shadow: 0 0 1rem var(--cs-score); }
+.cs-score__value span { font-size: .65rem; }
+
+.cs-score__chart { position: relative; height: 8rem; margin-top: 1rem; cursor: pointer; touch-action: pan-y; }
 .cs-score__bars { display: flex; align-items: flex-end; height: 100%; border-bottom: 1px solid var(--cs-line); }
-.cs-score__bars i { flex: 1; margin: 0 .08rem; background: var(--cs-score); border-radius: .15rem .15rem 0 0; opacity: .3; transition: height .3s; }
-.cs-score__bars i.cs-on { opacity: 1; box-shadow: 0 0 .7rem -.1rem var(--cs-score); }
-.cs-score__gate { position: absolute; top: 0; bottom: 0; padding-left: .35rem; font: .5rem/1 var(--md-code-font), monospace; color: var(--cs-faint); border-left: 1px dashed #52525b; pointer-events: none; }
+.cs-score__bars i { flex: 1; margin: 0 .1rem; background: var(--cs-score); border-radius: .2rem .2rem 0 0; opacity: .28; }
+.cs-score__bars i.cs-on { opacity: 1; box-shadow: 0 0 1.2rem var(--cs-score); }
+.cs-score__gate { position: absolute; top: 0; bottom: 0; padding-left: .4rem; font: .55rem/1 var(--md-code-font), monospace; color: var(--cs-muted); border-left: 1px dashed #71717a; pointer-events: none; }
 .cs-score input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
-.cs-score__chart:focus-within { outline: 2px solid var(--cs-green); outline-offset: 4px; border-radius: .2rem; }
+.cs-score__chart:has(input:focus-visible) { outline: 2px solid var(--cs-green); outline-offset: 4px; border-radius: .2rem; }
 .cs-score__axis { display: flex; padding-top: .3rem; font: .55rem var(--md-code-font), monospace; color: var(--cs-faint); }
 .cs-score__axis span { flex: 1 0 0; width: 0; text-align: center; }
 .cs-score__axis .cs-on { font-weight: 700; color: #fff; }
 
-.cs-score__limit { display: flex; align-items: center; gap: .4rem; margin-top: .8rem; font-size: .65rem; color: var(--cs-muted); }
-.cs-score__limit output { min-width: 1rem; font: 600 .7rem var(--md-code-font), monospace; text-align: center; color: var(--cs-green); }
-.cs-score__limit button { width: 1.2rem; height: 1.2rem; padding: 0; font: 500 .75rem/1 var(--md-text-font), sans-serif; color: var(--cs-text); background: var(--cs-bg); border: 1px solid var(--cs-line); border-radius: .25rem; cursor: pointer; }
-.cs-score__limit button:hover { border-color: rgba(var(--cs-green-rgb), .5); }
-.cs-score__toggles { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .8rem; }
-.cs-score__toggles button { padding: .25rem .6rem; font: 500 .6rem/1.4 var(--md-text-font), sans-serif; color: var(--cs-muted); background: var(--cs-bg); border: 1px solid var(--cs-line); border-radius: 5rem; cursor: pointer; transition: .15s; }
-.cs-score__toggles button:hover { color: #fff; border-color: #3f3f46; }
-.cs-score__toggles button[aria-pressed="true"] { color: var(--cs-green); background: rgba(var(--cs-green-rgb), .1); border-color: rgba(var(--cs-green-rgb), .5); }
-
-.cs-score__out { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .9rem 0 0; padding: .8rem 0 0; list-style: none; border-top: 1px solid var(--cs-line); }
-.cs-score__out li { display: flex; align-items: center; gap: .35rem; font-size: .65rem; color: #63636b; text-decoration: line-through; }
-.cs-score__out li.cs-yes { color: #fff; text-decoration: none; }
-.cs-score__out li.cs-yes svg { color: var(--cs-green); }
-.cs-hero .cs-score .cs-score__note { min-height: 2lh; margin-top: .6rem; }
+.cs-hero .cs-score .cs-score__text { min-height: 1.5em; margin-top: 1rem; font-size: .8rem; font-weight: 500; color: #fff; }
+.cs-score__out { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+.cs-score__out li { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: .6rem .3rem; font-size: .62rem; text-align: center; color: #63636b; background: var(--cs-bg); border: 1px solid var(--cs-line); border-radius: .4rem; }
+.cs-score__out li.cs-yes { color: #fff; background: color-mix(in srgb, var(--cs-score) 12%, var(--cs-bg)); border-color: color-mix(in srgb, var(--cs-score) 60%, transparent); box-shadow: 0 0 1rem -.3rem var(--cs-score); }
+.cs-score__out li.cs-yes svg { color: var(--cs-score); }
+.cs-hero .cs-score .cs-score__note { margin-top: .8rem; font-size: .58rem; color: var(--cs-faint); }
 
 @media (min-width: 1100px) {
   .cs-hero { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 3rem; align-items: center; }
@@ -364,6 +355,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cs-green); outl
   .cs-home { box-sizing: border-box; padding: 0 .8rem 2.4rem; }
   .cs-hero { padding: 2.4rem 0 1.6rem; }
   .cs-cards { grid-template-columns: minmax(0, 1fr); }
+  .cs-hero .cs-score .cs-score__text { min-height: 3em; }
 }
 
 @media (prefers-reduced-motion: reduce) {

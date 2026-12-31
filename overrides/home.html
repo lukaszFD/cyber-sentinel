@@ -23,33 +23,22 @@
     {#- Interactive chart: assets/js/home.js draws the bars with the real scoring rules. -#}
     <div class="cs-score" hidden>
       <div class="cs-score__head">
-        <div><h2>Try the scoring</h2><p>How many VirusTotal engines call the address malicious?</p></div>
-        <output class="cs-score__value"><b></b><span></span></output>
+        <div><h2>What happens to a new domain?</h2><p>Move over the bars: how many scanners warn about it?</p></div>
+        <div class="cs-score__value"><b></b><span></span></div>
       </div>
       <div class="cs-score__chart">
         <div class="cs-score__bars" aria-hidden="true"></div>
-        <span class="cs-score__gate" aria-hidden="true">AI joins in</span>
-        <input type="range" min="0" max="12" value="0" aria-label="VirusTotal engines that call the address malicious">
+        <span class="cs-score__gate" aria-hidden="true">Cyber Sentinel acts</span>
+        <input type="range" min="0" max="12" value="0" aria-label="Scanners that warn about the domain">
       </div>
       <div class="cs-score__axis" aria-hidden="true"></div>
-      <div class="cs-score__limit">
-        <span>AI review from</span>
-        <button type="button" data-gate="-1" aria-label="AI review from fewer detections">&minus;</button>
-        <output>5</output>
-        <button type="button" data-gate="1" aria-label="AI review from more detections">+</button>
-        <span>detections, your setting</span>
-      </div>
-      <div class="cs-score__toggles">
-        <button type="button" data-flag="tf" aria-pressed="false">Active malware in ThreatFox</button>
-        <button type="button" data-flag="uh" aria-pressed="false">Live malware links in URLhaus</button>
-        <button type="button" data-flag="trusted" aria-pressed="false">Trusted provider</button>
-      </div>
+      <p class="cs-score__text"></p>
       <ul class="cs-score__out">
-        <li data-out="ai">{% include ".icons/lucide/brain.svg" %}AI review</li>
-        <li data-out="mail">{% include ".icons/lucide/mail.svg" %}E-mail</li>
-        <li data-out="block">{% include ".icons/lucide/shield-x.svg" %}Blocked in Pi-hole</li>
+        <li data-out="ai">{% include ".icons/lucide/brain.svg" %}AI checks it</li>
+        <li data-out="mail">{% include ".icons/lucide/mail.svg" %}You get an e-mail</li>
+        <li data-out="block">{% include ".icons/lucide/shield-x.svg" %}Pi-hole blocks it</li>
       </ul>
-      <p class="cs-score__note"></p>
+      <p class="cs-score__note">You set the limits. The AI and other threat lists can still change the score.</p>
     </div>
   </section>
 
