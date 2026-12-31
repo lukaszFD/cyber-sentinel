@@ -23,7 +23,11 @@
     if (!root) return;
     var input = root.querySelector("input"), bars = root.querySelector(".cs-score__bars");
     var area = root.querySelector(".cs-score__chart"), max = Number(input.max), flag = {}, timer;
-    for (var i = 0; i <= max; i++) bars.appendChild(document.createElement("i"));
+    var axis = root.querySelector(".cs-score__axis");
+    for (var i = 0; i <= max; i++) {        // one number under every bar; the last one stands for "or more"
+      bars.appendChild(document.createElement("i"));
+      axis.appendChild(document.createElement("span")).textContent = i === max ? i + "+" : i;
+    }
 
     function note(n, r) {
       if (!r.ai && (flag.tf || flag.uh)) return "Below " + LIMIT.gate + " detections ThreatFox and URLhaus are not asked, so nothing changes.";
@@ -40,12 +44,13 @@
         var r = score(k, flag);
         bar.style.height = r.score * 20 + "%";
         bar.className = "cs-s" + r.score + (k === n ? " cs-on" : "");
+        axis.children[k].className = k === n ? "cs-on" : "";
       });
       root.querySelector(".cs-score__value").className = "cs-score__value cs-s" + now.score;
       root.querySelector(".cs-score__value b").textContent = now.score + "/5";
       root.querySelector(".cs-score__value span").textContent = LEVEL[now.score];
       root.querySelectorAll("[data-out]").forEach(function (li) { li.classList.toggle("cs-yes", now[li.dataset.out]); });
-      root.querySelector(".cs-score__note").textContent = n + (n === 1 ? " detection. " : " detections. ") + note(n, now);
+      root.querySelector(".cs-score__note").textContent = n + (n === max ? " or more" : "") + (n === 1 ? " detection. " : " detections. ") + note(n, now);
       input.setAttribute("aria-valuetext", n + " detections, score " + now.score + " of 5, " + LEVEL[now.score]);
     }
 
@@ -71,13 +76,13 @@
     root.querySelectorAll("[data-gate]").forEach(function (b) {
       b.addEventListener("click", function () {
         clearInterval(timer);
-        LIMIT.gate = Math.max(1, Math.min(15, LIMIT.gate + Number(b.dataset.gate)));
+        LIMIT.gate = Math.max(1, Math.min(max, LIMIT.gate + Number(b.dataset.gate)));
         draw();
       });
     });
 
     root.hidden = false;
-    var goal = 12;
+    var goal = 10;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) input.value = goal;
     else timer = setInterval(function () {
       input.value = Number(input.value) + 1;
