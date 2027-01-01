@@ -17,6 +17,7 @@ services:
         ipv4_address: 10.10.10.2
     volumes:
       - './config/unbound/unbound.conf:/etc/unbound/unbound.conf'
+      - unbound_data:/var/unbound               # DNSSEC key of the root zone
     restart: unless-stopped
 
 {% if 'dns' in cs_roles %}
@@ -263,3 +264,4 @@ networks:
 volumes:
   n8n_data:
   postgres_data:
+  unbound_data:

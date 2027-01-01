@@ -12,7 +12,8 @@
 #   H4  Vault: a VM on the internal network only
 #   H5  backup of the VMs: the last good one is less than 26 h old (hosts
 #       with vm_backup_device)
-#   V1  Vault open over TLS; V2 its own firewall; V3 opens itself
+#   V1  Vault open over TLS; V2 its own firewall; V3 opens itself;
+#       V4 its clock follows the host
 #   T1  tailscale: running, online, subnet route + exit node approved
 #   T2  from ts: the DNS server answers; ip_forward on
 # ============================================================
@@ -127,6 +128,12 @@
       changed_when: false
       failed_when: false
 
+    - name: Clock
+      ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+      register: t_clock
+      changed_when: false
+      failed_when: false
+
     - name: Evaluate
       vars:
         seal: "{{ (t_seal.stdout | from_json) if t_seal.stdout | default('') is match('{') else {} }}"
@@ -138,6 +145,7 @@
               t_vufw.stdout | default('') is search('Status: active') and t_vufw.stdout | default('') is search('deny \(incoming\)'),
             'V3 opens itself after a start':
               hostvars[incus_host].vault_autounseal == 'none' or t_unseal.stdout | default('') | trim == 'enabled',
+            'V4 clock synchronized': t_clock.stdout | default('') | trim == 'yes',
           } }}
 
 - name: Test — ts
