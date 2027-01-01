@@ -156,6 +156,17 @@ cs-vm-backup close
 
 Keep the name: under another one the VM makes new SSH host keys. The VM comes back as it was at the time of the backup, as after a power cut; PostgreSQL recovers by itself; the VM also carries its own [database dumps](database.md#backup-and-restore). On a new host run `infrastructure/deploy.sh` first. A backup starts only on the same architecture; between `amd64` and `arm64` use a [database dump](#moving-between-architectures).
 
+## Updating Vault
+
+Vault's version is in two places that must agree: `cs_images.vault` (one-machine layout) and `vault_version` in `infrastructure/ansible/host_vars/vault_vm/main.yml` (Vault in a VM).
+
+1. **Copy first.** The storage format can change, so going back means restoring the copy, not installing the old version. In a VM: `incus snapshot create hashicorp-vault before-update`. In one machine: stop the container and copy `config/vault/data`.
+2. **Update.** From `infrastructure/ansible`: `ansible-playbook -e incus_host=<host> 04_2_vault.yml 04_3_vault_autounseal.yml`. Vault restarts sealed and the second playbook opens it.
+3. **Check.** On dev: `ansible/tools/test_vault_version.sh dev --renew`, then `test_tls_pki.sh`.
+4. **Going back:** `incus snapshot restore hashicorp-vault before-update`, and the old number in both files.
+
+From 1.21 to 2.x nothing in this stack had to change. New in 2.x: re-keying and creating a new root token need a valid token, not only the unseal keys. Keep the root token as safe as the keys.
+
 ## Deploying the split layout
 
 1. **Create the host and the VMs** with `INCUS_HOST=<host> infrastructure/deploy.sh` ([step 1 of the deployment](deployment.md#step-1-the-machine-and-its-vms)). It also installs Vault, but does not initialise it.

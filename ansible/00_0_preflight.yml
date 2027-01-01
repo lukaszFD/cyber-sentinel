@@ -1,0 +1,78 @@
+---
+# ============================================================
+# Cyber Sentinel — Playbook 00_0 — Checks before a deploy (#67)
+# ============================================================
+# Purpose:    Stops a deploy before it changes anything when a pinned image
+#             has a critical vulnerability that is already fixed upstream, or a
+#             unit test fails. First playbook of 00_main.yml.
+#
+# Runs on:    the control machine only (delegate_to: localhost). The hosts are
+#             asked for their architecture and nothing else. `hosts:` is
+#             all_servers because a play on localhost is skipped by --limit.
+#
+# Depends on: Trivy and python3 on the control machine; internet access for the
+#             registries and Trivy's database.
+#
+# Settings:   preflight_fail_severity   severities that stop the deploy
+#                                       (default CRITICAL)
+#             -e preflight_skip=true    emergencies: deploys without the checks
+#
+# Reports:    ansible/.preflight/ (git-ignored)
+#
+# On its own: ansible-playbook -i hosts.ini 00_0_preflight.yml --limit vm-zima
+# ============================================================
+
+- name: 00.0 - Checks before the deploy
+  hosts: all_servers
+  gather_facts: false
+  become: false
+
+  vars:
+    preflight_fail_severity: CRITICAL
+    preflight_images_file: "{{ playbook_dir }}/group_vars/all/images.yml"
+    preflight_tests: ""
+    preflight_out: "{{ playbook_dir }}/.preflight"
+    preflight_platform_of: { x86_64: linux/amd64, amd64: linux/amd64, aarch64: linux/arm64, arm64: linux/arm64 }
+
+  tasks:
+    - name: "[00.0.1] The checks are SKIPPED (preflight_skip=true)"
+      ansible.builtin.debug:
+        msg: "WARNING: this deploy runs WITHOUT the vulnerability scan and the unit tests."
+      run_once: true
+      when: preflight_skip | default(false) | bool
+
+    - name: "[00.0.2] Architecture of the hosts"
+      ansible.builtin.setup:
+        gather_subset: ["!all", "!min", "architecture"]
+        filter: ["ansible_architecture"]
+      when: not (preflight_skip | default(false) | bool)
+
+    - name: "[00.0.3] Scan the pinned images and run the unit tests"
+      ansible.builtin.command:
+        argv: >-
+          {{ [playbook_dir ~ '/tools/preflight.py', '--fail-on', preflight_fail_severity, '--images', preflight_images_file, '--out', preflight_out]
+             + (ansible_play_hosts | map('extract', hostvars, 'ansible_architecture') | map('extract', preflight_platform_of)
+                | unique | map('regex_replace', '^', '--platform=') | list)
+             + (['--tests', preflight_tests] if preflight_tests else []) }}
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+      failed_when: false
+      register: preflight_result
+      when: not (preflight_skip | default(false) | bool)
+
+    - name: "[00.0.4] Result"
+      ansible.builtin.debug:
+        msg: "{{ preflight_result.stdout_lines + preflight_result.stderr_lines }}"
+      run_once: true
+      when: preflight_result is not skipped
+
+    # any_errors_fatal: with several hosts none of them goes on.
+    - name: "[00.0.5] Stop the deploy when a check failed"
+      ansible.builtin.assert:
+        that: preflight_result.rc == 0
+        fail_msg: "Nothing was changed. See the table above; reports are in ansible/.preflight/."
+        quiet: true
+      run_once: true
+      any_errors_fatal: true
+      when: preflight_result is not skipped

@@ -1,0 +1,10 @@
+# Findings in container images that do not stop a deploy (00_0_preflight.yml).
+# Every entry names the file it is about and says why it is accepted.
+vulnerabilities:
+  - id: CVE-2025-68121
+    paths:
+      - usr/local/bin/gosu
+    statement: >-
+      Go's crypto/tls, resumption of a TLS session. gosu in the PostgreSQL image
+      only changes the user and starts the server; it opens no TLS connection.
+      Goes away when the postgres image ships gosu built with a newer Go.

@@ -37,6 +37,9 @@
 # Placed BEFORE foundation tasks so that VM is freshly restored
 # before anything touches it. The playbook itself waits for SSH.
 # ------------------------------------------------------------
+# 00_0 comes first: it scans the pinned images and runs the unit tests on the
+# control machine, and stops the deploy before anything is changed.
+- import_playbook: 00_0_preflight.yml                # [00.0.0] Vulnerability scan + unit tests (nothing on the hosts)
 - import_playbook: 00_1_restore_proxmox.yml          # [00.0.1] vm-prox-dev only — restore VM from latest backup
 
 # ------------------------------------------------------------

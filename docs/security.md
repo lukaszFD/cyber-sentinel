@@ -14,6 +14,12 @@ Every pull request and the `main` branch are checked by GitHub workflows. Result
 | OpenSSF Scorecard | supply-chain posture | `main`, weekly |
 | Lint (`lint.yml`) | [pre-commit](deployment.md#checks-before-a-commit): secrets, shell scripts, YAML and Dockerfiles block a PR; Ansible and SQL style are only reported | every PR, `main` |
 | SQL migration test (`ci.yml`) | the schema scripts on a clean database and again on an existing one | every PR, `main` |
+| Security alerts to issues | groups the open alerts into issues, one per image or per rule, and closes an issue when its alerts are gone | daily |
+| Renovate (`renovate.json`) | newer stable versions of the images in `images.yml`, with the digest; the Trivy image scan runs on the pull request | weekly |
 | Dependabot | version and security updates: pip (`config/ai_config_ui`, `ansible/tools`), the base images of the self-built services, GitHub Actions | weekly |
 
-All actions are pinned by commit SHA, and every workflow is read-only by default, with write access granted per job. Container images used by the stack are pinned by digest in `ansible/group_vars/all/images.yml`. Dependabot does not read that file; Renovate is planned for it (#68).
+All actions are pinned by commit SHA, and every workflow is read-only by default, with write access granted per job. Container images used by the stack are pinned by digest in `ansible/group_vars/all/images.yml`. Dependabot does not read that file, Renovate does. Nothing is merged automatically.
+
+Two parts need a one-time step by the owner of the repository: installing the [Renovate app](https://github.com/apps/renovate) for it, and, for Dependabot and secret scanning alerts in the issues, a fine-grained token in the secret `SECURITY_ALERTS_TOKEN` (read access to these two kinds of alerts, this repository only). Without the token only code scanning alerts become issues.
+
+A deploy has its own gate: [checks before a deploy](deployment.md#checks-before-a-deploy).
