@@ -71,6 +71,7 @@
 --   cyber_sentinel_ai.v_verdicts_ui            SELECT (Verdicts page, #76)
 --   cyber_sentinel_dw.verdict_review           SELECT, INSERT, UPDATE (labels, #79)
 --   cyber_sentinel_ai.retro_hits               SELECT (#210)
+--   cyber_sentinel_ai.egress_rules             SELECT, INSERT (own entries), UPDATE(enabled), DELETE (own entries) (#220)
 --   cyber_sentinel_ai.unblock_reviews          SELECT; a proposal is decided with unblock_decide() (#197)
 --   cyber_sentinel_dw.eval_*, v_eval_*         SELECT; a test is started with eval_request() (#81)
 --   cyber_sentinel_ai.settings_snapshots       SELECT, INSERT (#141)
@@ -248,6 +249,7 @@ BEGIN
             ('cyber_sentinel_ai', 'domain_allowlist',            'domain'),
             ('cyber_sentinel_ai', 'domain_allowlist_exclusions', 'domain'),
             ('cyber_sentinel_ai', 'excluded_clients',            'ip'),
+            ('cyber_sentinel_ai', 'egress_rules',                'host'),
             ('cyber_sentinel',    'dic_threat_levels',           'score')
         ) AS v(schema_name, table_name, pk)
     LOOP
@@ -830,6 +832,10 @@ GRANT SELECT ON cyber_sentinel_ai.retro_hits TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.unblock_reviews TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.unblock_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ ai_config_db_user }}";
+-- What n8n may reach (#220): add own entries, switch any entry, delete own ones
+-- (trg_egress_rules_guard). built_in cannot be set, a rule cannot be changed.
+GRANT SELECT, DELETE ON cyber_sentinel_ai.egress_rules TO "{{ ai_config_db_user }}";
+GRANT INSERT (host, methods, paths, purpose), UPDATE (enabled) ON cyber_sentinel_ai.egress_rules TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_dw.fact_llm_daily, cyber_sentinel_dw.eval_cases, cyber_sentinel_dw.eval_batches, cyber_sentinel_dw.eval_runs,
                 cyber_sentinel_dw.v_eval_results, cyber_sentinel_dw.v_eval_summary TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_dw.eval_request(TEXT[], INT, TEXT), cyber_sentinel_dw.eval_cancel(INT) TO "{{ ai_config_db_user }}";

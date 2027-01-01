@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Internet access{% endblock %}
+{% block content %}
+<h1>Internet access of n8n</h1>
+{% if ready %}
+<div class="help-box">
+  n8n can reach only the addresses in this list. Everything else is refused and shown below. A change works within a few seconds, without a deploy.
+  <ul>
+    <li>Most addresses come with Cyber Sentinel, because a workflow needs them. You can switch them off, but the workflows that use them then fail.</li>
+    <li><strong>Own entry</strong>: an address you added. Allow only what a workflow really calls: n8n could send data to every address in this list.</li>
+    <li>Names that lead into your home network are always refused. The API keys go only to their own providers, whatever this list says.</li>
+  </ul>
+</div>
+
+<section class="card" id="add">
+  <h2>Allow an address</h2>
+  <form method="post">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+    <div class="form-row">
+      <label class="grow">Address<input name="host" required maxlength="253" value="{{ form.host }}" placeholder="e.g. api.example.com" class="mono"></label>
+      <label class="grow">Paths (beginning, separated by spaces)<input name="paths" maxlength="500" value="/" placeholder="/api/v1/" class="mono"></label>
+      <label class="grow">What for<input name="purpose" required maxlength="200" placeholder="e.g. weather for the daily e-mail"></label>
+    </div>
+    <div class="form-row methods">
+      {% for m in methods %}<label class="check"><input type="checkbox" name="methods" value="{{ m }}" {{ 'checked' if m == form.method }}> <span class="mono">{{ m }}</span></label>{% endfor %}
+      <button class="btn primary" type="submit">Allow</button>
+    </div>
+  </form>
+  <p class="muted small">GET is enough to read something. Choose others only when the service asks for them. The narrower the path, the better: <code>/api/v1/</code> allows everything below it, <code>*</code> stands for one part of a path.</p>
+</section>
+
+<section class="card">
+  <h2>Allowed addresses</h2>
+  <table class="list">
+    <thead><tr><th>Address</th><th>Methods, paths</th><th>Used, 7 days</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rules %}
+    <tr data-host="{{ r.host }}" class="{{ 'row-off' if not r.enabled }}">
+      <td><span class="mono">{{ r.host }}</span> {% if not r.enabled %}<span class="tag bad">off</span>{% endif %} {% if not r.built_in %}<span class="tag">own entry</span>{% endif %}<div class="muted small">{{ r.purpose }}</div></td>
+      <td class="mono small">{{ r.methods|join(', ') }}{% for p in r.paths %}<div>{{ p }}</div>{% endfor %}</td>
+      <td class="small nowrap"><span class="mono">{{ r.n }}</span>{% if r.last %}<div class="muted">{{ r.last|dt }}</div>{% endif %}</td>
+      <td class="row-actions">
+        <form method="post"{% if r.enabled and r.built_in %} data-confirm="Switch off {{ r.host }}? The workflows that use it will fail."{% endif %}><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="host" value="{{ r.host }}"><button class="btn small ghost" name="action" value="{{ 'off' if r.enabled else 'on' }}">{{ 'Switch off' if r.enabled else 'Switch on' }}</button></form>
+        {% if not r.built_in %}<form method="post" data-confirm="Delete {{ r.host }}?"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="host" value="{{ r.host }}"><button class="btn small danger" name="action" value="delete">Delete</button></form>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Refused requests, last 7 days</h2>
+  <table class="list">
+    <thead><tr><th>Last</th><th>Request</th><th>Reason</th><th>Times</th><th></th></tr></thead>
+    <tbody>
+    {% for r in refused %}<tr><td class="nowrap small">{{ r.at|dt }}</td><td class="mono small">{{ r.method }} {{ r.host }}{{ r.path }}</td><td><span class="tag bad">{{ reasons.get(r.denied, r.denied) }}</span></td><td class="mono">{{ r.n }}</td>
+      <td>{% if r.can_add %}<a class="btn small ghost" href="{{ url_for('egress_page', host=r.host, method=r.method) }}#add">Fill in the form</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">A request you do not recognise may mean that a workflow was changed by someone else. Do not allow it; look at the workflow in n8n first.</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -69,7 +69,7 @@ pages = {
     "/prompts": "Prompts", "/prompts/new": "Prompts", "/threat-levels": "Threat scale",
     "/allowlist": "Allow-list", "/trusted": "Trusted infra", "/blocklists": "Blocklists",
     "/blocklists/patterns": "Blocklists", "/blocklists/prompt": "Blocklists",
-    "/simulator": "Simulator", "/sandbox": "Sandbox",
+    "/simulator": "Simulator", "/sandbox": "Sandbox", "/internet-access": "Internet access",
 }
 if pv:
     pages[f"/prompts/{pv['version']}"] = "Prompts"
@@ -92,14 +92,14 @@ for url, want in pages.items():
     nav = nav_of(html)
     heads = re.findall(r'<div class="nav-group-title">([^<]+)</div>', nav)
     items = re.findall(r'<a class="nav-item[^"]*"', nav)
-    if r.status_code != 200 or heads != GROUPS or len(items) != 18:
+    if r.status_code != 200 or heads != GROUPS or len(items) != 19:
         bad1.append(f"{url}:{r.status_code}/{heads}/{len(items)}")
     act = re.findall(r'<a class="nav-item[^"]*"[^>]*aria-current="page"[^>]*>(.*?)</a>', nav, re.S)
     labels = [" ".join(strip(a).split()) for a in act]
     labels = [re.sub(r"\s*\d+$", "", l) for l in labels]  # drop a badge number
     if labels != [want]:
         bad2.append(f"{url}:{labels}")
-ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 18 items" + (f"; bad {bad1}" if bad1 else ""))
+ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 19 items" + (f"; bad {bad1}" if bad1 else ""))
 ok("N2", not bad2, f"one right active item on {len(pages)} pages" + (f"; bad {bad2}" if bad2 else ""))
 
 # N3: conflict badge

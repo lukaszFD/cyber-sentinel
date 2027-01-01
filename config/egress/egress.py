@@ -1,6 +1,7 @@
 """mitmproxy add-on: the only way from n8n to the internet (#83).
 
-- refuses what rules.py does not allow, before a connection is made
+- refuses what the list in the database does not allow (rules.py), before a
+  connection is made; a change of the list counts within seconds (#220)
 - puts the API keys into the requests: n8n only has a placeholder (#147)
 - writes one row per request to cyber_sentinel_ai.egress_log and one line to
   the container log; no query string, no header, no body
@@ -13,6 +14,7 @@ import logging
 import os
 import queue
 import shutil
+import socket
 import sys
 import threading
 import time
@@ -22,7 +24,7 @@ import psycopg2
 from mitmproxy import http
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rules import PROVIDERS, Rules, loggable_path, put_key  # noqa: E402
+from rules import PROVIDERS, Rules, loggable_path, private_address, put_key  # noqa: E402
 
 DB = {"host": os.environ["EGRESS_DB_HOST"], "dbname": os.environ["EGRESS_DB_NAME"], "user": os.environ["EGRESS_DB_USER"],
       "password": os.environ["EGRESS_DB_PASSWORD"], "connect_timeout": 5, "application_name": "egress"}
@@ -30,6 +32,8 @@ MAIL = os.environ["EGRESS_SMTP"]     # host:port
 N8N = os.environ["EGRESS_N8N"]       # host:port
 INSERT = ("INSERT INTO cyber_sentinel_ai.egress_log (at, method, host, path, provider, status, bytes_out, bytes_in, duration_ms, denied) "
           "VALUES (%(at)s, %(method)s, %(host)s, %(path)s, %(provider)s, %(status)s, %(bytes_out)s, %(bytes_in)s, %(duration_ms)s, %(denied)s)")
+SELECT = "SELECT host, methods, paths FROM cyber_sentinel_ai.egress_rules WHERE enabled"
+RELOAD_SECONDS = 5
 logging.getLogger("mitmproxy.proxy.server").setLevel(logging.WARNING)
 
 
@@ -71,6 +75,36 @@ class Writer(threading.Thread):
                 time.sleep(5)
 
 
+class Reader(threading.Thread):
+    """Reads the list again and again. Without the database the last list
+    stays in use; before the first one nothing is allowed."""
+
+    def __init__(self, rules):
+        super().__init__(daemon=True)
+        self.rules = rules
+
+    def run(self):
+        conn = problem = None
+        while True:
+            try:
+                if conn is None or conn.closed:
+                    conn = psycopg2.connect(**DB)
+                    conn.autocommit = True
+                with conn.cursor() as cur:
+                    cur.execute(SELECT)
+                    if self.rules.load(cur.fetchall()):
+                        print(f"allow-list: {len(self.rules.hosts)} hosts", flush=True)
+                problem = None
+            except psycopg2.Error as exc:
+                if problem != type(exc).__name__:
+                    problem = type(exc).__name__
+                    print(f"allow-list not readable: {problem}", flush=True)
+                if conn is not None:
+                    conn.close()
+                conn = None
+            time.sleep(RELOAD_SECONDS)
+
+
 class Egress:
     def __init__(self):
         self.rules = Rules()
@@ -86,6 +120,7 @@ class Egress:
         if self.servers:
             return
         self.writer.start()
+        Reader(self.rules).start()
         shutil.copyfile("/ca/mitmproxy-ca-cert.pem", "/public/ca.pem")
         for port, target, logged in ((465, MAIL, True), (5678, N8N, False)):
             self.servers.append(await asyncio.start_server(
@@ -103,7 +138,7 @@ class Egress:
             self.refuse(flow, reason)
             self.log("CONNECT", flow.request.host.lower(), status=403, denied=reason)
 
-    def requestheaders(self, flow):
+    async def requestheaders(self, flow):
         r = flow.request
         reason = self.rules.deny_request(r.scheme, r.host.lower(), r.port, r.method, r.path)
         if not reason and r.pretty_host.lower() != r.host.lower():
@@ -111,6 +146,14 @@ class Egress:
         flow.metadata["path"] = loggable_path(r.path)
         if reason:
             self.refuse(flow, reason)
+            return
+        try:
+            found = await asyncio.get_running_loop().getaddrinfo(r.host, r.port, type=socket.SOCK_STREAM)
+        except OSError:
+            flow.response = http.Response.make(502, json.dumps({"error": f"name not found: {r.host}"}), {"content-type": "application/json"})
+            return
+        if private_address([a[4][0] for a in found]):
+            self.refuse(flow, "private address")
             return
         filled = put_key(r.host.lower(), r.path, dict(r.headers.items()), os.environ)
         if filled:

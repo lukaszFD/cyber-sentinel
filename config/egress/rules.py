@@ -1,32 +1,28 @@
 """What n8n may reach on the internet (#83). Everything else is refused.
 
-One rule per host: methods and the beginning of the path (regular expression).
-A new source in a workflow needs a rule here, otherwise its requests end in
-HTTP 403 "egress denied" and show up on the API usage page.
+The list is the table cyber_sentinel_ai.egress_rules (#220): host, methods and
+allowed beginnings of the path. It is edited on the page Internet access of the
+AI Config UI; the entries the workflows need come from db_ai_pipeline.sql. A
+request without an entry ends in HTTP 403 "egress denied" and shows up there.
 """
+import ipaddress
 import re
 import time
 from urllib.parse import urlsplit
 
-RULES = {
-    # Reputation
-    "www.virustotal.com": ({"GET"}, r"/api/v3/"),
-    "threatfox-api.abuse.ch": ({"POST"}, r"/api/v1/"),
-    "urlhaus-api.abuse.ch": ({"POST"}, r"/v1/"),
-    "mb-api.abuse.ch": ({"POST"}, r"/api/v1/"),
-    "internetdb.shodan.io": ({"GET"}, r"/"),
-    "urlscan.io": ({"GET", "POST"}, r"/(api/v1|dom)/"),
-    # Registration data and certificates (Deep Recon)
-    "rdap.org": ({"GET"}, r"/domain/"),
-    "crt.sh": ({"GET"}, r"/"),
-    # AI
-    "generativelanguage.googleapis.com": ({"POST"}, r"/v1(beta)?/models/"),
-    # Own blocklists: only this repository
-    "api.github.com": ({"GET", "POST", "PATCH"}, r"/repos/[^/]+/sentinel-blocklists/"),
-    # Community node of n8n, installed by playbook 06.2
-    "registry.npmjs.org": ({"GET"}, r"/"),
-}
-RULES = {host: (methods, re.compile(path)) for host, (methods, path) in RULES.items()}
+
+def compile_rules(rows):
+    """{host: (methods, path)} from rows (host, methods, paths). A path is the
+    beginning of the address; * stands for exactly one part of it."""
+    return {host: (set(methods), re.compile("|".join("[^/]+".join(re.escape(x) for x in p.split("*")) for p in paths)))
+            for host, methods, paths in rows}
+
+
+def private_address(addresses):
+    """True when one of the addresses is not on the public internet. Entries
+    made in the UI are names, and a name can point anywhere."""
+    return not addresses or any(not ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
+
 
 # rdap.org answers with a redirect to the registry of the domain. There are
 # hundreds of registries, so the target of such a redirect is allowed for a
@@ -75,6 +71,17 @@ class Rules:
     def __init__(self, clock=time.monotonic):
         self.clock = clock
         self.redirects = {}
+        self.hosts = None     # nothing is allowed before the list was read
+
+    def load(self, rows):
+        """Takes over the list; True when it differs from the one in use."""
+        rows = sorted((h, sorted(m), sorted(p)) for h, m, p in rows)
+        if self.hosts is not None and rows == self.rows:
+            return False
+        self.rows, self.hosts = rows, compile_rules(rows)
+        if REDIRECTING not in self.hosts:
+            self.redirects.clear()
+        return True
 
     def _redirected(self, host):
         until = self.redirects.get(host)
@@ -85,9 +92,11 @@ class Rules:
 
     def deny_connect(self, host, port):
         """Reason to refuse the connection, or None."""
+        if self.hosts is None:
+            return "no list"
         if port != 443:
             return "port"
-        return None if host in RULES or self._redirected(host) else "host"
+        return None if host in self.hosts or self._redirected(host) else "host"
 
     def deny_request(self, scheme, host, port, method, path):
         """Reason to refuse the request, or None."""
@@ -96,9 +105,9 @@ class Rules:
         reason = self.deny_connect(host, port)
         if reason:
             return reason
-        if host not in RULES:
+        if host not in self.hosts:
             return None if method == "GET" and "/domain/" in path.lower() else "path"
-        methods, allowed = RULES[host]
+        methods, allowed = self.hosts[host]
         if method not in methods:
             return "method"
         plain = path.split("?", 1)[0]
@@ -114,7 +123,7 @@ class Rules:
         name = (target.hostname or "").lower()
         if target.scheme != "https" or (target.port or 443) != 443 or not _HOST.fullmatch(name):
             return None
-        if name in RULES or "/domain/" not in target.path.lower():
+        if name in self.hosts or "/domain/" not in target.path.lower():
             return None
         self.redirects[name] = self.clock() + REDIRECT_SECONDS
         return name

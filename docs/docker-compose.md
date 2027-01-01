@@ -28,13 +28,21 @@ n8n holds the API keys, works with text from strangers and runs code from its wo
 
 Everything else goes through `egress`:
 
-- **Allow-list.** [`config/egress/rules.py`](https://github.com/lukaszFD/cyber-sentinel/blob/main/config/egress/rules.py) names each host with its methods and the beginning of the path. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
+- **Allow-list.** The table `egress_rules` names each host with its methods and the beginning of the path. You see and change it in the AI Config UI on the page *Internet access*; `egress` reads it every 5 seconds. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
 - **Log.** Each request is a row in `egress_log`: time, method, host, path, status, size. No query string, header or body.
 - **HTTPS is opened.** Path and method are visible only inside TLS, so `egress` has a certificate authority of its own. Its key never leaves the volume `egress_ca`; n8n gets only the certificate (`NODE_EXTRA_CA_CERTS`).
 - **Keys are added here.** n8n does not have the keys of VirusTotal, abuse.ch, urlscan.io, Gemini and GitHub. It sends the text `injected-by-egress`, and `egress` puts the key in its place, each only for its own provider. The keys come from `vault.yml` through `.env`, like those of the AI Config UI. A stolen copy of n8n's data holds no such key; a hijacked workflow can still *use* a provider while it runs.
 - **Mail is passed on closed.** The e-mail node knows no proxy. In n8n the name of the mail server points to `egress`, which relays the encrypted connection to that one server.
 
-A new source in a workflow needs a rule in `rules.py`; a unit test compares the rules with the addresses in the workflows. After a change run playbooks 04.1 and 04.2. Test on dev: `ansible/tools/test_egress_proxy.sh dev`.
+What the list can and cannot do:
+
+- The hosts the workflows of this repository need come from `db_ai_pipeline.sql`. In the UI you can switch them off, not change or delete them. A unit test compares them with the addresses in the workflows, so a new source in a workflow needs a line there (playbook 04.3).
+- Own entries are public names. A name that points into the home network is refused even when it is in the list.
+- n8n's database role can read the list, not change it: the list is what limits n8n. Every change is in the *Change log* with the name of the user.
+- Which key goes to which host is fixed in `config/egress/rules.py`.
+- Without the database the last list stays in use. A freshly started `egress` allows nothing before it has read the list.
+
+Tests on dev: `ansible/tools/test_egress_proxy.sh dev` and `ansible/tools/test_egress_rules.sh dev`.
 
 !!! note "What it does not stop"
     Data can still leave inside an allowed request, for example in a prompt to Gemini or an e-mail. The log and the comparison on the page *API usage* make such requests visible.
@@ -56,7 +64,7 @@ All other services have no published ports.
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.
 - `n8n` — the key of its stored credentials comes from `vault.yml` through `.env`. n8n's settings file is a link to memory (`/run/n8n`), so the volume and its backups do not hold the key. To restore the volume on another host, that host needs the same `vault_n8n_encryption_key`. A host installed before this change keeps the key in the volume until it is moved: `cd ansible && tools/n8n_key_to_vault.sh <host>`, then playbooks 01, 04.1 and 04.2.
 - `n8n` — `N8N_PROXY_HOPS=1`: n8n trusts exactly one proxy hop (Nginx, which sends `X-Forwarded-For` and `X-Forwarded-Proto`), so client IPs come from `X-Forwarded-For` and the login rate limiter counts each client separately, not all of them as the Nginx container. Without it every request through Nginx logged `ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`. Do not raise it unless another proxy sits in front of Nginx: trusting more hops lets clients spoof their IP.
-- `egress` — read-only filesystem, all capabilities dropped, own user, 256 MB; its database role `egress_writer` can only add rows to `egress_log`.
+- `egress` — read-only filesystem, all capabilities dropped, own user, 256 MB; its database role `egress_writer` can add rows to `egress_log` and read `egress_rules`, nothing else.
 - `vault` — `IPC_LOCK` so secrets are not swapped to disk; TLS terminated by Nginx.
 
 ## Data

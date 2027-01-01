@@ -41,7 +41,7 @@ Follow the `db-schema-change` skill. Typically:
 ## 3. n8n workflow (`config/n8n/workflows/`)
 
 - Small change (parameters, one HTTP node, prompt text): edit the exported JSON directly. Keep node IDs/positions consistent; credentials stay as references, never inline.
-- n8n has no direct internet: add the host with its methods and path to `config/egress/rules.py` (and to `PROVIDERS` there, with the same name as in `api_call_log`), then 04.1 and 04.2. Without it the request ends in HTTP 403 `egress denied`.
+- n8n has no direct internet: add the host with its methods and path to the seed of `egress_rules` in `db_ai_pipeline.sql` (04.3), and to `PROVIDERS` in `config/egress/rules.py`, with the same name as in `api_call_log` (04.1, 04.2). Without it the request ends in HTTP 403 `egress denied`.
 - New branch or several nodes: describe the nodes (type, inputs, outputs, error handling) and let the user build them in the UI and export; then review the export.
 - Either way check: reads the key from Vault, respects the `ai_settings` switch, handles timeout / rate-limit / empty result as `status: "no_data"` or `"error"` without failing the run, and the result is added to the agent's `evidence` and the e-mail.
 
