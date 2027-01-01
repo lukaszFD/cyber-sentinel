@@ -212,6 +212,8 @@ Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
 
+The current version for the library is [`config/n8n/library/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/library). It is the main workflow without the HashiCorp Vault nodes, which the library does not accept: the keys come from n8n credentials, the addresses from the node *Configuration*. It is not imported by the playbooks. After a change of the main workflow run `tools/n8n_library/build.py`; CI fails when the file is out of date. Test on dev: `ansible/tools/test_library_workflow.sh dev`.
+
 ## VirusTotal Budget
 
 The public API allows 4 requests per minute and 500 per day; the daily quota resets at 00:00 UTC. The workflow runs every minute, and `claim_next_observable()` decides whether this run may call VirusTotal. **Used** is the higher of two counters: VirusTotal calls in `api_call_log` today (every caller), and VirusTotal's own counter for the key, read hourly by *API Usage Monitor*. The second one also sees calls this stack never logged — the dev environment and manual tests use the same key.
