@@ -1,6 +1,7 @@
 #!/bin/bash
 # Managed by cyber-sentinel (05_vm_backup.yml)
-#   cs-vm-backup run     back up all VMs now (the timer does this every night)
+#   cs-vm-backup run     back up all VMs and the host's own files now (the timer
+#                        does this every night)
 #   cs-vm-backup list    backups on the disk
 #   cs-vm-backup open    mount the disk at /run/cs-vm-backup for a restore
 #   cs-vm-backup close   unmount it
@@ -31,6 +32,30 @@ disk_close() {
 }
 sets() { find "$MNT" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort -r; }
 
+# What a new host needs to become this one: /etc, the partition table, the
+# packages, the Incus objects and the OpenTofu state. Written straight to the
+# encrypted disk: it holds the host's SSH keys and password hashes.
+host_files() {
+  local d=$1/host f vm n
+  mkdir "$d"
+  incus admin init --dump > "$d/incus.yaml"
+  incus config trust list --format yaml > "$d/incus-trust.yaml"
+  for vm in "${VMS[@]}"; do incus config show --project "$PROJECT" "$vm" > "$d/vm-$vm.yaml"; done
+  dpkg --get-selections > "$d/packages.txt"
+  { lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS
+    for f in $(lsblk -dnpo NAME,TYPE -e 7 | awk '$2=="disk"{print $1}'); do echo "== $f"; sfdisk -d "$f" 2>/dev/null || true; done
+  } > "$d/disks.txt"
+  f=(etc usr/local/sbin)
+  for n in boot/firmware/config.txt boot/firmware/cmdline.txt; do [ ! -f "/$n" ] || f+=("$n"); done
+  [ ! -d "$STATE/build" ] || cp -r "$STATE/build" "$d/build"
+  tar -C / -cf - "${f[@]}" -C "$1" host | zstd -q > "$1/host.tar.zst"
+  rm -rf "$d"; sync -f "$1"
+  # Read it back from the disk and look for the parts a restore cannot do without.
+  n=$(dd if="$1/host.tar.zst" iflag=direct bs=4M status=none | zstd -dcq | tar -tf - | grep -cxE 'etc/fstab|etc/shadow|host/incus\.yaml|host/disks\.txt' || true)
+  [ "$n" = 4 ] || die "host files: the written backup is damaged or incomplete"
+  echo "host files: $(du -h "$1/host.tar.zst" | cut -f1)"
+}
+
 # The newest KEEP sets stay (one per night), also after days with the host off.
 prune() {
   local s
@@ -60,7 +85,10 @@ run() {
   mv "$tmp" "$MNT/$set"
   prune
   used=$(du -sh "$MNT/$set" | cut -f1)
-  mkdir -p "$STATE"; printf 'last_ok=%s\nset=%s\nsize=%s\nseconds=%s\n' "$(date +%s)" "$set" "$used" "$((SECONDS-t0))" > "$STATE/status"
+  mkdir -p "$STATE"; printf 'last_ok=%s\nset=%s\nsize=%s\nseconds=%s\nhost_files=0\n' "$(date +%s)" "$set" "$used" "$((SECONDS-t0))" > "$STATE/status"
+  # Last, so that a problem here leaves the VMs of this night saved.
+  host_files "$MNT/$set"
+  sed -i 's/^host_files=0$/host_files=1/' "$STATE/status"
   echo "done: $set, $used, $((SECONDS-t0)) s, free: $(df -h --output=avail "$MNT" | tail -1 | tr -d ' ')"
 }
 
@@ -74,5 +102,5 @@ case "${1:-}" in
          [ $was = 1 ] || trap disk_close EXIT
          disk_open; n=$(sets | wc -l); echo "$n backup(s), free $(df -h --output=avail "$MNT" | tail -1 | tr -d ' ')"
          for s in $(sets); do du -sh "$MNT/$s" | sed "s#$MNT/##"; done ;;
-  *)     sed -n '3,6s/^# *//p' "$0"; exit 2 ;;
+  *)     sed -n '3,7s/^# *//p' "$0"; exit 2 ;;
 esac

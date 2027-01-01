@@ -2,8 +2,8 @@
 # ============================================================
 # Cyber Sentinel infrastructure — Playbook 05 — Backup of the VMs
 # ============================================================
-# Purpose:    Every night the Incus host exports all its VMs to a second
-#             disk, for example an SSD on USB. Opt-in per host:
+# Purpose:    Every night the Incus host saves all its VMs and its own
+#             configuration to a second disk, for example an SSD on USB. Opt-in per host:
 #             vm_backup_device in host_vars/<host>/local.yml.
 #
 #   cs-vm-backup.timer  starts /usr/local/sbin/cs-vm-backup every night
@@ -13,6 +13,9 @@
 #
 # Contents:   optimized exports (btrfs) of the running VMs: the state a VM
 #             has after a power cut; PostgreSQL and ext4 recover from it.
+#             host.tar.zst: /etc, partition table, packages, Incus objects,
+#             OpenTofu state and local.yml of this host and its VMs, as they
+#             were when this playbook last ran.
 # Protects:   a broken system disk, a failed update, a deleted VM; a stolen
 #             backup disk is unreadable.
 # Does NOT:   protect against the loss of the whole place. Without
@@ -126,6 +129,36 @@
             dest: /usr/local/sbin/cs-vm-backup
             mode: '0755'
             validate: /bin/bash -n %s
+
+        - name: "[05.3.2.1] Directory for the files of the control machine"
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            owner: root
+            group: root
+            mode: '0700'
+          loop: [/var/lib/cs-vm-backup, /var/lib/cs-vm-backup/build]
+
+        # They exist only on the control machine and are needed to manage the
+        # VMs again after it is lost. vault.yml is not among them.
+        - name: "[05.3.2.2] OpenTofu state of this host"
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/../terraform/incus/terraform.tfstate.d/{{ incus_host }}/terraform.tfstate"
+            dest: /var/lib/cs-vm-backup/build/terraform.tfstate
+            owner: root
+            group: root
+            mode: '0600'
+          diff: false
+
+        - name: "[05.3.2.3] local.yml of this host and its VMs"
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/host_vars/{{ item }}/local.yml"
+            dest: "/var/lib/cs-vm-backup/build/{{ item }}.local.yml"
+            owner: root
+            group: root
+            mode: '0600'
+          loop: "{{ [incus_host] + incus_vms }}"
+          diff: false
 
         - name: "[05.3.3] Service"
           ansible.builtin.copy:

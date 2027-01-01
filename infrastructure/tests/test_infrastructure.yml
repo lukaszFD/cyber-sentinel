@@ -12,6 +12,7 @@
 #   H4  Vault: a VM on the internal network only
 #   H5  backup of the VMs: the last good one is less than 26 h old (hosts
 #       with vm_backup_device)
+#   H6  that backup also has the configuration of the host itself
 #   V1  Vault open over TLS; V2 its own firewall; V3 opens itself;
 #       V4 its clock follows the host
 #   T1  tailscale: running, online, subnet route + exit node approved
@@ -55,7 +56,7 @@
 
     - name: Last good backup of the VMs
       when: vm_backup_device | default('') | length > 0
-      ansible.builtin.shell: '. /var/lib/cs-vm-backup/status && echo $(( ($(date +%s) - last_ok) / 3600 )) && systemctl is-enabled cs-vm-backup.timer'
+      ansible.builtin.shell: '. /var/lib/cs-vm-backup/status && echo $(( ($(date +%s) - last_ok) / 3600 )) && echo host_files=${host_files:-0} && systemctl is-enabled cs-vm-backup.timer'
       register: t_backup
       changed_when: false
       failed_when: false
@@ -102,6 +103,7 @@
           } | combine({
             'H5 backup of the VMs: last good one ' ~ (t_backup.stdout_lines | default([]) | first | default('?')) ~ ' h ago, timer on':
               t_backup.rc | default(1) == 0 and t_backup.stdout_lines | first | int < 26 and t_backup.stdout_lines | last == 'enabled',
+            'H6 configuration of the host is in that backup': 'host_files=1' in t_backup.stdout_lines | default([]),
           } if vm_backup_device | default('') | length > 0 else {}) }}
 
 - name: Test — vault

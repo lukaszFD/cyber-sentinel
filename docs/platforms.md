@@ -121,7 +121,7 @@ The last two rows are handled by `infrastructure/`.
 
 ## Backup of the VMs
 
-With a second disk on the Incus host, for example an SSD on USB or SATA, the host saves all its VMs every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.
+With a second disk on the Incus host, for example an SSD on USB or SATA, the host saves all its VMs and its own configuration every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.
 
 | | |
 |---|---|
@@ -155,6 +155,16 @@ cs-vm-backup close
 ```
 
 Keep the name: under another one the VM makes new SSH host keys. The VM comes back as it was at the time of the backup, as after a power cut; PostgreSQL recovers by itself; the VM also carries its own [database dumps](database.md#backup-and-restore). On a new host run `infrastructure/deploy.sh` first. A backup starts only on the same architecture; between `amd64` and `arm64` use a [database dump](#moving-between-architectures).
+
+**Restore the host.** Next to the VMs each backup has `host.tar.zst`: `/etc`, the partition table, the list of packages, the Incus objects, and the OpenTofu state and `local.yml` files as of the last run of the playbook. Build the new host with `infrastructure/deploy.sh`, then take from it what is missing. Unpack it on the encrypted disk or in memory, it holds SSH keys and password hashes:
+
+```bash
+cs-vm-backup open
+mkdir -m 700 /run/host-files
+tar --zstd -xf /run/cs-vm-backup/<backup>/host.tar.zst -C /run/host-files     # etc/, usr/, host/
+```
+
+If only the control machine is lost, `host/build/` has what OpenTofu needs to manage the existing VMs again. `vault.yml` is not in the backup: keep a copy of it, with its password, somewhere else.
 
 ## Updating Vault
 
