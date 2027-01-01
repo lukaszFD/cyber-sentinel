@@ -1,0 +1,16 @@
+[sqlfluff]
+dialect = postgres
+templater = jinja
+# Errors that break a query, not the layout of the hand-aligned scripts.
+rules = core
+exclude_rules = layout, capitalisation
+large_file_skip_byte_limit = 0
+
+[sqlfluff:templater:jinja:context]
+postgres_user = app
+ai_config_db_user = ai_config_editor
+vault_postgres_password = x
+vault_ai_config_db_password = x
+vault_n8n_user = x@example.com
+vault_n8n_alert_to = x@example.com
+sandbox_db_user = sandbox_ingest

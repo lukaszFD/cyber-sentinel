@@ -25,24 +25,24 @@ vault_n8n_token_accessor: ''
 # ------------------------------------------------------------
 # Secrets shared by every host (same keys)
 # ------------------------------------------------------------
-vault_github_blocklists_token: ''
+vault_github_blocklists_token: ''      # fine-grained, sentinel-blocklists only: Contents + Pull requests read/write
 vault_proton_lukasz: ''
 vault_proton_hng: ''
-ansible_become_password: ''
-vault_postgres_password: ''
-vault_postgres_root_password: ''
+ansible_become_password: ''            # omit with passwordless sudo
+vault_postgres_password: ''            # the app role (n8n, dns_log_processor)
+vault_postgres_root_password: ''       # superuser, deployment only
 vault_pihole_admin_password: ''
 vault_n8n_password: ''
-vault_urlscanio_api_key: ''
-vault_abuse_api_key: ''
-vault_n8n_gmail: ''
-vault_n8n_user: ''
-vault_n8n_alert_to: ''
+vault_urlscanio_api_key: ''            # search (main workflow) + page scans (Deep Recon)
+vault_abuse_api_key: ''                # abuse.ch: ThreatFox + URLhaus
+vault_n8n_gmail: ''                    # Gmail app password
+vault_n8n_user: ''                     # sender address
+vault_n8n_alert_to: ''                 # recipient (default: the sender)
 vault_virus_total_token: ''
 vault_gemini_api_key: ''
-vault_ai_config_db_password: ''
-vault_ai_ui_secret_key: ''
-vault_ai_ui_users:
+vault_ai_config_db_password: ''        # openssl rand -hex 24 (hex only)
+vault_ai_ui_secret_key: ''             # openssl rand -hex 32
+vault_ai_ui_users:                     # password (>= 12 chars) or werkzeug hash
   lukasz: ''
 # TLS certificates are issued by this host's HashiCorp Vault PKI
 # (playbook 06.4); no vault_<svc>_cert / _key keys any more.

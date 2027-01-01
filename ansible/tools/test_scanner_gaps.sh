@@ -84,19 +84,19 @@ for u in d.get("updates",[]):
     for l in u.get("labels",[]): print("LABEL", l)' 2>/dev/null)
 missing=$(comm -23 <(echo "$want") <(echo "$have" | grep -v '^LABEL' | sort -u))
 labels=$(gh label list --limit 200 --json name -q '.[].name')
-badlab=$(echo "$have" | awk '/^LABEL/{print $2}' | sort -u | while read -r l; do echo "$labels" | grep -qxF "$l" || echo "$l"; done | tr '\n' ' ')
+badlab=$(echo "$have" | awk '/^LABEL/{print $2}' | sort -u | while read -r l; do echo "$labels" | grep -xF "$l" >/dev/null || echo "$l"; done | tr '\n' ' ')
 ok S3 "$([ -z "$missing" ] && [ -z "$badlab" ] && echo 1)" "Dependabot: $(echo "$want" | grep -c .) manifest dirs, missing: $(echo "$missing" | grep -c . || true)$( [ -n "$missing" ] && echo " ($(echo "$missing" | tr '\n' ';'))"); unknown labels: ${badlab:-none}"
 
 # S4 image scan workflow
-img=$(for w in $wfs; do show "$w" | grep -qE 'scan-type:\s*.?image' && show "$w" | grep -q 'images.yml' && echo "$(basename "$w")"; done | head -1)
+img=$(for w in $wfs; do show "$w" | grep -E 'scan-type:\s*.?image' >/dev/null && show "$w" | grep 'images.yml' >/dev/null && echo "$(basename "$w")"; done | head -1)
 ok S4 "$([ -n "$img" ] && echo 1)" "image scan of images.yml: ${img:-no workflow}"
 
 # S5 dependency review
-dr=$(for w in $wfs; do show "$w" | grep -q 'actions/dependency-review-action@' && show "$w" | grep -qE 'fail-on-severity:\s*high' && basename "$w"; done | head -1)
+dr=$(for w in $wfs; do show "$w" | grep 'actions/dependency-review-action@' >/dev/null && show "$w" | grep -E 'fail-on-severity:\s*high' >/dev/null && basename "$w"; done | head -1)
 ok S5 "$([ -n "$dr" ] && echo 1)" "dependency review (fail on high): ${dr:-none}"
 
 # S6 zizmor
-zz=$(for w in $wfs; do show "$w" | grep -q 'zizmor' && basename "$w"; done | head -1)
+zz=$(for w in $wfs; do show "$w" | grep 'zizmor' >/dev/null && basename "$w"; done | head -1)
 ok S6 "$([ -n "$zz" ] && echo 1)" "zizmor workflow: ${zz:-none}"
 
 # S7 / S8 code scanning analyses for the branch

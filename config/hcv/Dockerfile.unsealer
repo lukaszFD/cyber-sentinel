@@ -6,7 +6,7 @@ ARG V_KEY2
 ARG V_KEY3
 
 WORKDIR /app
-RUN pip install --no-cache-dir requests
+RUN pip install --no-cache-dir requests==2.34.2
 
 COPY unsealer.py .
 

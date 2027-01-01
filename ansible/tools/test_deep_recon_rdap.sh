@@ -172,13 +172,13 @@ row() { echo "$rows" | awk -F'|' -v d="$1" '$1 == d' | tail -n 1; }
 
 r1=$(row wp.pl)
 IFS='|' read -r _ st reg age dst msg <<<"$r1"
-if [ "${st:-}" = done ] && [ "${reg:-}" = wp.pl ] && [[ "${age:-}" =~ ^[0-9]+$ ]] && [ "$age" -gt 9000 ]; then
+if [ "${st:-}" = "done" ] && [ "${reg:-}" = wp.pl ] && [[ "${age:-}" =~ ^[0-9]+$ ]] && [ "$age" -gt 9000 ]; then
   pass "R1 wp.pl: registrable_domain=$reg domain_age_days=$age"
 else fail "R1 wp.pl: status=${st:-none} registrable_domain=${reg:-} domain_age_days=${age:-} rdap=${dst:-} message='${msg:-}'"; fi
 
 r2=$(row google.de)
 IFS='|' read -r _ st reg age dst msg <<<"$r2"
-if [ "${st:-}" = done ] && [ "${age:-}" = - ] && echo "${msg:-}" | grep -q 'RDAP'; then
+if [ "${st:-}" = "done" ] && [ "${age:-}" = - ] && echo "${msg:-}" | grep -q 'RDAP'; then
   pass "R2 google.de: no age, message='$msg'"
 else fail "R2 google.de: status=${st:-none} domain_age_days=${age:-} rdap=${dst:-} message='${msg:-}'"; fi
 

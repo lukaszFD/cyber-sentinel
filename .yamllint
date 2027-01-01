@@ -1,0 +1,14 @@
+# Finds broken YAML, not style: long lines and aligned columns are wanted here.
+extends: default
+rules:
+  line-length: disable
+  document-start: disable
+  comments: disable
+  comments-indentation: disable
+  braces: disable
+  brackets: disable
+  colons: disable
+  commas: disable
+  indentation: disable
+  empty-lines: disable
+  truthy: disable        # yes/no is the Ansible spelling used in this repository

@@ -19,7 +19,7 @@ body:
     attributes:
       label: Ideas without an issue yet
       value: |
-        - [ ] 
+        - [ ]
   - type: textarea
     id: design
     attributes:

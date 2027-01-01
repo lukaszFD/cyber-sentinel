@@ -19,6 +19,8 @@
 ARG PGVECTOR_IMAGE
 FROM ${PGVECTOR_IMAGE}
 
+# The version comes from the pinned base's PostgreSQL repository.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-16-cron \
     && rm -rf /var/lib/apt/lists/*
@@ -28,5 +30,6 @@ RUN apt-get update \
 # postgres_db service) — that one takes precedence at runtime since
 # compose-level healthcheck overrides an image's own HEALTHCHECK, so this
 # is a static-scan fix / fallback, not a functional change.
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=10s --timeout=5s --retries=10 \
     CMD pg_isready -U postgres -d cyber_intelligence || exit 1

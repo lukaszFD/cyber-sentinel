@@ -1,42 +1,5 @@
-# Security Policy
+--8<-- "SECURITY.md"
 
-## Supported Versions
-
-Security fixes are provided only for the current major version:
-
-| Version | Status |
-|---------|--------|
-| 3.x | ✅ Supported |
-| 2.x and older | ❌ Not supported, upgrade to 3.x |
-
-## Reporting a Vulnerability
-
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-If you discover a security vulnerability within this project, please help us protect the network by reporting it responsibly.
-
-### How to report
-
-**Preferred:** Use GitHub's built-in **Private Vulnerability Reporting** — click the **"Report a vulnerability"** button on the [Security tab](https://github.com/lukaszFD/cyber-sentinel/security) of this repository. This keeps the report confidential and tracked within GitHub.
-
-**Alternative:** Reach out directly via **LinkedIn private message**:
-
-**Profile:** [linkedin](https://www.linkedin.com/in/lukaszfd84)
-
-When sending a message, please start with the subject: **"SECURITY VULNERABILITY REPORT - CYBER SENTINEL"**.
-
-### What to include
-
-1. Type of issue (e.g., SQL injection, logic error, unauthorized access).
-2. Full description of the vulnerability.
-3. Potential impact of the vulnerability on the local environment.
-
-### Our Commitment
-
-If you report a vulnerability, I commit to the following:
-
-1. **Acknowledgment**: I will acknowledge receipt within **48 hours**.
-2. **Investigation**: I will provide a detailed response and a planned fix within **7–10 business days**.
 ## Automated scanning
 
 Every pull request and the `main` branch are checked by GitHub workflows. Results are on the [Security tab](https://github.com/lukaszFD/cyber-sentinel/security/code-scanning).
@@ -49,6 +12,7 @@ Every pull request and the `main` branch are checked by GitHub workflows. Result
 | Dependency review | fails a PR that adds a dependency with a known HIGH or CRITICAL vulnerability, and comments a summary | PR |
 | zizmor | security of the GitHub workflows: template injection, permissions, unpinned actions | PR (`.github/`), `main` |
 | OpenSSF Scorecard | supply-chain posture | `main`, weekly |
+| Lint (`lint.yml`) | [pre-commit](deployment.md#checks-before-a-commit): secrets, shell scripts, YAML and Dockerfiles block a PR; Ansible and SQL style are only reported | every PR, `main` |
 | SQL migration test (`ci.yml`) | the schema scripts on a clean database and again on an existing one | every PR, `main` |
 | Dependabot | version and security updates: pip (`config/ai_config_ui`, `ansible/tools`), the base images of the self-built services, GitHub Actions | weekly |
 
