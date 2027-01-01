@@ -288,6 +288,8 @@
     # Deliberately NOT included (n8n never reads these at runtime):
     #   - certs/*                      (Nginx-only, staged by playbook 05)
     #   - credentials/postgres/root    (Ansible-only, playbook 04.3)
+    #   - credentials/postgres/app_manager (n8n has it as its own
+    #     credential "Postgres account", written by 06.2; #153)
     #   - credentials/postgres/ai_config_editor (AI config editor only)
     #   - credentials/pihole|n8n
     #     (admin UI passwords, consumed by Ansible in 04.6, not n8n).
@@ -371,10 +373,6 @@
         body:
           policy: |
             path "secret/data/cyber-sentinel/api-keys/*" {
-              capabilities = ["read"]
-            }
-
-            path "secret/data/cyber-sentinel/credentials/postgres/app_manager" {
               capabilities = ["read"]
             }
 

@@ -23,26 +23,6 @@
     },
     {
       "parameters": {
-        "secretPath": "cyber-sentinel/credentials/postgres/app_manager",
-        "additionalFields": {}
-      },
-      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
-      "typeVersion": 1,
-      "position": [
-        240,
-        100
-      ],
-      "id": "0d09130a-913f-5ad0-b679-0383ae3a29a8",
-      "name": "Postgres Pass",
-      "credentials": {
-        "hashiCorpVaultApi": {
-          "id": "1QU8HZJWvrIPg75B",
-          "name": "HashiCorp Vault account"
-        }
-      }
-    },
-    {
-      "parameters": {
         "operation": "executeQuery",
         "query": "-- Settings, threat scale and the active AI Agent prompt, read once per run.\nSELECT\n    (SELECT jsonb_object_agg(key, COALESCE(to_jsonb(text_value), to_jsonb(value)))\n       FROM cyber_sentinel_ai.ai_settings) AS settings,\n    (SELECT string_agg(formatted_line, E'\\n' ORDER BY score)\n       FROM cyber_sentinel.v_threat_scale_for_agent)                         AS threat_scale,\n    (SELECT jsonb_object_agg(score, jsonb_build_object(\n                'description', description,\n                'action', action_recommended,\n                'is_malicious', is_malicious_flag))\n       FROM cyber_sentinel.dic_threat_levels)                                AS threat_levels,\n    p.version                                                                AS prompt_version,\n    -- #75: hash of the template text (same as cyber_sentinel_dw.dim_prompt.sha256)\n    encode(sha256(convert_to(p.system_prompt, 'UTF8')), 'hex')               AS prompt_sha256,\n    p.system_prompt\nFROM (SELECT 1) AS one\nLEFT JOIN cyber_sentinel_ai.prompt_templates p ON p.is_active;",
         "options": {}
@@ -638,26 +618,6 @@
     },
     {
       "parameters": {
-        "secretPath": "cyber-sentinel/api-keys/gemini/home-network-guardian",
-        "additionalFields": {}
-      },
-      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
-      "typeVersion": 1,
-      "position": [
-        5760,
-        100
-      ],
-      "id": "811f9fa4-23b0-5e7e-a8fd-f68a7dc128d5",
-      "name": "Gemini AI Studio",
-      "credentials": {
-        "hashiCorpVaultApi": {
-          "id": "1QU8HZJWvrIPg75B",
-          "name": "HashiCorp Vault account"
-        }
-      }
-    },
-    {
-      "parameters": {
         "mode": "runOnceForEachItem",
         "jsCode": "// Build AI prompt\n// Prepares both messages for the AI Agent. Everything comes from the database\n// or from this run's evidence - nothing is hard-coded in the workflow:\n//   system message -> active row of cyber_sentinel_ai.prompt_templates\n//   threat scale   -> cyber_sentinel.v_threat_scale_for_agent\n//   rule_engine    -> cyber_sentinel_ai.compute_threat_score()\n//   evidence       -> VirusTotal / ThreatFox / URLhaus / urlscan.io / Shodan (raw payloads excluded)\n// Mode: Run Once for Each Item.\n\nconst config = $('Load AI configuration').first().json;\nconst record = $('Compute rule-based score').item.json.record;\n\nif (!config.system_prompt) {\n  throw new Error('No active prompt: set is_active = true on one row of cyber_sentinel_ai.prompt_templates');\n}\n\nconst systemMessage = config.system_prompt\n  .replaceAll('[[THREAT_SCALE]]', config.threat_scale)\n  .replaceAll('[[MAX_DEVIATION]]', String(config.settings.ai_max_deviation));\n\n// Refuse to send a prompt with an unresolved placeholder.\nconst leftover = systemMessage.match(/\\[\\[[A-Z_]+\\]\\]/);\nif (leftover) {\n  throw new Error(`Unresolved placeholder ${leftover[0]} in prompt version ${config.prompt_version}`);\n}\n\nconst userMessage = {\n  observable: {\n    domain: record.observable.fqdn,\n    ip: record.observable.observable_ip,\n    dns_query_count: record.observable.query_count,\n    first_seen: record.observable.first_seen,\n    last_seen: record.observable.last_seen,\n  },\n  evidence: {\n    virustotal: record.vt,\n    threatfox: record.threatfox,\n    urlhaus: record.urlhaus,\n    urlscan: record.urlscan,\n    shodan: record.shodan,\n  },\n  rule_engine: record.rule,\n};\n\nreturn {\n  json: {\n    system_message: systemMessage,\n    user_message: JSON.stringify(userMessage, null, 2),\n    record,\n  },\n};\n"
       },
@@ -1170,7 +1130,7 @@
           "conditions": [
             {
               "id": "2743c8f9-379c-4a1a-8067-f1d26dff6bd0",
-              "leftValue": "={{ Number($('Load AI configuration').first().json.settings.pihole_block_enabled) === 1 && $json.record.vt.status === 'ok' && $json.record.vt.malicious >= Number($('Load AI configuration').first().json.settings.pihole_block_min_vt_malicious) && $json.record.rule.trusted_infrastructure !== true }}",
+              "leftValue": "={{ Number($('Load AI configuration').first().json.settings.pihole_block_enabled) === 1 && $json.record.vt.status === 'ok' && $json.record.vt.malicious >= Number($('Load AI configuration').first().json.settings.pihole_block_min_vt_malicious) && $json.record.rule.trusted_infrastructure !== true && Number($json.record.verdict.threat_score) >= Number($('Load AI configuration').first().json.settings.pihole_block_min_score ?? 3) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -1315,7 +1275,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Evaluate Pi-hole result\n// Turns the login + denylist responses into one log row. Never throws: a\n// failed block must not stop the workflow (the verdict is already stored).\n//   blocked          domain added to the exact denylist now\n//   already_blocked  domain was on the denylist already (re-analysis)\n//   error            Vault secret missing, login failed, Pi-hole down, ...\n// Mode: Run Once for Each Item.\n\nconst record = $('Insert AI audit').item.json.record;\nconst vault = $('Pi-hole API password').item.json;\nconst login = $('Pi-hole login').item.json;\nconst add = $('Pi-hole add to denylist').item.json;\nconst fqdn = record.observable.fqdn;\n\n// Body may arrive as a string when Pi-hole answers with a non-JSON content type.\nfunction body(res) {\n  let b = res?.body;\n  if (typeof b === 'string') {\n    try { b = JSON.parse(b); } catch (e) { b = { raw: b.slice(0, 200) }; }\n  }\n  return b && typeof b === 'object' ? b : {};\n}\nconst errText = (res) => String(res?.error?.message || res?.error || '').slice(0, 300);\nconst ALREADY = /already present/i;\n\nlet status = 'error';\nlet message;\n\nif (vault.error || !vault.data?.password) {\n  message = 'Vault secret cyber-sentinel/credentials/pihole-api missing or unreadable - run playbook 06.1 (Section 7b).';\n} else if (login.error) {\n  message = `Pi-hole login failed: ${errText(login)}`;\n} else if (login.statusCode !== 200 || !body(login).session?.valid) {\n  message = `Pi-hole login rejected (HTTP ${login.statusCode}) - application password changed? Re-run 06.1 with -e pihole_api_rotate=true.`;\n} else if (add.error) {\n  message = `Pi-hole denylist request failed: ${errText(add)}`;\n} else {\n  const b = body(add);\n  const success = (b.processed?.success || []).some((s) => s.item === fqdn);\n  const procErr = (b.processed?.errors || []).find((e) => e.item === fqdn);\n  if (add.statusCode === 201 && success) {\n    status = 'blocked';\n    message = `Added to Pi-hole exact denylist (VirusTotal ${record.vt.malicious} malicious).`;\n  } else if (ALREADY.test(procErr?.error || '') || ALREADY.test(b.error?.hint || '')) {\n    status = 'already_blocked';\n    message = 'Domain was already on the Pi-hole denylist.';\n  } else {\n    const detail = procErr?.error || b.error?.message || b.error?.hint || JSON.stringify(b).slice(0, 200);\n    message = `Pi-hole returned HTTP ${add.statusCode}: ${detail}`;\n  }\n}\n\nreturn {\n  json: {\n    block: {\n      analysis_result_id: record.analysis_result_id ?? null,\n      fqdn,\n      observable_ip: record.observable.observable_ip,\n      vt_malicious: record.vt.malicious,\n      status,\n      message,\n    },\n  },\n};\n"
+        "jsCode": "// Evaluate Pi-hole result\n// Turns the login + denylist responses into one log row. Never throws: a\n// failed block must not stop the workflow (the verdict is already stored).\n//   blocked          domain added to the exact denylist now\n//   already_blocked  domain was on the denylist already (re-analysis)\n//   error            Vault secret missing, login failed, Pi-hole down, ...\n// Mode: Run Once for Each Item.\n\nconst record = $('Insert AI audit').item.json.record;\nconst vault = $('Pi-hole API password').item.json;\nconst login = $('Pi-hole login').item.json;\nconst add = $('Pi-hole add to denylist').item.json;\nconst fqdn = record.observable.fqdn;\n\n// Body may arrive as a string when Pi-hole answers with a non-JSON content type.\nfunction body(res) {\n  let b = res?.body;\n  if (typeof b === 'string') {\n    try { b = JSON.parse(b); } catch (e) { b = { raw: b.slice(0, 200) }; }\n  }\n  return b && typeof b === 'object' ? b : {};\n}\nconst errText = (res) => String(res?.error?.message || res?.error || '').slice(0, 300);\nconst ALREADY = /already present/i;\n\nlet status = 'error';\nlet message;\n\nif (vault.error || !vault.data?.password) {\n  message = 'Vault secret cyber-sentinel/credentials/pihole-api missing or unreadable - run playbook 06.1 (Section 7b).';\n} else if (login.error) {\n  message = `Pi-hole login failed: ${errText(login)}`;\n} else if (login.statusCode !== 200 || !body(login).session?.valid) {\n  message = `Pi-hole login rejected (HTTP ${login.statusCode}) - application password changed? Re-run 06.1 with -e pihole_api_rotate=true.`;\n} else if (add.error) {\n  message = `Pi-hole denylist request failed: ${errText(add)}`;\n} else {\n  const b = body(add);\n  const success = (b.processed?.success || []).some((s) => s.item === fqdn);\n  const procErr = (b.processed?.errors || []).find((e) => e.item === fqdn);\n  if (add.statusCode === 201 && success) {\n    status = 'blocked';\n    message = `Added to Pi-hole exact denylist (VirusTotal ${record.vt.malicious} malicious).`;\n  } else if (ALREADY.test(procErr?.error || '') || ALREADY.test(b.error?.hint || '')) {\n    status = 'already_blocked';\n    message = 'Domain was already on the Pi-hole denylist.';\n  } else {\n    const detail = procErr?.error || b.error?.message || b.error?.hint || JSON.stringify(b).slice(0, 200);\n    message = `Pi-hole returned HTTP ${add.statusCode}: ${detail}`;\n  }\n}\n\nreturn {\n  json: {\n    block: {\n      analysis_result_id: record.analysis_result_id ?? null,\n      fqdn,\n      observable_ip: record.observable.observable_ip,\n      vt_malicious: record.vt.malicious,\n      final_score: record.verdict.threat_score,\n      status,\n      message,\n    },\n  },\n};\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1329,7 +1289,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "-- Audit of every auto-block attempt (read by the AI config UI).\nINSERT INTO cyber_sentinel_ai.pihole_block_log\n    (analysis_result_id, fqdn, observable_ip, vt_malicious, status, message)\nSELECT (r->>'analysis_result_id')::int, r->>'fqdn', r->>'observable_ip',\n       (r->>'vt_malicious')::int, r->>'status', r->>'message'\nFROM (SELECT $1::jsonb AS r) AS rec\nRETURNING id, status;",
+        "query": "-- Audit of every auto-block attempt (read by the AI config UI).\nINSERT INTO cyber_sentinel_ai.pihole_block_log\n    (analysis_result_id, fqdn, observable_ip, vt_malicious, final_score, status, message)\nSELECT (r->>'analysis_result_id')::int, r->>'fqdn', r->>'observable_ip',\n       (r->>'vt_malicious')::int, (r->>'final_score')::int, r->>'status', r->>'message'\nFROM (SELECT $1::jsonb AS r) AS rec\nRETURNING id, status;",
         "options": {
           "queryReplacement": "={{ [ $json.block ] }}"
         }
@@ -1428,22 +1388,24 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Note a block stopped by the score\n// Gets the items that \"Block in Pi-hole?\" refused. When VirusTotal alone would\n// have blocked the domain, the final score is what stopped it: one row\n// 'skipped_score' for pihole_block_log. Every other item is dropped.\n// Mode: Run Once for All Items.\n\nconst settings = $('Load AI configuration').first().json.settings;\nconst minScore = Number(settings.pihole_block_min_score ?? 3);\n\nreturn $input.all().map((i) => i.json.record)\n  .filter((r) => Number(settings.pihole_block_enabled) === 1\n    && r.vt.status === 'ok'\n    && r.vt.malicious >= Number(settings.pihole_block_min_vt_malicious)\n    && r.rule.trusted_infrastructure !== true\n    && Number(r.verdict.threat_score) < minScore)\n  .map((r) => ({\n    json: {\n      block: {\n        analysis_result_id: r.analysis_result_id ?? null,\n        fqdn: r.observable.fqdn,\n        observable_ip: r.observable.observable_ip,\n        vt_malicious: r.vt.malicious,\n        final_score: Number(r.verdict.threat_score),\n        status: 'skipped_score',\n        message: `Not blocked: final score ${r.verdict.threat_score} is below pihole_block_min_score (${minScore}).`,\n      },\n    },\n  }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8140,
+        1240
+      ],
+      "id": "5b0c0a5e-6a0f-4c57-9a35-3f0f1f9b1660",
+      "name": "Note a block stopped by the score"
     }
   ],
   "pinData": {},
   "connections": {
     "Schedule Trigger": {
-      "main": [
-        [
-          {
-            "node": "Postgres Pass",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Postgres Pass": {
       "main": [
         [
           {
@@ -1597,7 +1559,7 @@
       "main": [
         [
           {
-            "node": "Gemini AI Studio",
+            "node": "Build AI prompt",
             "type": "main",
             "index": 0
           }
@@ -1605,17 +1567,6 @@
         [
           {
             "node": "Build clean scan verdict",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gemini AI Studio": {
-      "main": [
-        [
-          {
-            "node": "Build AI prompt",
             "type": "main",
             "index": 0
           }
@@ -1832,6 +1783,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Note a block stopped by the score",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -2030,6 +1988,17 @@
         [
           {
             "node": "Log API calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note a block stopped by the score": {
+      "main": [
+        [
+          {
+            "node": "Log Pi-hole block",
             "type": "main",
             "index": 0
           }

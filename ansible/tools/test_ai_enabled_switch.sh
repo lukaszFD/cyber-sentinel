@@ -29,7 +29,7 @@
 #       the reason says the AI was switched off (not "below the gate")
 #   A6  AI off, gate passed, rule score 4 >= email_min_score -> alert sent
 #   A7  below the gate, rule score 1     -> no alert
-#   A8  graph: the AI Agent and the Gemini key are reachable only through
+#   A8  graph: the AI Agent is reachable only through
 #       the TRUE branch of "AI analysis required?"
 #
 # Baseline (before the fix): A1 FAIL (missing), A3 FAIL (AI still called),
@@ -120,7 +120,7 @@ const reach = (starts) => { const seen = new Set(); const q = [...starts];
     ((C[n] || {}).main || []).forEach(br => (br || []).forEach(x => q.push(x.node))); } return seen; };
 const br = (C['AI analysis required?'] || {}).main || [];
 const viaTrue = reach((br[0] || []).map(x => x.node)), viaFalse = reach((br[1] || []).map(x => x.node));
-const geminiNodes = ['AI Agent', 'Gemini AI Studio', 'Build AI prompt'];
+const geminiNodes = ['AI Agent', 'Build AI prompt'];
 ok('A8', geminiNodes.every(n => viaTrue.has(n) && !viaFalse.has(n)),
    `true branch reaches ${geminiNodes.filter(n => viaTrue.has(n))}; false branch reaches none of them: ${!geminiNodes.some(n => viaFalse.has(n))}`);
 

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Review verdicts{% endblock %}
+{% block content %}
+<h1>Review verdicts</h1>
+<p class="muted">Say what score a domain should have got. Your labels show which prompt version is right more often; they change no verdict and stay when a verdict is reset. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.</p>
+
+<section class="card">
+  <h2>Waiting: {{ waiting }}</h2>
+  {% if queue %}
+  <p><a class="btn primary" href="{{ url_for('verdict_detail', result_id=queue[0].analysis_result_id) }}#review">Start with the first one</a></p>
+  <table class="list compact">
+    <thead><tr><th>Domain</th><th>Rule → final</th><th>Prompt</th><th>Deep Recon</th><th>Why here</th></tr></thead>
+    <tbody>{% for r in queue %}
+      <tr data-queue-id="{{ r.analysis_result_id }}" data-prio="{{ r.prio }}"><td class="mono"><a href="{{ url_for('verdict_detail', result_id=r.analysis_result_id) }}#review">{{ r.fqdn }}</a></td>
+        <td class="mono">{{ r.rule_score }} → {{ r.final_score }}</td><td class="mono small">{{ r.prompt_version or '—' }}</td>
+        <td class="small">{% if r.recon_supports_verdict %}{{ r.recon_supports_verdict }} ({{ r.recon_proposed_score }}){% else %}—{% endif %}</td>
+        <td class="small">{{ ['Deep Recon disagrees', 'score changed by the AI', 'random'][r.prio] }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Every AI verdict has a label.</p>{% endif %}
+</section>
+
+<section class="card" id="stats">
+  <h2>Main prompt, per version</h2>
+  <p class="muted small"><em>Distance</em> = average number of points away from your score, with the AI and with the rules alone. <em>Helped / hurt</em> = the AI moved the score closer to yours / further away.</p>
+  {% if main %}
+  <table class="list compact">
+    <thead><tr><th>Prompt</th><th>Labels</th><th>Exact</th><th>Distance AI</th><th>Distance rules</th><th>Helped</th><th>Hurt</th><th>Made-up facts</th><th>Good explanation</th></tr></thead>
+    <tbody>{% for m in main %}<tr data-review-version="{{ m.version }}"><th class="mono">{{ m.version }}</th><td>{{ m.n }}</td><td>{{ m.exact_pct }}%</td><td>{{ m.mae_ai }}</td><td>{{ m.mae_rule }}</td><td>{{ m.helped }}</td><td>{{ m.hurt }}</td><td>{{ m.hallucinations }}</td><td>{{ m.explained_pct ~ '%' if m.explained_pct is not none else '—' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No labels yet.</p>{% endif %}
+  <h2>Deep Recon, per prompt version and confidence</h2>
+  {% if recon %}
+  <table class="list compact">
+    <thead><tr><th>Prompt</th><th>Confidence</th><th>Labels</th><th>Score changed</th><th>… without a page scan</th><th>Recon right</th><th>Main verdict right</th></tr></thead>
+    <tbody>{% for m in recon %}<tr data-recon-version="{{ m.version }}"><th class="mono">{{ m.version or '—' }}</th><td>{{ m.confidence or '—' }}</td><td>{{ m.n }}</td><td>{{ m.changed }}</td><td>{{ m.changed_blind }}</td><td>{{ m.right_n }}</td><td>{{ m.main_right_n }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No labelled verdict with a Deep Recon yet.</p>{% endif %}
+</section>
+
+{% if done %}
+<section class="card">
+  <h2>Last labels</h2>
+  <table class="list compact">
+    <thead><tr><th>When</th><th>Domain</th><th>Verdict</th><th>Your score</th><th>Note</th></tr></thead>
+    <tbody>{% for r in done %}<tr><td class="small nowrap">{{ r.reviewed_at|dt }}</td><td class="mono">{{ r.fqdn }}</td><td class="mono">{{ r.final_score }}</td><td class="mono"><strong>{{ r.expected_score }}</strong></td><td class="small">{{ r.notes or '' }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}
