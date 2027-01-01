@@ -37,6 +37,7 @@ Run from `ansible/` on the control machine (needs `ansible`, `hvac`, `docker` Py
 ansible-playbook -i hosts.ini 00_main.yml --limit vm-zima
 ```
 
+- `00_main.yml` starts with `00_0_preflight.yml`: a pinned image with a fixed CRITICAL vulnerability or a failed unit test stops the deploy. Accepted findings, with a reason: `ansible/.trivyignore-images.yaml`. Needs `trivy` on the control machine.
 - Always pass `--limit` (`vm-zima`, `rpi5-prod`) — every playbook targets `all_servers`, so a run without it hits prod too (and overwrites the old VM `dev_vm` from its backup, playbook 00.1).
 - Environments: **dev** (`vm-zima`: the split layout in VMs on the ZimaBoard 2, `amd64`) gets every change first, then **prod** (`rpi5-prod`: the same split layout on the Raspberry Pi 5, `arm64`). There is no UAT. Dev cannot show a problem that exists only on `arm64` or only in the one-host layout: name what it did not cover. The ZimaBoard is not always on; the VMs themselves come from `INCUS_HOST=zima_host infrastructure/deploy.sh`.
 - Dev is never restored automatically: take a `pg_dump` before a test that changes or deletes existing data. Its n8n workflows stay unpublished (dev and prod would both send e-mails and share the API quotas); publish one only for a test.
@@ -98,6 +99,10 @@ Nothing is merged to `main` untested on dev. A step that could not be tested is 
 - `db-schema-change` — idempotent Postgres changes and dev testing.
 - `add-stack-service` — new container behind Nginx TLS with a pinned multi-arch image.
 - `adr` — a decision record in `docs/adr/` when an architectural decision is made or replaced.
+- `feature-design` — a short design in the issue, questioned with `grill-me`, before the code of a larger feature.
+- `prompt-change` — a new prompt, scoring rule or model: golden set, comparison with the old version, replay.
+- `verify-deployment` — read-only check of dev or prod with evidence; after every deploy, before any "works".
+- `retro` — lessons of a closed task; the user accepts each rule before it is written.
 - `release-docs` — release notes with upgrade path, version bumps, milestone, tag on the merge commit and GitHub Release.
 
 ## Claude.ai project notes
