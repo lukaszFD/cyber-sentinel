@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI pipeline schema — POSTGRES
+-- Version: 3.1.0 (health alerts, final score for blocking, shared servers,
+--               score_features(), presets and snapshots, egress log and rules)
 -- Version: 3.0.0 (Section 7e: excluded_clients — devices whose DNS queries
 --               are never sent to external services)
 -- Version: 2.7.0 (Section 11: v_verdicts_ui — read-only verdicts for the AI Config UI, #76)

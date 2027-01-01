@@ -1,5 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — long-term facts (data warehouse) — POSTGRES
+-- Version: 3.1.0 (#143: fact_llm_daily, tokens per prompt version)
 -- Version: 2.7.0 (#75: fact_verdict.proposed_score and prompt_sha256)
 -- Version: 2.7.0 (#74: cyber_sentinel_dw — daily facts that survive the
 --               3-month partition retention and verdict resets)

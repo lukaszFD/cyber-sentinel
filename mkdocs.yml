@@ -59,6 +59,7 @@ nav:
   - Project:
       - Releases:
           - releases/index.md
+          - releases/v3.1.0.md
           - releases/v3.0.0.md
           - releases/v2.7.0.md
           - releases/v2.6.2.md
@@ -87,7 +88,7 @@ nav:
 
 extra:
   # Shown on the home page and in the footer: the only place to change it.
-  release: v3.0.0
+  release: v3.1.0
   social:
     - icon: fontawesome/brands/linkedin
       link: https://www.linkedin.com/in/lukaszfd84/

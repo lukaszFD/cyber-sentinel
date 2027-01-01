@@ -1,5 +1,7 @@
 -- ============================================
 -- Cyber Sentinel — AI config editor (web UI) — POSTGRES
+-- Version: 3.1.0 (rights for the new pages: review, saved settings, prompt tests,
+--               unblock proposals, retro hunt, internet access)
 -- Version: 1.10 (excluded_clients: devices never analysed, Allow-list page)
 -- Version: 1.9 (ad-hoc link scan: SELECT on adhoc_scans, EXECUTE adhoc_scan_request, #171)
 -- Version: 1.8 (SELECT on v_verdicts_ui for the Verdicts page, #76)
