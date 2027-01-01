@@ -1439,7 +1439,8 @@ def settings_impact():
                 "WHERE provider = 'virustotal' AND day < (now() AT TIME ZONE 'UTC')::date "
                 "GROUP BY day ORDER BY day DESC LIMIT 7) d").fetchone()["n"]
     except psycopg.Error as exc:
-        return jsonify({"error": f"Database error: {db_error(exc)}"}), 500
+        log.exception("Database error while computing settings impact")
+        return jsonify({"error": "Database error."}), 500
     if impact["observables"] and per_day is not None:
         new = {**cur, **{k: float(v) for k, v in r["changed"].items()}}
         deep = lambda v, side: (impact["deep"][side] / impact["days"]) if v.get("vt_domain_lookup_enabled") == 1 else 0
