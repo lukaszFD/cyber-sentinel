@@ -13,7 +13,7 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the second one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
+Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Template with every key: `ansible/host_vars/rpi5/vault.yml.example`; a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
 
 ??? note "Every key: `ansible/host_vars/rpi5/vault.yml.example`"
     ```yaml

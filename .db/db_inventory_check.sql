@@ -110,6 +110,4 @@ SELECT * FROM cyber_sentinel.partition_maintenance_log ORDER BY executed_at DESC
 -- ------------------------------------------------------------
 -- 10. Views — confirm they return data once dns_queries has rows
 -- ------------------------------------------------------------
-SELECT * FROM cyber_sentinel.v_pending_analysis LIMIT 50;
-SELECT * FROM cyber_sentinel.v_latest_threat_reports LIMIT 50;
 SELECT * FROM cyber_sentinel.v_threat_scale_for_agent;

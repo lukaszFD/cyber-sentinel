@@ -32,13 +32,12 @@ Step 1 is needed again only when the machine or a VM changes (size, addresses, T
 
 ## Inventory
 
-`ansible/hosts.ini` defines two environments in use, production and development, plus spare hosts. Both are split into two hosts each ([Platforms and VMs](platforms.md)):
+`ansible/hosts.ini` defines two environments, production and development. Both are split into two hosts each ([Platforms and VMs](platforms.md)):
 
 | Group | Host | Purpose | Domain suffix | SSH login |
 |---|---|---|---|---|
 | `rpi5-prod` | `rpi5_app`, `rpi5_dns` | production, VMs on a Raspberry Pi 5 (`arm64`) | `.prod` | YubiKey (touch + PIN) |
 | `vm-zima` | `zima_app`, `zima_dns` | development, VMs on a ZimaBoard 2 (`amd64`): every change is tested here first | `.zima` | YubiKey (touch + PIN) |
-| `vm-prox-dev`, `vm-prox-uat` | `dev_vm`, `uat_vm` | spare: earlier one-host VMs on Proxmox, switched off, not part of a release | `.local`, `.uat` | SSH key on the control machine |
 | `local-vm` | `local_vm` | local VM (port 2222) | `.prod` | — |
 
 Fill in the [secrets](secrets-and-tls.md#secrets) of every host first. Addresses are not in the repository either: put each host's `ansible_host` in `ansible/host_vars/<host>/local.yml` (git-ignored, template `local.yml.example`).
@@ -48,7 +47,7 @@ The domain suffix is the host variable `domain_suffix`: default `prod` in `group
 Release path: **dev → prod**. A change is deployed to dev exactly as it will go to prod (same playbooks, same upgrade steps, same split into VMs) and tested there; only then it goes to prod. Dev is `amd64` and prod is `arm64`, so the images and the web UIs are checked once more on prod after its deployment.
 
 !!! warning "Always use `--limit`"
-Every playbook targets `all_servers`. Without `--limit` the run hits every environment (and overwrites `dev_vm` from its backup).
+Every playbook targets `all_servers`. Without `--limit` the run hits every environment.
 
 ## Run
 
@@ -133,7 +132,6 @@ Each playbook starts with a header describing its purpose, dependencies and sect
 | # | Playbook | What it does |
 |---|---|---|
 | 00.0 | `00_0_preflight.yml` | [Checks before a deploy](#checks-before-a-deploy), on the control machine |
-| 00.1 | `00_1_restore_proxmox.yml` | Restores a one-host VM from its latest Proxmox backup. Runs only for `vm-prox-dev` — never for `vm-zima` or prod. |
 | 01 | `01_setup_secrets.yml` | Renders `.env` on the host from `vault.yml` |
 | 02 | `02_setup_security.yml` | UFW firewall |
 | 03 | `03_setup_system.yml` | Docker Engine, system packages, Pi 5 fan control |
@@ -175,17 +173,3 @@ pre-commit run --all-files --hook-stage manual              # Ansible and SQL st
 ```
 
 The Dockerfile check runs in a container. On a machine without Docker: `SKIP=hadolint-docker git commit ...`
-
-## Proxmox Restore (optional)
-
-??? note "How to set it up"
-
-    Playbook 00.1 is specific to the author's earlier dev VM and is skipped everywhere else. To use it, add to `host_vars/dev_vm/vault.yml` (that host only; 00.1 reads them from there even when another host runs the task):
-
-    ```yaml
-    proxmox_host: ""         # Proxmox VE host, API on port 8006
-    proxmox_user_token: ""   # user@realm!tokenid
-    proxmox_api_secret: ""
-    ```
-
-    The token needs VM power, backup and config rights on the VM and allocate rights on the backup storage; in a home lab `PVEAdmin` on `/` is the simple option.

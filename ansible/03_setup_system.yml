@@ -69,8 +69,8 @@
     # SECTION 1b — Free port 53 for Pi-hole (systemd-resolved hosts)
     # ------------------------------------------------------------
     # Cloud images run systemd-resolved with a stub listener on :53, and
-    # Docker cannot publish Pi-hole's 0.0.0.0:53. Hosts without it (RPi
-    # OS, the Proxmox VMs) skip this section.
+    # Docker cannot publish Pi-hole's 0.0.0.0:53. Hosts without it
+    # (RPi OS) skip this section.
     # ============================================================
 
     - name: "[03.1b.1] Is systemd-resolved active?"

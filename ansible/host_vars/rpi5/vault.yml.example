@@ -26,8 +26,6 @@ vault_n8n_token_accessor: ''
 # Secrets shared by every host (same keys)
 # ------------------------------------------------------------
 vault_github_blocklists_token: ''      # fine-grained, sentinel-blocklists only: Contents + Pull requests read/write
-vault_proton_lukasz: ''
-vault_proton_hng: ''
 ansible_become_password: ''            # omit with passwordless sudo
 vault_postgres_password: ''            # the app role (n8n, dns_log_processor)
 vault_postgres_root_password: ''       # superuser, deployment only

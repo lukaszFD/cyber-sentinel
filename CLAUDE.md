@@ -11,9 +11,9 @@ There is no application build. The repo is infrastructure-as-code (Ansible + Doc
 ## Layout
 
 - `ansible/` — numbered playbooks, run in order by `00_main.yml`; each one can be re-run on its own.
-  - `hosts.ini` — inventory: `rpi5_app`/`rpi5_dns` (prod, `.prod`), `zima_app`/`zima_dns` (**dev**, ZimaBoard 2, `.zima`), `dev_vm`/`uat_vm` (old one-host VMs on Proxmox, switched off, not used), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`). Addresses (`ansible_host`) live only in `host_vars/<host>/local.yml` (gitignored; template `local.yml.example`): the repo is public, so never commit an address of the home network — docs use `<rpi5-ip>` or `192.0.2.x`.
+  - `hosts.ini` — inventory: `rpi5_app`/`rpi5_dns` (prod, `.prod`), `zima_app`/`zima_dns` (**dev**, ZimaBoard 2, `.zima`), `local_vm` (port 2222). `domain_suffix` is a host var (default `prod` in `group_vars/all/all_servers.yml`). Addresses (`ansible_host`) live only in `host_vars/<host>/local.yml` (gitignored; template `local.yml.example`): the repo is public, so never commit an address of the home network — docs use `<rpi5-ip>` or `192.0.2.x`.
   - `group_vars/all/images.yml` — pinned container images (`cs_images.*`).
-  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev and prod have separate Vaults). A new key goes into every host's file. Templates with every key: `host_vars/<host>/vault.yml.example` (Proxmox keys only for `dev_vm`).
+  - `host_vars/<host>/vault.yml` — the host's only ansible-vault file (gitignored, never commit or print): all secrets plus that host's HashiCorp Vault root token, unseal keys and n8n token + accessor (dev and prod have separate Vaults). A new key goes into every host's file. Template with every key: `host_vars/rpi5/vault.yml.example`.
   - `templates/` — Jinja2 templates (`env.j2`, Nginx config, Tranco allowlist sync).
 - `infrastructure/` — Incus on the host and the VMs of the split layout: own Ansible (`infrastructure/ansible`), OpenTofu (`infrastructure/terraform/incus`), `INCUS_HOST=<host> infrastructure/deploy.sh` (no default host), test `infrastructure/tests/test_infrastructure.yml`. Site values in git-ignored `local.yml`; never commit OpenTofu state, MAC addresses or `vault.yml`. `ts_vm` is the remote access to the home network: do not replace it or change its Tailscale flags without the user.
 - `docker/docker-compose-cyber-sentinel.yml` — the whole stack; templated by Ansible (`{{ cs_images.* }}`), not run directly.
@@ -38,7 +38,7 @@ ansible-playbook -i hosts.ini 00_main.yml --limit vm-zima
 ```
 
 - `00_main.yml` starts with `00_0_preflight.yml`: a pinned image with a fixed CRITICAL vulnerability or a failed unit test stops the deploy. Accepted findings, with a reason: `ansible/.trivyignore-images.yaml`. Needs `trivy` on the control machine.
-- Always pass `--limit` (`vm-zima`, `rpi5-prod`) — every playbook targets `all_servers`, so a run without it hits prod too (and overwrites the old VM `dev_vm` from its backup, playbook 00.1).
+- Always pass `--limit` (`vm-zima`, `rpi5-prod`) — every playbook targets `all_servers`, so a run without it hits prod too.
 - Environments: **dev** (`vm-zima`: the split layout in VMs on the ZimaBoard 2, `amd64`) gets every change first, then **prod** (`rpi5-prod`: the same split layout on the Raspberry Pi 5, `arm64`). There is no UAT. Dev cannot show a problem that exists only on `arm64` or only in the one-host layout: name what it did not cover. The ZimaBoard is not always on; the VMs themselves come from `INCUS_HOST=zima_host infrastructure/deploy.sh`.
 - Dev is never restored automatically: take a `pg_dump` before a test that changes or deletes existing data. Its n8n workflows stay unpublished (dev and prod would both send e-mails and share the API quotas); publish one only for a test.
 - Claude may deploy and test on `vm-zima` on its own; ask before wiping its data. Never run playbooks against `rpi5-prod`; give the user the commands.
