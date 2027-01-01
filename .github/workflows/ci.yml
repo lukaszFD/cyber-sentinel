@@ -168,7 +168,7 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "push to main: full test"; exit 0
           fi
-          pattern='^(config/dns/|config/egress/|config/postgres/db_ai_pipeline\.sql|config/n8n/workflows/|ansible/04_6_post_config\.yml|config/ai_config_ui/link_reduce\.py|\.github/scripts/|tests/|pytest\.ini|\.github/workflows/ci\.yml)'
+          pattern='^(config/dns/|config/egress/|config/postgres/db_ai_pipeline\.sql|config/n8n/|tools/n8n_library/|ansible/04_6_post_config\.yml|config/ai_config_ui/link_reduce\.py|\.github/scripts/|tests/|pytest\.ini|\.github/workflows/ci\.yml)'
           changed=$(git diff --name-only "$BASE_SHA"...HEAD)
           if echo "$changed" | grep -qE "$pattern"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
