@@ -21,27 +21,22 @@
         <div class="nav-group-title">Monitor</div>
           <a class="nav-item active" href="overview.html" aria-current="page">Overview</a>
           <a class="nav-item" href="#" data-not-in-demo>Verdicts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Review verdicts</a>
           <a class="nav-item" href="#" data-not-in-demo>Deep recon</a>
           <a class="nav-item" href="#" data-not-in-demo>Retro hunt</a>
-          <a class="nav-item" href="#" data-not-in-demo>API usage</a>
+          <a class="nav-item" href="#" data-not-in-demo>API and internet</a>
           <a class="nav-item" href="#" data-not-in-demo>Change log</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Configure</div>
           <a class="nav-item" href="index.html">Pipeline settings</a>
-          <a class="nav-item" href="#" data-not-in-demo>Saved settings</a>
           <a class="nav-item" href="#" data-not-in-demo>Prompts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Prompt tests</a>
           <a class="nav-item" href="#" data-not-in-demo>Threat scale</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Lists</div>
           <a class="nav-item" href="#" data-not-in-demo>Allow-list</a>
-          <a class="nav-item" href="#" data-not-in-demo>Trusted infra</a>
           <a class="nav-item" href="#" data-not-in-demo>Blocklists</a>
           <a class="nav-item" href="#" data-not-in-demo>Unblock proposals</a>
-          <a class="nav-item" href="#" data-not-in-demo>Internet access</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Tools</div>
@@ -116,6 +111,10 @@
       <span><strong>Domains to review for your blocklists</strong> <span class="muted">— 3 candidates waiting.</span></span>
       <a href="#" data-not-in-demo>Open Blocklists →</a>
     </div>
+    <div class="attention-item" data-attention="unblock">
+      <span><strong>Domains that could be unblocked</strong> <span class="muted">— 2 proposals waiting.</span></span>
+      <a href="#" data-not-in-demo>Open Unblock proposals →</a>
+    </div>
     <div class="attention-item" data-attention="recon">
       <span><strong>Deep recon disagrees with a verdict</strong> <span class="muted">— 1 in the last 7 days — nothing is changed automatically.</span></span>
       <a href="#" data-not-in-demo>Open Deep recon →</a>
@@ -165,7 +164,7 @@
   </table>
 </section>
 <h2 class="section-title">Configuration</h2>
-<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Every change is recorded in the <a href="#" data-not-in-demo>change log</a>.</p>
+<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Thresholds and switches are in <a href="index.html">Pipeline settings</a>. Every change is recorded in the <a href="#" data-not-in-demo>change log</a>.</p>
 <div class="grid">
   <section class="card">
     <h2>Active prompt</h2>
@@ -173,13 +172,6 @@
       <p class="muted">5200 characters · created 2025-12-16 18:00</p>
       <p>Sample prompt</p>
       <p><a href="#" data-not-in-demo>Open</a> · 1 version(s) in total</p>
-  </section>
-  <section class="card">
-    <h2>Pipeline settings</h2>
-    <table class="kv">
-      <tr><th>Link checks per day</th><td class="mono">10</td></tr><tr><th>Check links pasted on the Sandbox page</th><td class="mono">1</td></tr><tr><th>Link is a hit from (VirusTotal engines)</th><td class="mono">3</td></tr><tr><th>Use the AI for suspicious domains</th><td class="mono">1</td></tr><tr><th>How far the AI may change the score (points)</th><td class="mono">1</td></tr><tr><th>AI model (Google Gemini)</th><td class="mono">gemini-3.1-flash-lite</td></tr><tr><th>Skip popular and trusted domains</th><td class="mono">1</td></tr><tr><th>E-mail when a daily limit is used up to (%)</th><td class="mono">80</td></tr><tr><th>abuse.ch requests per day (limit for the warning)</th><td class="mono">0</td></tr><tr><th>Gemini requests per day (limit for the warning)</th><td class="mono">0</td></tr><tr><th>Shodan requests per day (limit for the warning)</th><td class="mono">0</td></tr><tr><th>urlscan.io requests per day (limit for the warning)</th><td class="mono">1000</td></tr><tr><th>Domains per AI request</th><td class="mono">50</td></tr><tr><th>Domains checked by AI per day (at most)</th><td class="mono">200</td></tr><tr><th>Look for telemetry and tracking with AI</th><td class="mono">1</td></tr><tr><th>Propose from AI confidence (1 low · 2 medium · 3 high)</th><td class="mono">2</td></tr><tr><th>Consider domains from the last (days)</th><td class="mono">7</td></tr><tr><th>Keep malicious domains on the list for (days)</th><td class="mono">90</td></tr><tr><th>Queried at least (times)</th><td class="mono">3</td></tr><tr><th>Publish the lists to GitHub</th><td class="mono">0</td></tr><tr><th>Re-check a domain after (days)</th><td class="mono">7</td></tr><tr><th>E-mail alerts from score</th><td class="mono">3</td></tr><tr><th>Prompt tests: questions in 24 hours</th><td class="mono">100</td></tr><tr><th>Stop a workflow after this many failed runs in a row</th><td class="mono">10</td></tr><tr><th>Block malicious domains automatically</th><td class="mono">1</td></tr><tr><th>Block only from (final score)</th><td class="mono">3</td></tr><tr><th>Block from (antivirus detections)</th><td class="mono">5</td></tr><tr><th>New page scans per day (at most)</th><td class="mono">50</td></tr><tr><th>E-mail when the second look changes the score</th><td class="mono">1</td></tr><tr><th>Also e-mail when the second look lowers the score</th><td class="mono">0</td></tr><tr><th>Take a second look at high-scored domains</th><td class="mono">1</td></tr><tr><th>Only verdicts from the last (days)</th><td class="mono">7</td></tr><tr><th>How far the second look may move the score (points)</th><td class="mono">1</td></tr><tr><th>Second look from score</th><td class="mono">3</td></tr><tr><th>Private page scans</th><td class="mono">0</td></tr><tr><th>Reuse an existing page scan for (days)</th><td class="mono">7</td></tr><tr><th>Search back (days)</th><td class="mono">90</td></tr><tr><th>Search old DNS queries for new threats</th><td class="mono">1</td></tr><tr><th>Only entries with confidence from (0-100)</th><td class="mono">75</td></tr><tr><th>E-mail on a sandbox hit</th><td class="mono">1</td></tr><tr><th>Check a sandbox item again after (days)</th><td class="mono">7</td></tr><tr><th>Sandbox items checked per run</th><td class="mono">20</td></tr><tr><th>Check what the sandbox saw</th><td class="mono">1</td></tr><tr><th>New sandbox session after a pause of (minutes)</th><td class="mono">30</td></tr><tr><th>Private urlscan.io scans per day (sandbox)</th><td class="mono">20</td></tr><tr><th>Look up sandbox pages on urlscan.io</th><td class="mono">1</td></tr><tr><th>Check what runs on the server (Shodan)</th><td class="mono">1</td></tr><tr><th>Blocked domains checked again per day</th><td class="mono">5</td></tr><tr><th>Do not ask again for (days)</th><td class="mono">90</td></tr><tr><th>Check again after (days blocked)</th><td class="mono">14</td></tr><tr><th>Propose domains to unblock</th><td class="mono">0</td></tr><tr><th>Use page scans not older than (days)</th><td class="mono">30</td></tr><tr><th>Look up earlier page scans (urlscan.io)</th><td class="mono">1</td></tr><tr><th>Antivirus checks per day</th><td class="mono">500</td></tr><tr><th>Ask the antivirus engines about the domain too</th><td class="mono">1</td></tr><tr><th>Deep analysis from (antivirus detections)</th><td class="mono">5</td></tr><tr><th>Antivirus checks per minute</th><td class="mono">4</td></tr><tr><th>Keep for later (checks per remaining hour)</th><td class="mono">5</td></tr>
-    </table>
-    <p><a href="index.html">Edit settings →</a></p>
   </section>
   <section class="card">
     <h2>Domain allow-list</h2>

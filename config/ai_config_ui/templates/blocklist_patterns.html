@@ -1,10 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Name patterns{% endblock %}
 {% block content %}
-<div class="head-row">
-  <h1>Name patterns</h1>
-  <a class="btn ghost" href="{{ url_for('blocklists_page') }}">← Blocklists</a>
-</div>
+<h1>Name patterns</h1>
 <p class="muted">A domain is shown to the AI only when its name contains one of the active patterns (e.g. <code>telemetry</code> matches <code>telemetry.vendor.com</code>). This keeps AI requests for the domains most likely to be telemetry or tracking. A pattern is only a hint — the AI still decides. "Checked" counts domains the AI looked at because of the pattern, "Hits" those it called telemetry or tracking.</p>
 
 <form method="post" class="card form-row">

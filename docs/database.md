@@ -108,7 +108,7 @@ erDiagram
 | `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome; for Gemini also execution, prompt version, model, requests, tokens and time. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `egress_log` | One row per request that left n8n or was refused: method, host, path without the query, status, size, reason. Written only by the container `egress`; n8n can read it. Partitioned by month, kept 3 months. |
-| `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on the page *Internet access*; n8n can only read it. |
+| `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on *API and internet → Internet access*; n8n can only read it. |
 | `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `retro_hits` | Domains ThreatFox listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |
@@ -119,6 +119,7 @@ erDiagram
 | `api_alert_log` | Providers e-mailed for crossing `api_alert_threshold_pct`, one row per UTC day. |
 | `ops_settings` | Text settings Failure Guard needs while Vault may be down (e-mail sender and recipient). Written by playbook 04.3. |
 | `workflow_failure_alerts` | Workflows Failure Guard stopped: failures, first failure, failed node, error. |
+| `workflow_heartbeat` | When the main workflow last asked for work, once a minute. After 15 minutes without it the panel's *Overview* says *Not running*. |
 | `verdict_audit` | Per verdict: rule score, final score, the model's `proposed_score` before the clamp, what the agent changed and why, model, prompt version and `prompt_sha256` (hash of the template text), evidence. Also the "already analysed" cache. |
 | `v_verdicts_ui` | One row per verdict for the AI Config UI's Verdicts page: audit, stored verdict text and the latest Deep Recon. The UI role reads verdicts only through this view (#76). |
 | `verdict_vectors` | Vector memory of past verdicts (3072-dim Gemini embeddings) searched by the agent's `historical_verdicts` tool. |
@@ -149,7 +150,7 @@ erDiagram
 | `setting()` | Reads one value from `ai_settings`; fails on a missing key. |
 | `setting_text()` | Reads one text value (`ai_model`) from `ai_settings`; fails on a missing key. |
 | `sp_sync_domain_allowlist()` | Applies the weekly Tranco list as a delta; aborts if the list is suspiciously short. |
-| `claim_next_observable()` | Returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
+| `claim_next_observable()` | Notes the time in `workflow_heartbeat`, returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
 | `api_call_result()` | Fills in the HTTP status of the main workflow's VirusTotal claim. |
 | `claim_domain_report()` | Claims a VirusTotal call for the report about a domain, within the budget. |
 | `llm_usage_open()` / `llm_usage_record()` | Gemini calls without token counts, and their result (*API Usage Monitor*). |
@@ -174,7 +175,7 @@ Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukas
 | `fact_llm_daily` | Gemini per day, step, prompt version and model: calls, requests, errors, tokens, average time. |
 | `eval_cases`, `eval_batches`, `eval_runs` | [Prompt tests](ai-pipeline.md#prompt-tests): the known cases, the tests started in the panel, and each answer. Views `v_eval_results` and `v_eval_summary`. |
 | `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
-| `verdict_review` | Labels from the panel's *Review verdicts* page: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
+| `verdict_review` | Labels from the panel's page *Verdicts → Review*: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
 | `etl_log` | One row per loaded day (`ok` / `error`, row counts, error text) and per prompt snapshot. |
 | `load_day(date)` | Reloads one day: verdict facts are upserted (never deleted), DNS and API facts replaced. |
 | `load_recent(n)` | The last *n* completed days, each in its own sub-transaction — a failing day is logged and the others still load. Also takes a prompt snapshot. |

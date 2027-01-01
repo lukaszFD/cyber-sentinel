@@ -128,7 +128,7 @@ The page *Retro hunt* lists each match with the devices, the time of the queries
 
 ## Verdict review
 
-Whether a prompt is good cannot be read from its own verdicts. On the panel's *Review verdicts* page a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
+Whether a prompt is good cannot be read from its own verdicts. On the panel's page *Verdicts → Review* a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
 
 For each prompt version the page shows how often the score was exact, how far the AI and the rules alone were from the label, and how often the AI made the score better or worse. A label changes no verdict. It is kept in `cyber_sentinel_dw.verdict_review` and stays when the verdict is reset.
 
@@ -136,7 +136,7 @@ For each prompt version the page shows how often the score was exact, how far th
 
 ## Prompt tests
 
-Reviews need verdicts, and verdicts need time. A new prompt can be tested before that: the panel's *Prompt tests* page asks the AI about cases whose right answer is known, with one version of the main prompt or with two side by side.
+Reviews need verdicts, and verdicts need time. A new prompt can be tested before that: the panel's page *Prompts → Tests* asks the AI about cases whose right answer is known, with one version of the main prompt or with two side by side.
 
 | Cases | What they are |
 |---|---|
@@ -154,7 +154,7 @@ The cases are in `config/postgres/db_prompt_eval.sql`. `ansible/tools/test_ai_ev
 
 *Preview the effect* on the settings page scores the last 1000 checked domains again with the values in the form and shows both results: domains per score, how many would go to the AI, by e-mail or into Pi-hole, and an estimate of the VirusTotal calls a day. It asks no outside service and saves nothing. Domains that never had a deep analysis are counted separately, because ThreatFox and the others were not asked then.
 
-*Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
+*Pipeline settings → Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
 
 ## Deep Recon
 
