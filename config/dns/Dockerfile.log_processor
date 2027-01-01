@@ -7,13 +7,16 @@
 # Base image digest for reference: cs_base_images.dns_log_processor
 # in ansible/group_vars/all/images.yml.
 # ============================================================
-FROM python:3.15-slim
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir psycopg2-binary==2.9.13
+# pip itself is not needed at runtime and brings old bundled libraries.
+COPY requirements-log-processor.txt .
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-log-processor.txt \
+    && pip uninstall -y pip
 
 COPY log_processor.py .
 

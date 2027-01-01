@@ -936,10 +936,11 @@ def login():
             session["user"] = username
             csrf_token()
             log.info("Login ok user=%r ip=%s", username, request.remote_addr)
-            nxt = request.args.get("next", "")
-            if not _is_safe_next_url(nxt):
-                nxt = url_for("dashboard")
-            return redirect(nxt)
+            # Only a path of this site: no scheme, no host, no "//" or backslash.
+            nxt = request.args.get("next", "").replace("\\", "/")
+            if _is_safe_next_url(nxt) and not urlparse(nxt).netloc and not urlparse(nxt).scheme:
+                return redirect(nxt)
+            return redirect(url_for("dashboard"))
         else:
             _record_failure(username)
             log.warning("Login failed user=%r ip=%s", username, request.remote_addr)
