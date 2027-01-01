@@ -25,7 +25,7 @@ Run `grill-me` style questions for anything not stated:
 ## 1. Secret (skip if no key)
 
 - `ansible/host_vars/*/vault.yml.example` (every host) and the vault example in `docs/secrets-and-tls.md`: add `vault_<provider>_api_key: ''` with a comment on what it is for. The user adds the real value to every `host_vars/<host>/vault.yml`.
-- `ansible/06_1_initialize_provision_vault.yml`: add the var to `required_vars_always` and a line to the loop in `[06.1.4.1]` → path `cyber-sentinel/api-keys/<provider>/api-key`.
+- `ansible/06_1_initialize_provision_vault.yml`: n8n never gets the key, `egress` adds it: a path `<provider>/api-key` in `n8n_key_paths` (Vault then holds the placeholder), the host in `KEYS` of `config/egress/rules.py`, `EGRESS_KEY_<PROVIDER>` in the compose file and `ansible/templates/env.j2`, and the variable in `required_vars_app` of `01_setup_secrets.yml`.
 - Never write the real key anywhere in the repo, an issue or a PR. To use a key in a one-off check, read it inside an Ansible task with `no_log: true` and print only the result.
 
 ## 2. Database (`config/postgres/`)

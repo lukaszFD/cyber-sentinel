@@ -48,6 +48,29 @@ PROVIDERS = {
 }
 
 
+# Keys n8n does not have (#147): it sends the placeholder, the proxy puts the
+# key in its place. A key goes only to the hosts listed for it.
+PLACEHOLDER = "injected-by-egress"
+KEYS = {
+    "www.virustotal.com": "EGRESS_KEY_VIRUSTOTAL",
+    "threatfox-api.abuse.ch": "EGRESS_KEY_ABUSECH",
+    "urlhaus-api.abuse.ch": "EGRESS_KEY_ABUSECH",
+    "mb-api.abuse.ch": "EGRESS_KEY_ABUSECH",
+    "urlscan.io": "EGRESS_KEY_URLSCAN",
+    "generativelanguage.googleapis.com": "EGRESS_KEY_GEMINI",
+    "api.github.com": "EGRESS_KEY_GITHUB",
+}
+
+
+def put_key(host, path, headers, env):
+    """Path and headers of an allowed request with the key in place of the
+    placeholder, or None when there is nothing to replace."""
+    key = env.get(KEYS.get(host, ""), "")
+    if not key or not (PLACEHOLDER in path or any(PLACEHOLDER in v for v in headers.values())):
+        return None
+    return path.replace(PLACEHOLDER, key), {n: v.replace(PLACEHOLDER, key) for n, v in headers.items() if PLACEHOLDER in v}
+
+
 class Rules:
     def __init__(self, clock=time.monotonic):
         self.clock = clock

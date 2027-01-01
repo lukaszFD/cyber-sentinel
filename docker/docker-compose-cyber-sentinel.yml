@@ -157,6 +157,12 @@ services:
       EGRESS_DB_PASSWORD: ${EGRESS_DB_PASSWORD}
       EGRESS_SMTP: "smtp.gmail.com:465"
       EGRESS_N8N: "n8n-server:5678"
+      # n8n has only a placeholder for these (rules.py, KEYS).
+      EGRESS_KEY_VIRUSTOTAL: ${EGRESS_KEY_VIRUSTOTAL}
+      EGRESS_KEY_ABUSECH: ${EGRESS_KEY_ABUSECH}
+      EGRESS_KEY_URLSCAN: ${EGRESS_KEY_URLSCAN}
+      EGRESS_KEY_GEMINI: ${EGRESS_KEY_GEMINI}
+      EGRESS_KEY_GITHUB: ${EGRESS_KEY_GITHUB}
     volumes:
       - egress_ca:/ca
       - egress_public:/public

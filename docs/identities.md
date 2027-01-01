@@ -23,14 +23,16 @@ What each role may read and write in detail: [Database, roles](database.md#roles
 
 | Key | Used by | May | Kept in | Change |
 |---|---|---|---|---|
-| VirusTotal | main workflow, link check, simulator, usage monitor | look up; free public API, 500 requests a day | `vault.yml`, Vault | new key in the VirusTotal profile, then 06.1 |
-| abuse.ch | main workflow, sandbox and link checks, simulator | look up in ThreatFox and URLhaus | `vault.yml`, Vault | abuse.ch account, then 06.1 |
-| urlscan.io | main workflow, Deep Recon, sandbox and link checks | search and scan pages | `vault.yml`, Vault | urlscan.io profile, then 06.1 |
-| Gemini | the AI agents and embeddings | call the models | `vault.yml`, Vault, an n8n credential | Google AI Studio, then 06.1 and 06.2 |
+| VirusTotal | main workflow, link check, simulator, usage monitor | look up; free public API, 500 requests a day | `vault.yml`, `.env` of `egress` and the AI Config UI | new key in the VirusTotal profile, then 01, 04.1, 04.2 |
+| abuse.ch | main workflow, sandbox and link checks, simulator | look up in ThreatFox and URLhaus | `vault.yml`, `.env` of `egress` and the AI Config UI | abuse.ch account, then 01, 04.1, 04.2 |
+| urlscan.io | main workflow, Deep Recon, sandbox and link checks | search and scan pages | `vault.yml`, `.env` of `egress` | urlscan.io profile, then 01, 04.1, 04.2 |
+| Gemini | the AI agents and embeddings | call the models | `vault.yml`, `.env` of `egress` | Google AI Studio, then 01, 04.1, 04.2 |
 | Gmail app password | every workflow that sends e-mail | send as the sender's mailbox | `vault.yml`, Vault, an n8n credential | delete and create it in the Google account, then 06.1 and 06.2 |
-| GitHub token | Blocklist Publish | contents and pull requests of `sentinel-blocklists` only | `vault.yml`, Vault | new fine-grained token before the old one expires, then 06.1 |
+| GitHub token | Blocklist Publish | contents and pull requests of `sentinel-blocklists` only | `vault.yml`, `.env` of `egress` | new fine-grained token before the old one expires, then 01, 04.1, 04.2 |
 
 RDAP, crt.sh and the block lists need no key.
+
+n8n has none of the five API keys: the proxy [`egress`](docker-compose.md#the-way-out-of-n8n) adds them. Hosts installed before this change had them in Vault, in an n8n credential and in the data of old runs. 06.1 and 06.2 remove the first two; replace the keys once, and the copies in old runs and backups are worthless.
 
 ## HashiCorp Vault
 

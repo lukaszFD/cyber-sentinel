@@ -1,6 +1,7 @@
 """mitmproxy add-on: the only way from n8n to the internet (#83).
 
 - refuses what rules.py does not allow, before a connection is made
+- puts the API keys into the requests: n8n only has a placeholder (#147)
 - writes one row per request to cyber_sentinel_ai.egress_log and one line to
   the container log; no query string, no header, no body
 - relays the mail server (the e-mail node of n8n knows no proxy) and n8n's own
@@ -21,7 +22,7 @@ import psycopg2
 from mitmproxy import http
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rules import PROVIDERS, Rules, loggable_path  # noqa: E402
+from rules import PROVIDERS, Rules, loggable_path, put_key  # noqa: E402
 
 DB = {"host": os.environ["EGRESS_DB_HOST"], "dbname": os.environ["EGRESS_DB_NAME"], "user": os.environ["EGRESS_DB_USER"],
       "password": os.environ["EGRESS_DB_PASSWORD"], "connect_timeout": 5, "application_name": "egress"}
@@ -107,19 +108,26 @@ class Egress:
         reason = self.rules.deny_request(r.scheme, r.host.lower(), r.port, r.method, r.path)
         if not reason and r.pretty_host.lower() != r.host.lower():
             reason = "host header"
+        flow.metadata["path"] = loggable_path(r.path)
         if reason:
             self.refuse(flow, reason)
+            return
+        filled = put_key(r.host.lower(), r.path, dict(r.headers.items()), os.environ)
+        if filled:
+            r.path = filled[0]
+            for name, value in filled[1].items():
+                r.headers[name] = value
 
     def response(self, flow):
         r, a = flow.request, flow.response
         if "denied" not in flow.metadata and 300 <= a.status_code < 400:
             self.rules.learn_redirect(r.host.lower(), a.headers.get("location"))
-        self.log(r.method, r.host.lower(), loggable_path(r.path), a.status_code, len(r.raw_content or b""),
+        self.log(r.method, r.host.lower(), flow.metadata.get("path", ""), a.status_code, len(r.raw_content or b""),
                  len(a.raw_content or b""), r.timestamp_start, flow.metadata.get("denied"))
 
     def error(self, flow):
         r = flow.request
-        self.log(r.method, r.host.lower(), loggable_path(r.path), None, len(r.raw_content or b""), None, r.timestamp_start,
+        self.log(r.method, r.host.lower(), flow.metadata.get("path", ""), None, len(r.raw_content or b""), None, r.timestamp_start,
                  flow.metadata.get("denied"))
 
     # --- plain TCP -------------------------------------------------------
