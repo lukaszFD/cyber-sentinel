@@ -13,6 +13,7 @@ There is one owner for all of them: the maintainer of this repository. Dev and p
 | `postgres` | the deployment, pg_cron jobs, `cs-pg-backup`, `cs-pki-renew` | everything; not reachable for the applications | `vault.yml` | 01, 04.2, 04.3 |
 | app role (`postgres_user`) | n8n, `dns_log_processor` | read and write in the schemas of the pipeline, read the statistics | `vault.yml`, Vault, an n8n credential | 01, 04.2, 04.3, 06.1, 06.2 |
 | `ai_config_editor` | AI Config UI | the configuration tables, never the collected data | `vault.yml`, Vault | 04.5, 06.1 |
+| `egress_writer` | the container `egress` | add rows to `egress_log`, nothing else | `vault.yml` (`vault_egress_db_password`) | 01, 04.2, 04.3 |
 | `sandbox_ingest` | nobody since v2.7.0 | cannot log in | no password | – |
 | `engram_reader` | Sentinel Engram, a separate project, where it is installed | read only | that project | that project |
 
@@ -47,6 +48,7 @@ RDAP, crt.sh and the block lists need no key.
 | Pi-hole administrator | the owner | everything in Pi-hole | `vault.yml`, Vault | 04.6 |
 | Pi-hole application password | the main workflow | the API: add a domain to the denylist | Vault only | 06.1 with `-e pihole_api_rotate=true` |
 | n8n encryption key | n8n | decrypt the credentials stored in n8n | `vault.yml` (`vault_n8n_encryption_key`), `.env` | never on its own: n8n could not read its credentials. 04.2 stops when it changes |
+| certificate authority of `egress` | `egress`, trusted only by n8n | sign the certificates n8n sees behind the proxy | volume `egress_ca` | delete the volumes `egress_ca` and `egress_public`, then 04.2 |
 | n8n owner | the owner, the deployment | everything in n8n | `vault.yml`, Vault | in n8n, then `vault.yml` |
 | n8n API key | Failure Guard | read runs, switch workflows off | n8n credential only | every run of 06.3 makes a new one |
 | AI Config UI users | the owner | AI settings and prompts; every change is logged with the name | `vault.yml` | 01, 04.5 |

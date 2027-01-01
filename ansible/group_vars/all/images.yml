@@ -81,6 +81,7 @@ cs_images:
 #   ai-config-ui        ai_config_ui/Dockerfile
 #   postgres_db         Dockerfile.postgres
 #   dns_log_processor   Dockerfile.log_processor
+#   egress              egress/Dockerfile
 # ------------------------------------------------------------
 
 cs_base_images:
@@ -91,4 +92,7 @@ cs_base_images:
   # what the databases were created with. Checked 2026-12-09 on dev:
   # index digest, linux/amd64 + linux/arm64.
   postgres_db:        "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+  # mitmproxy, the FROM line of config/egress/Dockerfile:
+  # index digest from Docker Hub 2026-12-31, linux/amd64 + linux/arm64.
+  egress:             "mitmproxy/mitmproxy:12.3.2@sha256:1287b9c8624fb66542863408db36775f990404ad3963df85557ad430057e7687"
   dns_log_processor:  "python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"

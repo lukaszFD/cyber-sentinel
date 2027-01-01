@@ -3086,6 +3086,14 @@ def api_usage_page():
             "SELECT alerted_at AT TIME ZONE 'Europe/Warsaw' AS at, workflow_name, failures, error_node, "
             "       error_message, deactivated "
             "FROM workflow_failure_alerts ORDER BY alerted_at DESC LIMIT 10").fetchall()
+        # What really left n8n (#83): the proxy's log next to the workflows' own.
+        egress = conn.execute(
+            "SELECT provider, sum(planned)::int AS planned, sum(seen)::int AS seen, sum(denied)::int AS denied "
+            "FROM v_egress_compare WHERE hour > now() - interval '24 hours' GROUP BY 1 ORDER BY 1").fetchall()
+        refused = conn.execute(
+            "SELECT max(at) AT TIME ZONE 'Europe/Warsaw' AS at, method, host, path, denied, count(*)::int AS n "
+            "FROM egress_log WHERE denied IS NOT NULL AND at > now() - interval '7 days' "
+            "GROUP BY 2, 3, 4, 5 ORDER BY 1 DESC LIMIT 20").fetchall()
         # Gemini per prompt version (#143): finished days from the fact table, today from the call log.
         llm = conn.execute(
             "SELECT family, prompt_version, model, sum(calls)::int AS calls, sum(requests)::int AS requests, "
@@ -3106,7 +3114,7 @@ def api_usage_page():
     for d in days:
         day_rows.setdefault(d["day"], {})[d["provider"]] = d
     day_providers = sorted({d["provider"] for d in days})
-    return render_template("api_usage.html", ready=True, today=today, vt_budget=vt_budget, callers=callers,
+    return render_template("api_usage.html", ready=True, today=today, egress=egress, refused=refused, vt_budget=vt_budget, callers=callers,
                            providers=providers, hour_rows=sorted(hour_rows.items()),
                            day_rows=sorted(day_rows.items(), reverse=True), day_providers=day_providers,
                            problems=problems, alerts=alerts, guard=guard, llm=llm)

@@ -106,6 +106,7 @@ jobs:
         include:
           - { name: postgres_db,           dockerfile: config/postgres/Dockerfile.postgres,      context: config/postgres }
           - { name: ai-config-ui,          dockerfile: config/ai_config_ui/Dockerfile,           context: config/ai_config_ui }
+          - { name: egress,                dockerfile: config/egress/Dockerfile,                 context: config/egress }
           - { name: dns_log_processor,     dockerfile: config/dns/Dockerfile.log_processor,      context: config/dns }
     steps:
       - name: Checkout repository

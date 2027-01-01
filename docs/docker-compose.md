@@ -4,14 +4,15 @@ The whole stack is defined in [`docker/docker-compose-cyber-sentinel.yml`](https
 
 ## Services
 
-All containers share one bridge network, `internal_network` (`10.10.10.0/24`), with static IPs. Except Unbound and Pi-hole, they use Pi-hole as DNS.
+All containers except n8n share one bridge network, `internal_network` (`10.10.10.0/24`), with static IPs. n8n has a network of its own without internet, see [below](#the-way-out-of-n8n). Except Unbound and Pi-hole, they use Pi-hole as DNS.
 
 | IP | Service | Image | Role |
 |---|---|---|---|
 | `.2` | `unbound` | registry | Recursive resolver — the end of the DNS chain |
+| `.3` | `egress` | built (mitmproxy) | The only way from n8n to the internet: allow-list and log |
 | `.4` | `pihole` | registry | DNS for the LAN, ad-block, denylist written by n8n; query log `pihole.log` |
 | `.6` | `dns_log_processor` | built (Python) | `pihole.log` (read-only mount) → `dns_queries` |
-| `.7` | `n8n` | registry | AI decision workflow |
+| `10.10.11.7` | `n8n` | registry | AI decision workflow |
 | `.8` | `ai-config-ui` | built (Flask) | AI pipeline configuration |
 | `.9` | `postgres_db` | built (pgvector + pg_cron) | The only database |
 | `.12` | `vault` | registry | Secrets for n8n |
@@ -19,7 +20,23 @@ All containers share one bridge network, `internal_network` (`10.10.10.0/24`), w
 
 In a [split environment](platforms.md) every host runs only the services of its roles. On the `app` host `pihole-gateway` (`.4`) and `vault-gateway` (`.12`) then stand in for Pi-hole and Vault, and the host has an Unbound of its own.
 
-DNS path: `client → pihole → unbound → internet`. Free addresses: `.3`, `.5`, `.10`, `.11`, `.13`, `.14`, `.16`.
+DNS path: `client → pihole → unbound → internet`. Free addresses: `.5`, `.7`, `.10`, `.11`, `.13`, `.14`, `.16`.
+
+## The way out of n8n
+
+n8n holds the API keys, works with text from strangers and runs code from its workflows. A mistake or a hijacked node there must not be able to send data anywhere. So n8n sits in `n8n_network` (`10.10.11.0/24`), which Docker marks *internal*: no route to the internet and no DNS for outside names. Pi-hole, Vault, PostgreSQL and Nginx are in both networks.
+
+Everything else goes through `egress`:
+
+- **Allow-list.** [`config/egress/rules.py`](https://github.com/lukaszFD/cyber-sentinel/blob/main/config/egress/rules.py) names each host with its methods and the beginning of the path. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
+- **Log.** Each request is a row in `egress_log`: time, method, host, path, status, size. No query string, header or body.
+- **HTTPS is opened.** Path and method are visible only inside TLS, so `egress` has a certificate authority of its own. Its key never leaves the volume `egress_ca`; n8n gets only the certificate (`NODE_EXTRA_CA_CERTS`).
+- **Mail is passed on closed.** The e-mail node knows no proxy. In n8n the name of the mail server points to `egress`, which relays the encrypted connection to that one server.
+
+A new source in a workflow needs a rule in `rules.py`; a unit test compares the rules with the addresses in the workflows. After a change run playbooks 04.1 and 04.2. Test on dev: `ansible/tools/test_egress_proxy.sh dev`.
+
+!!! note "What it does not stop"
+    Data can still leave inside an allowed request, for example in a prompt to Gemini or an e-mail. The log and the comparison on the page *API usage* make such requests visible.
 
 ## Exposure
 
@@ -28,7 +45,7 @@ Only DNS is published on the host network. Everything with a web UI is reached t
 | Published | Service | Why |
 |---|---|---|
 | `0.0.0.0:53` tcp/udp | `pihole` | DNS for the LAN |
-| `127.0.0.1:5678` | `n8n` | Loopback only — Docker-published ports bypass UFW |
+| `127.0.0.1:5678` | `egress`, which passes it to `n8n` | Loopback only — Docker-published ports bypass UFW |
 | `127.0.0.1:8200` | `vault` | Loopback only — used by playbook 06.1 |
 
 All other services have no published ports.
@@ -38,6 +55,7 @@ All other services have no published ports.
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.
 - `n8n` — the key of its stored credentials comes from `vault.yml` through `.env`. n8n's settings file is a link to memory (`/run/n8n`), so the volume and its backups do not hold the key. To restore the volume on another host, that host needs the same `vault_n8n_encryption_key`. A host installed before this change keeps the key in the volume until it is moved: `cd ansible && tools/n8n_key_to_vault.sh <host>`, then playbooks 01, 04.1 and 04.2.
 - `n8n` — `N8N_PROXY_HOPS=1`: n8n trusts exactly one proxy hop (Nginx, which sends `X-Forwarded-For` and `X-Forwarded-Proto`), so client IPs come from `X-Forwarded-For` and the login rate limiter counts each client separately, not all of them as the Nginx container. Without it every request through Nginx logged `ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`. Do not raise it unless another proxy sits in front of Nginx: trusting more hops lets clients spoof their IP.
+- `egress` — read-only filesystem, all capabilities dropped, own user, 256 MB; its database role `egress_writer` can only add rows to `egress_log`.
 - `vault` — `IPC_LOCK` so secrets are not swapped to disk; TLS terminated by Nginx.
 
 ## Data
@@ -46,6 +64,7 @@ All other services have no published ports.
 |---|---|
 | `postgres_data` | the `cyber_intelligence` database |
 | `n8n_data` | workflows, credentials, execution history |
+| `egress_ca`, `egress_public` | certificate authority of `egress`; its certificate for n8n. Made again when missing (then restart n8n) |
 | `./config/vault/data` | Vault storage (bind mount) |
 
 No container mounts the Docker socket since Portainer was removed (v2.7.0).

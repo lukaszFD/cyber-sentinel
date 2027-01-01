@@ -217,6 +217,8 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
 
     *API Usage Monitor* runs every hour at :05: it stores VirusTotal's counter in `api_provider_quota` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (80 %) of its daily limit (`vt_daily_limit`, `api_daily_limit_<provider>`; 0 = no limit). Only VirusTotal is stopped by its budget — the other providers are counted and alerted. The AI Config UI shows everything on the **API usage** page: today per provider and caller, per hour, the last 30 days, rate limits and errors.
 
+**Planned and sent.** `api_call_log` is what the workflows say they did. [`egress`](docker-compose.md#the-way-out-of-n8n) counts what really left n8n. The page *API usage* shows both per provider and lists the refused requests; refused requests and clearly more sent than logged also go into the e-mail of the [health alerts](#health-alerts).
+
 **Tokens and time.** A Gemini row also has the execution, the prompt version and the model. n8n shows token counts only in a finished execution, so *API Usage Monitor* reads them there once an hour through n8n's API and adds requests, tokens and time to the row. The page *API usage* compares prompt versions; the long-term numbers are in `cyber_sentinel_dw.fact_llm_daily`.
 
 ## Health alerts
@@ -229,6 +231,8 @@ Failure Guard sees runs that fail. What simply stops produces no error, so the *
 | Statistics | the nightly load of that day is missing |
 | Certificate | less than 20 days left (the renewal starts at 30) |
 | Certificate renewal, Database backup | no success for 3 days |
+| Refused requests of n8n | `egress` refused a request in the last 24 hours |
+| Requests not logged by n8n | clearly more requests left n8n in 24 hours than its workflows logged |
 
 The jobs on the host report to `cyber_sentinel_ai.host_status`; `health_alert_log` holds what was sent. When n8n itself is down there is no e-mail.
 

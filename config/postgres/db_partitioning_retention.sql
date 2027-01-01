@@ -90,7 +90,7 @@ CREATE OR REPLACE FUNCTION cyber_sentinel.partitioned_tables()
 RETURNS TEXT[]
 LANGUAGE sql IMMUTABLE AS $$
 SELECT ARRAY['cyber_sentinel.dns_queries', 'cyber_sentinel.network_events',
-             'cyber_sentinel.threat_indicators', 'cyber_sentinel_ai.api_call_log',
+             'cyber_sentinel.threat_indicators', 'cyber_sentinel_ai.api_call_log', 'cyber_sentinel_ai.egress_log',
              'cyber_sentinel_sandbox.url_events', 'cyber_sentinel_sandbox.dns_queries'];
 $$;
 

@@ -45,6 +45,7 @@ vault_n8n_alert_to: ''
 vault_virus_total_token: ''
 vault_gemini_api_key: ''
 vault_ai_config_db_password: ''
+vault_egress_db_password: ''
 vault_n8n_encryption_key: ''
 vault_ai_ui_secret_key: ''
 vault_ai_ui_users:

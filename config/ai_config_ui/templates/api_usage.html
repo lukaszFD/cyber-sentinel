@@ -112,6 +112,33 @@
 
 <div class="grid">
   <section class="card">
+    <h2>Planned and sent, last 24 hours</h2>
+    <p class="small muted">Left: requests the workflows logged. Right: requests that really left n8n, counted by the proxy. A few more are retries; many more mean that something in n8n calls out without logging it.</p>
+    <table class="list">
+      <thead><tr><th>Provider</th><th>Logged</th><th>Sent</th><th>Refused</th></tr></thead>
+      <tbody>
+      {% for e in egress %}<tr><td class="mono">{{ e.provider }}</td><td class="mono">{{ e.planned }}</td>
+          <td class="mono">{{ e.seen }}{% if e.seen > e.planned * 1.2 + 10 %} <span class="tag warn">more than logged</span>{% endif %}</td>
+          <td class="mono">{{ e.denied }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">No request yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>Refused requests, last 7 days</h2>
+    <p class="small muted">n8n may only reach the addresses its workflows need. Everything else is refused and listed here.</p>
+    <table class="list">
+      <thead><tr><th>Last</th><th>Address</th><th>Reason</th><th>Times</th></tr></thead>
+      <tbody>
+      {% for r in refused %}<tr><td class="nowrap small">{{ r.at|dt }}</td><td class="small"><span class="mono">{{ r.method }} {{ r.host }}{{ r.path }}</span></td><td><span class="tag bad">{{ r.denied }}</span></td><td class="mono">{{ r.n }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<div class="grid">
+  <section class="card">
     <h2>Usage alerts sent</h2>
     <table class="list">
       <thead><tr><th>When</th><th>Provider</th><th>Used / limit</th></tr></thead>

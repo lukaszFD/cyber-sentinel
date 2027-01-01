@@ -4,6 +4,8 @@
 # their base image in the Dockerfile.
 # cs_roles (group_vars) selects the services of this host.
 # Network 10.10.10.0/24, static IPs; .100 is nginx-proxy (playbook 05).
+# n8n_network 10.10.11.0/24 has no way out: n8n reaches the internet only
+# through the container egress (#83). Containers n8n needs are in both.
 
 services:
 
@@ -32,6 +34,9 @@ services:
     networks:
       internal_network:
         ipv4_address: 10.10.10.4
+{% if 'app' in cs_roles %}
+      n8n_network:
+{% endif %}
     environment:
       TZ: "Europe/Warsaw"
     volumes:
@@ -76,15 +81,18 @@ services:
   n8n:
     image: "{{ cs_images.n8n }}"
     container_name: n8n-server
+    depends_on:
+      egress:
+        condition: service_healthy
     networks:
-      internal_network:
-        ipv4_address: 10.10.10.7
-    dns: 10.10.10.4
-    ports:
-      # Loopback only: Docker-published ports bypass UFW. External access via Nginx.
-      - "127.0.0.1:5678:5678"
+      n8n_network:
+        ipv4_address: 10.10.11.7
+    extra_hosts:
+      # The e-mail node knows no proxy: egress relays the mail server.
+      - "smtp.gmail.com:10.10.11.3"
     volumes:
       - n8n_data:/home/node/.n8n
+      - egress_public:/etc/egress:ro
     user: "1000:1000"
     environment:
       - N8N_HOST=n8n.{{ domain_suffix }}
@@ -97,6 +105,18 @@ services:
       # Express trusts that hop, so the login rate limiter keys real client
       # IPs instead of Nginx's, and no ERR_ERL_UNEXPECTED_X_FORWARDED_FOR (#93)
       - N8N_PROXY_HOPS=1
+      # Everything outside the stack goes through egress (rules.py).
+      - HTTP_PROXY=http://egress:8080
+      - HTTPS_PROXY=http://egress:8080
+      - NO_PROXY=localhost,127.0.0.1,pihole,hashicorp_vault,postgres_db,n8n-server
+      - NODE_EXTRA_CA_CERTS=/etc/egress/ca.pem
+      # n8n's own calls home would only end up as refused requests.
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+      - N8N_TEMPLATES_ENABLED=false
+      - N8N_DYNAMIC_BANNERS_ENABLED=false
+      - N8N_VERIFIED_PACKAGES_ENABLED=false
+      - N8N_DISABLED_MODULES=mcp-registry
 {% if vault_n8n_encryption_key | default('') %}
       # Key of the stored credentials, from vault.yml (#97). n8n copies it into
       # its settings file; that file is a link to memory, so the volume and
@@ -110,6 +130,44 @@ services:
     tmpfs:
       - /run/n8n:uid=1000,gid=1000,mode=0700,size=64k
 {% endif %}
+    restart: unless-stopped
+
+  # [SVC.EGRESS] egress — the only way from n8n to the internet: allow-list,
+  # one row per request in egress_log. Also passes n8n's port to the host,
+  # because Docker publishes no port of a container in an internal network.
+  egress:
+    build:
+      context: ./egress
+      dockerfile: Dockerfile
+    image: cyber-sentinel/egress:local
+    container_name: egress
+    networks:
+      internal_network:
+        ipv4_address: 10.10.10.3
+      n8n_network:
+        ipv4_address: 10.10.11.3
+    dns: 10.10.10.4
+    ports:
+      # Loopback only: Docker-published ports bypass UFW. External access via Nginx.
+      - "127.0.0.1:5678:5678"
+    environment:
+      EGRESS_DB_HOST: postgres_db
+      EGRESS_DB_NAME: ${POSTGRES_DATABASE}
+      EGRESS_DB_USER: egress_writer
+      EGRESS_DB_PASSWORD: ${EGRESS_DB_PASSWORD}
+      EGRESS_SMTP: "smtp.gmail.com:465"
+      EGRESS_N8N: "n8n-server:5678"
+    volumes:
+      - egress_ca:/ca
+      - egress_public:/public
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
     restart: unless-stopped
 
   # [SVC.DB.POSTGRES] PostgreSQL 16 + pgvector + pg_cron — the only database
@@ -140,6 +198,7 @@ services:
     networks:
       internal_network:
         ipv4_address: 10.10.10.9
+      n8n_network:
     dns: 10.10.10.4
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d cyber_intelligence"]
@@ -207,6 +266,9 @@ services:
     networks:
       internal_network:
         ipv4_address: 10.10.10.12
+{% if 'app' in cs_roles %}
+      n8n_network:
+{% endif %}
     dns: 10.10.10.4
     restart: unless-stopped
 
@@ -221,6 +283,8 @@ services:
     networks:
       internal_network:
         ipv4_address: 10.10.10.4
+        aliases: [pihole]
+      n8n_network:
         aliases: [pihole]
     volumes:
       - ./config/gateway/pihole.conf:/etc/nginx/gateway.conf:ro
@@ -241,6 +305,8 @@ services:
       internal_network:
         ipv4_address: 10.10.10.12
         aliases: [hashicorp_vault]
+      n8n_network:
+        aliases: [hashicorp_vault]
     volumes:
       - ./config/gateway/vault.conf:/etc/nginx/gateway.conf:ro
       - ./config/gateway/vault-ca.crt:/etc/nginx/vault-ca.crt:ro
@@ -253,8 +319,20 @@ networks:
     ipam:
       config:
         - subnet: 10.10.10.0/24
+{% if 'app' in cs_roles %}
+  n8n_network:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.10.11.0/24
+          # Automatic addresses stay clear of the fixed ones (.3, .7).
+          ip_range: 10.10.11.128/25
+{% endif %}
 
 volumes:
   n8n_data:
   postgres_data:
   unbound_data:
+  egress_ca:
+  egress_public:
