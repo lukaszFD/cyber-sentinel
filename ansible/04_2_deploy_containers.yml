@@ -158,6 +158,13 @@
       register: build_output
       changed_when: "'IMAGES_CHANGED' in build_output.stdout"
 
+    # The key of n8n's stored credentials comes from vault.yml, not from the
+    # volume (#97).
+    - name: "[04.2.1.0g] Move the n8n encryption key out of its volume"
+      ansible.builtin.import_tasks: tasks/n8n_encryption_key.yml
+      when: "'app' in cs_roles"
+      tags: n8n_key
+
     # Creates or recreates only containers whose config or image changed;
     # running, unchanged ones print "Running" (and "Waiting"/"Healthy" for
     # depends_on health checks) and are left alone.

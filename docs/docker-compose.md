@@ -36,6 +36,7 @@ All other services have no published ports.
 ## Hardening
 
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.
+- `n8n` — the key of its stored credentials comes from `vault.yml` through `.env`. n8n's settings file is a link to memory (`/run/n8n`), so the volume and its backups do not hold the key. To restore the volume on another host, that host needs the same `vault_n8n_encryption_key`. A host installed before this change keeps the key in the volume until it is moved: `cd ansible && tools/n8n_key_to_vault.sh <host>`, then playbooks 01, 04.1 and 04.2.
 - `n8n` — `N8N_PROXY_HOPS=1`: n8n trusts exactly one proxy hop (Nginx, which sends `X-Forwarded-For` and `X-Forwarded-Proto`), so client IPs come from `X-Forwarded-For` and the login rate limiter counts each client separately, not all of them as the Nginx container. Without it every request through Nginx logged `ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`. Do not raise it unless another proxy sits in front of Nginx: trusting more hops lets clients spoof their IP.
 - `vault` — `IPC_LOCK` so secrets are not swapped to disk; TLS terminated by Nginx.
 
