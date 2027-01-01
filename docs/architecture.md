@@ -49,5 +49,5 @@ The UI connects with its own least-privilege role; every change is written to `c
 | Secrets | HashiCorp Vault — API keys and credentials are read by n8n at runtime; nothing secret in the repo or the workflow |
 | Data | PostgreSQL 16 + pgvector; high-volume tables partitioned with automatic retention ([Database](database.md)) |
 | Access | Nginx with TLS in front of every web UI (certificates from the host's Vault PKI, renewed daily), UFW, Fail2Ban |
-| Monitoring | None in the stack since v2.7.0 (Prometheus and node_exporter removed, #168); certificate expiry is written to `cs_tls.prom` on the host |
+| Monitoring | No separate monitoring service; *API Usage Monitor* sends health alerts, and certificate expiry is written to `cs_tls.prom` on the host |
 | Operations | Images pinned by digest in `group_vars/all/images.yml` |

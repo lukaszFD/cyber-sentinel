@@ -1,6 +1,6 @@
 -- ============================================
 -- Cyber Intelligence Database Deployment — POSTGRES
--- Version: 1.2 (Grafana views v_grafana_* dropped; Grafana removed in v2.5.1)
+-- Version: 1.3 (no clean-up of views from before v3.1.0)
 -- ============================================
 -- Runs against: postgres_db (pgvector/pgvector:pg16 + pg_cron, see
 -- Dockerfile.postgres). Executed by playbook 04_3_db_postgres.yml as the
@@ -313,13 +313,6 @@ FROM cyber_sentinel.threat_indicators ti
 -- ============================================
 -- SECTION 6: VIEWS
 -- ============================================
--- Grafana was removed in v2.5.1; its views go with it (idempotent).
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_malicious_stats;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_daily_trends;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_dns_hourly_traffic;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_threat_explorer;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_threat_alerts;
-
 CREATE OR REPLACE VIEW cyber_sentinel.v_threat_scale_for_agent AS
 SELECT
     score,
