@@ -5,6 +5,8 @@ Mirrors the n8n workflow "Automated Domain & IP Reputation Guard" node by
 node, so a live simulation produces the same features the workflow would:
 
     VirusTotal IP Scan + "Data reduction - VirusTotal"   -> vt_lookup()
+    VirusTotal domain report + "Data reduction - VirusTotal domain"
+                                                         -> vt_domain_lookup()
     Abuse.CH_ThreatFox request  \\
     Abuse.CH_URLHaus request     > "Data reduction - abuse.ch"
                                    -> threatfox_lookup(), urlhaus_lookup()
@@ -39,6 +41,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 VT_URL = "https://www.virustotal.com/api/v3/ip_addresses/{ip}"
+VT_DOMAIN_URL = "https://www.virustotal.com/api/v3/domains/{fqdn}"
 TF_URL = "https://threatfox-api.abuse.ch/api/v1/"
 UH_URL = "https://urlhaus-api.abuse.ch/v1/host/"
 HTTP_TIMEOUT = 20  # seconds, same as the workflow's HTTP nodes
@@ -272,6 +275,29 @@ def vt_lookup(ip, fqdn=None):
     vt = reduce_virustotal(status, body)
     _cache_put("vt", ip, vt)
     return {**vt, "cached": False}
+
+
+def vt_domain_lookup(fqdn, ip=None):
+    """VirusTotal's report about the domain itself (#88), asked only past the gate.
+    A failed or refused lookup is a status, like in the workflow: the score then rests on the IP."""
+    cached = _cache_get("vt_domain", fqdn)
+    if cached:
+        return cached
+    claim_id = _claim(fqdn, ip) if VT_API_KEY and _claim else None
+    if claim_id is None:
+        return {"status": "not_checked"}
+    status, body, err = _http("GET", VT_DOMAIN_URL.format(fqdn=urllib.parse.quote(fqdn)), headers={"x-apikey": VT_API_KEY})
+    _log_call(claim_id, "virustotal", "domain_report", status, err, fqdn, ip)
+    if status == 404:
+        return {"status": "no_data"}
+    if status != 200:
+        return {"status": "error", "error": err or f"HTTP {status}"}
+    stats = (((body or {}).get("data") or {}).get("attributes") or {}).get("last_analysis_stats") or {}
+    if not sum(int(v or 0) for v in stats.values()):
+        return {"status": "no_data"}
+    out = {"status": "ok", **{k: int(stats.get(k) or 0) for k in ("malicious", "suspicious", "harmless", "undetected")}}
+    _cache_put("vt_domain", fqdn, out)
+    return out
 
 
 # ------------------------------------------------------------

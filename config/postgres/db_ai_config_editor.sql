@@ -70,6 +70,7 @@
 --   fact_api_daily / etl_log                   SELECT (long-term facts, #74)
 --   cyber_sentinel_ai.v_verdicts_ui            SELECT (Verdicts page, #76)
 --   cyber_sentinel_dw.verdict_review           SELECT, INSERT, UPDATE (labels, #79)
+--   cyber_sentinel_dw.eval_*, v_eval_*         SELECT; a test is started with eval_request() (#81)
 --   cyber_sentinel_ai.settings_snapshots       SELECT, INSERT (#141)
 --   cyber_sentinel_ai.settings_presets         SELECT (#140)
 --
@@ -643,6 +644,95 @@ ON CONFLICT (name) DO UPDATE SET sort = EXCLUDED.sort, title = EXCLUDED.title,
     description = EXCLUDED.description, settings = EXCLUDED.settings;
 
 -- ============================================
+-- SECTION 5c: WHAT NEW SETTINGS WOULD CHANGE (#142)
+-- ============================================
+-- Scores the last p_limit checked observables twice with the scoring rules:
+-- with the saved settings and with the proposed ones. Nothing is asked outside
+-- and nothing is stored: the proposed values exist only inside the inner block,
+-- which always ends with an exception and is rolled back.
+-- The AI is not asked either, so e-mails and blocks follow the rule score.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.settings_impact(p_proposed JSONB, p_limit INT DEFAULT 1000)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_rows   JSONB;
+    v_old    JSONB;
+    v_new    JSONB;
+    v_ids    INT[];
+    v_from   TIMESTAMP;
+    v_to     TIMESTAMP;
+    v_result JSONB;
+    q CONSTANT TEXT := $q$
+        WITH s AS (
+            SELECT cyber_sentinel_ai.setting('vt_gate_min_malicious') AS gate, cyber_sentinel_ai.setting('ai_enabled') = 1 AS ai,
+                   cyber_sentinel_ai.setting('email_min_score') AS mail, cyber_sentinel_ai.setting('pihole_block_enabled') = 1 AS ph,
+                   cyber_sentinel_ai.setting('pihole_block_min_vt_malicious') AS ph_vt, cyber_sentinel_ai.setting('pihole_block_min_score') AS ph_score
+        ), r AS (
+            SELECT va.analysis_result_id AS id, va.fqdn, COALESCE(va.vt_malicious, 0) AS mal,
+                   cyber_sentinel_ai.compute_threat_score(cyber_sentinel_ai.score_features(va.fqdn,
+                       -- below the gate the other sources are never asked
+                       CASE WHEN COALESCE(va.vt_malicious, 0) >= s.gate THEN va.evidence
+                            ELSE jsonb_build_object('virustotal', (va.evidence->'virustotal') - 'domain') END, va.analyzed_at)) AS rule,
+                   va.evidence#>>'{threatfox,status}' AS tf
+              FROM cyber_sentinel_ai.verdict_audit va, s WHERE va.analysis_result_id = ANY ($1)
+        )
+        SELECT jsonb_object_agg(r.id, jsonb_build_object('fqdn', r.fqdn, 'mal', r.mal, 'score', (r.rule->>'rule_score')::int,
+                   'ai', s.ai AND r.mal >= s.gate, 'deep', r.mal >= s.gate, 'unknown', r.mal >= s.gate AND r.tf = 'not_checked',
+                   'mail', r.mal >= s.gate AND (r.rule->>'rule_score')::int >= s.mail,
+                   'block', s.ph AND r.mal >= s.ph_vt AND (r.rule->>'rule_score')::int >= s.ph_score
+                            AND NOT (r.rule->>'trusted_infrastructure')::boolean))
+          FROM r, s $q$;
+BEGIN
+    IF p_limit NOT BETWEEN 1 AND 5000 THEN
+        RAISE EXCEPTION 'settings_impact: 1 to 5000 observables';
+    END IF;
+    SELECT array_agg(x.id), min(x.at), max(x.at) INTO v_ids, v_from, v_to
+      FROM (SELECT analysis_result_id AS id, analyzed_at AS at FROM cyber_sentinel_ai.verdict_audit
+             WHERE evidence IS NOT NULL ORDER BY analyzed_at DESC LIMIT p_limit) x;
+    IF v_ids IS NULL THEN
+        RETURN jsonb_build_object('observables', 0);
+    END IF;
+    EXECUTE q INTO v_old USING v_ids;
+    BEGIN
+        UPDATE cyber_sentinel_ai.ai_settings a SET value = (p.value#>>'{}')::numeric
+          FROM jsonb_each(p_proposed) p WHERE p.key = a.key AND a.text_value IS NULL AND jsonb_typeof(p.value) = 'number';
+        EXECUTE q INTO v_new USING v_ids;
+        RAISE EXCEPTION USING ERRCODE = 'CS142';
+    EXCEPTION WHEN SQLSTATE 'CS142' THEN
+        NULL;   -- the proposed values are gone, v_new stays
+    END;
+    WITH d AS (
+        SELECT o.key::int AS id, o.value AS o, v_new->o.key AS n FROM jsonb_each(v_old) o
+    ), changed AS (
+        SELECT * FROM d WHERE (o->'score') <> (n->'score')
+    )
+    SELECT jsonb_build_object(
+        'observables', (SELECT count(*) FROM d), 'from', v_from, 'to', v_to,
+        'days', GREATEST(round(extract(epoch FROM v_to - v_from)::numeric / 86400, 1), 1),
+        'changed', (SELECT count(*) FROM changed),
+        'higher', (SELECT count(*) FROM changed WHERE (n->>'score')::int > (o->>'score')::int),
+        'lower', (SELECT count(*) FROM changed WHERE (n->>'score')::int < (o->>'score')::int),
+        'levels', (SELECT jsonb_agg(jsonb_build_object('score', g, 'old', (SELECT count(*) FROM d WHERE (o->>'score')::int = g),
+                                                       'new', (SELECT count(*) FROM d WHERE (n->>'score')::int = g)) ORDER BY g)
+                     FROM generate_series(1, 5) g),
+        'ai',    (SELECT jsonb_build_object('old', count(*) FILTER (WHERE (o->>'ai')::boolean),    'new', count(*) FILTER (WHERE (n->>'ai')::boolean)) FROM d),
+        'deep',  (SELECT jsonb_build_object('old', count(*) FILTER (WHERE (o->>'deep')::boolean),  'new', count(*) FILTER (WHERE (n->>'deep')::boolean)) FROM d),
+        'mail',  (SELECT jsonb_build_object('old', count(*) FILTER (WHERE (o->>'mail')::boolean),  'new', count(*) FILTER (WHERE (n->>'mail')::boolean)) FROM d),
+        'block', (SELECT jsonb_build_object('old', count(*) FILTER (WHERE (o->>'block')::boolean), 'new', count(*) FILTER (WHERE (n->>'block')::boolean)) FROM d),
+        'unknown', (SELECT count(*) FROM d WHERE (n->>'unknown')::boolean),
+        'examples', (SELECT COALESCE(jsonb_agg(x), '[]') FROM (
+            SELECT n->>'fqdn' AS fqdn, (o->>'mal')::int AS detections, (o->>'score')::int AS old, (n->>'score')::int AS new
+              FROM changed ORDER BY abs((n->>'score')::int - (o->>'score')::int) DESC, (n->>'score')::int DESC, id DESC LIMIT 10) x))
+      INTO v_result;
+    RETURN v_result;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.settings_impact(JSONB, INT) FROM PUBLIC;
+
+-- ============================================
 -- SECTION 6: GRANTS
 -- ============================================
 -- Explicit per object. Nothing is granted on ALL TABLES and no default
@@ -732,6 +822,12 @@ GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
                 cyber_sentinel_dw.fact_dns_daily, cyber_sentinel_dw.fact_api_daily,
                 cyber_sentinel_dw.etl_log
     TO "{{ ai_config_db_user }}";
+-- Gemini usage per prompt version (#143): days from the table, today from the
+-- call log. Prompt tests (#80, #81): read the results, start and stop a test.
+GRANT SELECT ON cyber_sentinel_dw.fact_llm_daily, cyber_sentinel_dw.eval_cases, cyber_sentinel_dw.eval_batches, cyber_sentinel_dw.eval_runs,
+                cyber_sentinel_dw.v_eval_results, cyber_sentinel_dw.v_eval_summary TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_dw.eval_request(TEXT[], INT, TEXT), cyber_sentinel_dw.eval_cancel(INT) TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.settings_impact(JSONB, INT) TO "{{ ai_config_db_user }}";
 -- Labels of the verdict review (#79): add and correct, never delete.
 GRANT SELECT, INSERT, UPDATE ON cyber_sentinel_dw.verdict_review TO "{{ ai_config_db_user }}";
 

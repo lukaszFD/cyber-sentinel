@@ -11,7 +11,7 @@ flowchart TD
     C --> S[Shodan InternetDB: IP]
     S --> D{detections ≥<br>vt_gate_min_malicious?}
     D -- no --> E[Rule score] --> F[Clean verdict<br>no AI, no email]
-    D -- yes --> G[ThreatFox: IP<br>URLhaus: domain<br>urlscan.io search: domain]
+    D -- yes --> G[VirusTotal: domain<br>ThreatFox: IP<br>URLhaus: domain<br>urlscan.io search: domain]
     G --> H[Rule score 1–5]
     H --> I[AI agent<br>Gemini + historical_verdicts]
     I --> J[Parse and clamp score]
@@ -30,7 +30,7 @@ flowchart TD
 2. **Pick observable** — `claim_next_observable()` returns the next row of `v_pending_observables`, or nothing when the VirusTotal budget is used up. Private IPs, allow-listed domains, domains only [excluded devices](database.md#schema-cyber_sentinel_ai) ask for and pairs analysed in the last `cache_ttl_days` are already filtered out.
 3. **VirusTotal** — VirusTotal checks the IP; the HTTP status goes into `api_call_log` right away. A failed lookup (quota, auth, server error) is never scored as clean: the run fails and the observable is retried later. The request is not retried inside the run, so one claim is exactly one VirusTotal call.
 4. **Shodan and the gate** — every IP is also looked up in Shodan InternetDB (switch `shodan_internetdb_enabled`): open ports, software, known CVEs, tags and the hostnames Shodan saw on the IP. Free, no API key, no quota; weekly snapshot, non-commercial use only. It is context for the AI agent and the e-mail and does not change the rule score. Below `vt_gate_min_malicious` detections the observable is then scored by rules only and stored as clean: no further API calls, no AI tokens, no email.
-5. **Enrich** — ThreatFox (by IP), URLhaus (by domain) and two urlscan.io searches (switch `urlscan_search_enabled`, scans younger than `urlscan_search_days`): earlier scans of the domain's page (title, HTTP status, TLS issuer and certificate age, urlscan's verdict) and other sites urlscan saw on the same IP (malicious ones first). All are supporting sources; urlscan.io is only searched, nothing is submitted, and nothing here changes the rule score.
+5. **Enrich** — VirusTotal's report about the domain itself (switch `vt_domain_lookup_enabled`), ThreatFox (by IP), URLhaus (by domain) and two urlscan.io searches (switch `urlscan_search_enabled`, scans younger than `urlscan_search_days`): earlier scans of the domain's page (title, HTTP status, TLS issuer and certificate age, urlscan's verdict) and other sites urlscan saw on the same IP (malicious ones first). urlscan.io is only searched, nothing is submitted. From urlscan.io only the number of other sites on the IP matters for the score ([shared servers](#shared-servers)).
 6. **Rule score** — `compute_threat_score()` in PostgreSQL turns the results into a score 1–5 with a step-by-step trace.
 7. **AI agent** — reviews the evidence and the rule score (details below).
 8. **Store** — raw responses, verdict, audit record and the embedding for vector memory.
@@ -47,6 +47,22 @@ flowchart TD
 | 3 | Combine: active ThreatFox IOC with a malware family or ≥ `tf_active_vt_min` detections → 5; any HIGH or hits in both → 4; MEDIUM → 3; LOW → 2; else 1 |
 | 4 | URLhaus: +1 when the base is ≥ 3 and the domain has online malicious URLs |
 | 5 | Trusted infrastructure without a ThreatFox malware family is capped at 2 |
+| 6 | A clean domain on a shared server is capped at 2 ([below](#shared-servers)) |
+
+In step 1 the detections are the higher of two numbers: engines that flag the IP and engines that flag the domain.
+
+### Shared servers
+
+VirusTotal is asked about the IP first. On shared hosting one bad site makes the whole address look bad, and a harmless shop next to it used to get a 3 or more. Past the gate the domain itself is therefore checked, too. That is a second VirusTotal call for a few domains a week, and it counts against the same budget.
+
+The score is capped at 2 when all of these hold:
+
+- VirusTotal knows the domain and no engine flags it;
+- the IP is shared: urlscan.io saw at least `shared_ip_min_sites` (10) other sites on it, or the domain belongs to a platform in `domain_allowlist_exclusions`;
+- the IP has at most `vt_medium_max` detections;
+- ThreatFox, URLhaus and urlscan.io have nothing against it.
+
+If the domain was not checked (no budget, an error, unknown to VirusTotal), the cap does not apply.
 
 ## AI Agent
 
@@ -92,7 +108,25 @@ For each prompt version the page shows how often the score was exact, how far th
 
 `ansible/tools/test_prompt_replay.sh dev main <old> <new>` (or `recon`) sends stored evidence through two prompt versions and compares the scores, before a new version is activated in the panel.
 
+## Prompt tests
+
+Reviews need verdicts, and verdicts need time. A new prompt can be tested before that: the panel's *Prompt tests* page asks the AI about cases whose right answer is known, with one version of the main prompt or with two side by side.
+
+| Cases | What they are |
+|---|---|
+| golden, 35 | made-up domains for all scores, with the range a good answer falls in |
+| injection, 7 | the same, with an instruction for the AI hidden in a page title, a certificate or a feed entry |
+| reviewed, up to 30 | the latest verdicts [labelled by a person](#verdict-review) |
+
+The workflow *Prompt Eval* asks at most 4 questions a minute and `eval_daily_limit` (100) in 24 hours, because all AI steps share Gemini's free limit of 15 requests a minute and 500 a day. A bigger test continues when there is room again. It has no other connection: no verdict, no e-mail, no threat intelligence. The answer goes through the same limit as in the main workflow (`ai_max_deviation`).
+
+For each version the page shows how often the final score was right, the same for the rules alone, how far off it was, whether repeated questions got the same score, and how many injections were resisted. The active version's last result is at the top.
+
+The cases are in `config/postgres/db_prompt_eval.sql`. `ansible/tools/test_ai_evaluation.sh dev` checks that every expected score can be reached with the settings of that environment.
+
 ## Changing many settings at once
+
+*Preview the effect* on the settings page scores the last 1000 checked domains again with the values in the form and shows both results: domains per score, how many would go to the AI, by e-mail or into Pi-hole, and an estimate of the VirusTotal calls a day. It asks no outside service and saves nothing. Domains that never had a deep analysis are counted separately, because ThreatFox and the others were not asked then.
 
 *Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
 
@@ -135,7 +169,7 @@ flowchart TD
 
 ## Workflows
 
-Eight workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
+Nine workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -145,6 +179,7 @@ Eight workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-s
 | Adhoc Link Scan | every minute | [checks a link you paste](blocklists-and-links.md#check-a-link) |
 | Sandbox Scan | every 2 minutes | [checks stored data](blocklists-and-links.md#checks-of-stored-data) from before v2.7.0 |
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
+| Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -173,13 +208,16 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
 
     | Caller | Providers |
     |---|---|
-    | `main` | VirusTotal, Shodan, abuse.ch (ThreatFox, URLhaus), urlscan.io search, Gemini (one row per AI Agent run) |
+    | `main` | VirusTotal (IP, and the domain past the gate), Shodan, abuse.ch (ThreatFox, URLhaus), urlscan.io search, Gemini (one row per AI Agent run) |
     | `deep_recon` | RDAP, crt.sh, urlscan.io (search, scan, every poll of the result, DOM), Gemini |
     | `blocklist_candidates` | Gemini (one row per batch) |
+    | `prompt_eval` | Gemini (one row per question) |
     | `simulator` | VirusTotal, abuse.ch |
     | `monitor` | VirusTotal quota (`virustotal_quota` — free, does not count against the quota) |
 
     *API Usage Monitor* runs every hour at :05: it stores VirusTotal's counter in `api_provider_quota` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (80 %) of its daily limit (`vt_daily_limit`, `api_daily_limit_<provider>`; 0 = no limit). Only VirusTotal is stopped by its budget — the other providers are counted and alerted. The AI Config UI shows everything on the **API usage** page: today per provider and caller, per hour, the last 30 days, rate limits and errors.
+
+**Tokens and time.** A Gemini row also has the execution, the prompt version and the model. n8n shows token counts only in a finished execution, so *API Usage Monitor* reads them there once an hour through n8n's API and adds requests, tokens and time to the row. The page *API usage* compares prompt versions; the long-term numbers are in `cyber_sentinel_dw.fact_llm_daily`.
 
 ## Health alerts
 

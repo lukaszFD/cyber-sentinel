@@ -107,6 +107,14 @@ INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VA
                                                                                   ('allowlist_enabled',       1,  'pipeline', '1 = domains on domain_allowlist are skipped by v_pending_observables, 0 = allow-list ignored')
     ON CONFLICT (key) DO NOTHING;
 
+-- Shared IPs (#88): VirusTotal is asked for the IP first, so every site of a
+-- shared server gets the detections of its neighbours.
+INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
+    ('vt_domain_lookup_enabled', 1,  'pipeline', 'Past the gate: 1 = ask VirusTotal for the domain too (one more request of the daily budget), 0 = IP detections only'),
+    ('eval_daily_limit',        100, 'pipeline', 'Prompt tests: Gemini questions in 24 hours (dev and prod share the free limit of 500 a day)'),
+    ('shared_ip_min_sites',      10, 'scoring',  'Step 6: an IP counts as shared when urlscan.io saw >= N other sites on it')
+    ON CONFLICT (key) DO NOTHING;
+
 -- Returns one setting; fails loudly on a typo instead of silently using NULL.
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.setting(p_key TEXT)
 RETURNS NUMERIC
@@ -383,10 +391,39 @@ SELECT EXISTS (
 );
 $$;
 
--- Input (built by the workflow):
+-- What compute_threat_score() needs, taken from the evidence of a verdict
+-- (verdict_audit.evidence, or the same object of a running workflow). One
+-- implementation for the workflow, the settings preview (#142) and the
+-- prompt tests (#81), so all of them score alike.
+-- p_at: the moment of the check; "ThreatFox active" is measured from it.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.score_features(p_fqdn TEXT, p_evidence JSONB, p_at TIMESTAMP)
+RETURNS JSONB
+LANGUAGE sql STABLE AS $$
+SELECT jsonb_build_object(
+    'fqdn',                    p_fqdn,
+    'vt_status',               p_evidence#>>'{virustotal,status}',
+    'vt_malicious',            COALESCE((p_evidence#>>'{virustotal,malicious}')::int, 0),
+    'vt_as_owner',             p_evidence#>>'{virustotal,as_owner}',
+    'vt_domain_status',        COALESCE(p_evidence#>>'{virustotal,domain,status}', 'not_checked'),
+    'vt_domain_malicious',     COALESCE((p_evidence#>>'{virustotal,domain,malicious}')::int, 0),
+    'tf_status',               COALESCE(p_evidence#>>'{threatfox,status}', 'not_checked'),
+    'tf_ioc_count',            COALESCE((p_evidence#>>'{threatfox,ioc_count}')::int, 0),
+    'tf_active',               COALESCE((p_evidence#>>'{threatfox,last_seen}')::timestamptz AT TIME ZONE 'UTC'
+                                        >= p_at - make_interval(days => cyber_sentinel_ai.setting('tf_active_days')::int), FALSE),
+    'tf_malware_families',     CASE WHEN jsonb_typeof(p_evidence#>'{threatfox,malware_families}') = 'array'
+                                    THEN p_evidence#>'{threatfox,malware_families}' ELSE '[]'::jsonb END,
+    'uh_status',               COALESCE(p_evidence#>>'{urlhaus,status}', 'not_checked'),
+    'uh_urls_online',          COALESCE((p_evidence#>>'{urlhaus,urls_online}')::int, 0),
+    'urlscan_malicious_scans', COALESCE((p_evidence#>>'{urlscan,malicious_scans}')::int, 0),
+    'ip_other_sites',          COALESCE((p_evidence#>>'{urlscan,same_ip,other_sites}')::int, 0));
+$$;
+
+-- Input: score_features(), or the same keys typed into the simulator:
 --   fqdn, vt_status ('ok'|'no_data'), vt_malicious, vt_as_owner,
+--   vt_domain_status ('ok'|'no_data'|'not_checked'|'error'), vt_domain_malicious,
 --   tf_status ('ok'|'no_data'|'not_checked'|'error'), tf_ioc_count, tf_active,
---   tf_malware_families (array), uh_status (same values as tf_status), uh_urls_online
+--   tf_malware_families (array), uh_status (same values as tf_status), uh_urls_online,
+--   urlscan_malicious_scans, ip_other_sites
 -- Output: rule_score (1-5), levels, flags and a human-readable trace.
 -- Step 3 is evaluated highest rule first (first match wins).
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.compute_threat_score(p JSONB)
@@ -398,7 +435,17 @@ c_low_max    INT := cyber_sentinel_ai.setting('vt_low_max');
     c_noise_max  INT := cyber_sentinel_ai.setting('vt_big_player_noise_max');
     c_tf_vt_min  INT := cyber_sentinel_ai.setting('tf_active_vt_min');
 
-    v_mal        INT     := COALESCE((p->>'vt_malicious')::int, 0);
+    c_shared_min INT := cyber_sentinel_ai.setting('shared_ip_min_sites');
+
+    v_ip_mal     INT     := COALESCE((p->>'vt_malicious')::int, 0);
+    v_dom_known  BOOLEAN := COALESCE(p->>'vt_domain_status', 'not_checked') = 'ok';
+    v_dom_mal    INT     := COALESCE((p->>'vt_domain_malicious')::int, 0);
+    -- Detections of the domain itself count when there are more of them.
+    v_mal        INT     := CASE WHEN v_dom_known THEN GREATEST(v_ip_mal, v_dom_mal) ELSE v_ip_mal END;
+    v_shared     BOOLEAN := COALESCE((p->>'ip_other_sites')::int, 0) >= c_shared_min
+                            OR EXISTS (SELECT 1 FROM cyber_sentinel_ai.domain_allowlist_exclusions e
+                                       WHERE e.domain = ANY (cyber_sentinel_ai.domain_suffixes(p->>'fqdn')));
+    v_shared_cap BOOLEAN := FALSE;
     v_big        BOOLEAN := cyber_sentinel_ai.is_trusted_infrastructure(p->>'vt_as_owner', p->>'fqdn');
     v_tf_status  TEXT    := COALESCE(p->>'tf_status', 'not_checked');
     v_tf_listed  BOOLEAN := COALESCE((p->>'tf_ioc_count')::int, 0) > 0;
@@ -415,6 +462,10 @@ c_low_max    INT := cyber_sentinel_ai.setting('vt_low_max');
     v_cap        BOOLEAN := FALSE;
     v_trace      TEXT[]  := ARRAY[]::TEXT[];
 BEGIN
+    IF v_dom_known AND v_dom_mal > v_ip_mal THEN
+        v_trace := v_trace || format('Step 1: %s engines flag the domain itself, %s the IP -> the domain counts', v_dom_mal, v_ip_mal);
+    END IF;
+
     -- Step 1: VirusTotal (PRIMARY)
     IF COALESCE(p->>'vt_status', 'no_data') <> 'ok' THEN
         v_vt_level := 'CLEAN';
@@ -499,6 +550,21 @@ ELSE
         v_trace := v_trace || format('Step 5: cap not applied (trusted infrastructure: %s)', CASE WHEN v_big THEN 'yes' ELSE 'no' END);
 END IF;
 
+    -- Step 6: the IP is flagged, the domain is not, and many unrelated sites
+    -- share the IP: the detections are about a neighbour. Only up to the MEDIUM
+    -- level, and only when no other source has anything against the domain.
+    IF v_score > 2 AND v_shared AND v_dom_known AND v_dom_mal = 0 AND v_ip_mal <= c_medium_max
+       AND NOT v_tf_listed AND NOT v_uh_active
+       AND COALESCE((p->>'urlscan_malicious_scans')::int, 0) = 0 THEN
+        v_score := 2;
+        v_shared_cap := TRUE;
+        v_trace := v_trace || 'Step 6: only the shared IP is flagged, the domain itself is clean -> capped at 2'::text;
+    ELSIF v_score > 2 THEN
+        v_trace := v_trace || format('Step 6: shared-IP cap not applied (shared IP: %s, domain record: %s)',
+            CASE WHEN v_shared THEN 'yes' ELSE 'no' END,
+            CASE WHEN NOT v_dom_known THEN 'none' WHEN v_dom_mal = 0 THEN 'clean' ELSE v_dom_mal || ' malicious' END);
+    END IF;
+
 RETURN jsonb_build_object(
         'rule_score',             v_score,
         'base_score',             v_base,
@@ -507,6 +573,7 @@ RETURN jsonb_build_object(
         'trusted_infrastructure', v_big,
         'urlhaus_bonus_applied',  v_uh_bonus,
         'trusted_cap_applied',    v_cap,
+        'shared_ip_cap_applied',  v_shared_cap,
         'trace',                  to_jsonb(v_trace)
        );
 END
@@ -1099,6 +1166,18 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.api_call_log (
     dns_query_id  INT,
     PRIMARY KEY (id, called_at)
 ) PARTITION BY RANGE (called_at);
+-- Gemini usage (#143). A workflow cannot see the token counts of its own run,
+-- so a call is logged with its execution id and the API Usage Monitor reads
+-- the counts from the finished execution (llm_usage_open / llm_usage_record).
+--   requests    requests behind this row: an AI Agent run is up to 5, plus retries
+--   latency_ms  time spent waiting for the model
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS execution_id   VARCHAR(40);
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS prompt_version VARCHAR(20);
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS ai_model       VARCHAR(100);
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS requests       INT NOT NULL DEFAULT 1;
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS tokens_in      INT;
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS tokens_out     INT;
+ALTER TABLE cyber_sentinel_ai.api_call_log ADD COLUMN IF NOT EXISTS latency_ms     INT;
 CREATE INDEX IF NOT EXISTS idx_api_call_log_provider
     ON cyber_sentinel_ai.api_call_log (provider, called_at DESC);
 CREATE INDEX IF NOT EXISTS idx_api_call_log_vt_pair
@@ -1299,16 +1378,64 @@ RETURNS INT
 LANGUAGE sql AS $$
 WITH ins AS (
     INSERT INTO cyber_sentinel_ai.api_call_log
-        (provider, caller, endpoint, outcome, http_status, message, fqdn, observable_ip)
+        (provider, caller, endpoint, outcome, http_status, message, fqdn, observable_ip,
+         execution_id, prompt_version, ai_model)
     SELECT lower(x->>'provider'), LEFT(COALESCE(x->>'caller', 'unknown'), 30), LEFT(x->>'endpoint', 40),
            cyber_sentinel_ai.api_outcome((x->>'http_status')::int),
            (x->>'http_status')::int, LEFT(x->>'message', 500),
-           lower(x->>'fqdn'), x->>'observable_ip'
+           lower(x->>'fqdn'), x->>'observable_ip',
+           LEFT(x->>'execution_id', 40), LEFT(x->>'prompt_version', 20), LEFT(x->>'ai_model', 100)
     FROM jsonb_array_elements(COALESCE(p_calls, '[]'::jsonb)) x
     WHERE COALESCE(x->>'provider', '') <> ''
     RETURNING 1
 )
 SELECT count(*)::int FROM ins;
+$$;
+
+-- Finished executions whose Gemini calls have no token counts yet. n8n keeps
+-- executions for 14 days; one that cannot be read is tried for a day.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.llm_usage_open(p_limit INT DEFAULT 100)
+RETURNS TABLE (execution_id TEXT)
+LANGUAGE sql STABLE AS $$
+SELECT l.execution_id::text
+FROM cyber_sentinel_ai.api_call_log l
+WHERE l.provider = 'gemini' AND l.execution_id IS NOT NULL AND l.tokens_in IS NULL
+  AND l.called_at BETWEEN now() - interval '1 day' AND now() - interval '1 minute'
+GROUP BY l.execution_id
+ORDER BY min(l.called_at)
+LIMIT p_limit;
+$$;
+
+-- [{execution_id, runs: [{requests, tokens_in, tokens_out, latency_ms}, ...]}, ...]
+-- The n-th run belongs to the n-th logged call of the execution (a prompt test
+-- or a blocklist run logs several); runs that are left over count for the last
+-- call, so the sums are right. An execution without a run is stored as 0.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.llm_usage_record(p_usage JSONB)
+RETURNS INT
+LANGUAGE sql AS $$
+WITH u AS (
+    SELECT x->>'execution_id' AS execution_id, x->'runs' AS runs
+    FROM jsonb_array_elements(COALESCE(p_usage, '[]'::jsonb)) x
+), l AS (
+    SELECT c.id, c.called_at, c.execution_id,
+           row_number() OVER (PARTITION BY c.execution_id ORDER BY c.called_at, c.id) AS pos,
+           count(*)     OVER (PARTITION BY c.execution_id)                            AS n
+    FROM cyber_sentinel_ai.api_call_log c JOIN u ON u.execution_id = c.execution_id
+    WHERE c.provider = 'gemini' AND c.called_at > now() - interval '2 days'
+), t AS (
+    SELECT l.id, l.called_at, sum((r.v->>'requests')::int) AS requests, sum((r.v->>'tokens_in')::int) AS tokens_in,
+           sum((r.v->>'tokens_out')::int) AS tokens_out, sum((r.v->>'latency_ms')::int) AS latency_ms
+    FROM l JOIN u USING (execution_id)
+    LEFT JOIN LATERAL jsonb_array_elements(u.runs) WITH ORDINALITY AS r(v, k) ON LEAST(r.k, l.n) = l.pos
+    GROUP BY l.id, l.called_at
+), upd AS (
+    UPDATE cyber_sentinel_ai.api_call_log c
+    SET requests = GREATEST(COALESCE(t.requests, 1), 1), tokens_in = COALESCE(t.tokens_in, 0),
+        tokens_out = COALESCE(t.tokens_out, 0), latency_ms = t.latency_ms
+    FROM t WHERE c.id = t.id AND c.called_at = t.called_at AND c.tokens_in IS NULL
+    RETURNING 1
+)
+SELECT count(*)::int FROM upd;
 $$;
 
 -- VirusTotal call outside the main workflow (AI config UI simulator).
@@ -1337,6 +1464,32 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION cyber_sentinel_ai.api_claim(TEXT, TEXT, TEXT) FROM PUBLIC;
+
+-- VirusTotal domain report of the main workflow (#88), asked only past the
+-- gate. Same lock and budget as the other claims; NULL = no request now, the
+-- verdict is then scored from the IP alone. The result is logged with
+-- api_call_result(), like the IP report.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.claim_domain_report(p_fqdn TEXT, p_observable_ip TEXT)
+RETURNS BIGINT
+LANGUAGE plpgsql AS $$
+DECLARE
+    b    cyber_sentinel_ai.v_vt_budget;
+    v_id BIGINT;
+BEGIN
+    IF cyber_sentinel_ai.setting('vt_domain_lookup_enabled') <> 1 THEN
+        RETURN NULL;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('cyber_sentinel_ai.claim_next_observable'));
+    SELECT * INTO b FROM cyber_sentinel_ai.v_vt_budget;
+    IF b.used_last_minute >= b.per_minute_limit OR b.remaining_today <= b.reserve THEN
+        RETURN NULL;
+    END IF;
+    INSERT INTO cyber_sentinel_ai.api_call_log (provider, caller, endpoint, outcome, fqdn, observable_ip)
+    VALUES ('virustotal', 'main', 'domain_report', 'claimed', p_fqdn, p_observable_ip)
+    RETURNING id INTO v_id;
+    RETURN v_id;
+END
+$$;
 
 -- Result of a call claimed with api_claim(), or a logged call of a provider
 -- without budget from the UI (p_id NULL inserts a new row).
@@ -1382,7 +1535,7 @@ WITH t AS (
     SELECT date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day_start
 ), loc AS (
     SELECT l.provider,
-           count(*)                                            AS calls,
+           sum(l.requests)                                     AS calls,
            count(*) FILTER (WHERE l.outcome = 'rate_limited')  AS rate_limited,
            count(*) FILTER (WHERE l.outcome = 'error')         AS errors,
            count(*) FILTER (WHERE l.outcome = 'claimed')       AS open_claims
@@ -1429,8 +1582,8 @@ CREATE OR REPLACE VIEW cyber_sentinel_ai.v_api_usage_daily AS
 SELECT (l.called_at AT TIME ZONE 'UTC')::date                       AS day,
        l.provider,
        l.caller,
-       count(*)::int                                                AS calls,
-       count(*) FILTER (WHERE l.outcome IN ('ok', 'no_data'))::int  AS ok,
+       sum(l.requests)::int                                         AS calls,
+       (sum(l.requests) FILTER (WHERE l.outcome IN ('ok', 'no_data')))::int AS ok,
        count(*) FILTER (WHERE l.outcome = 'rate_limited')::int      AS rate_limited,
        count(*) FILTER (WHERE l.outcome IN ('error', 'claimed'))::int AS failed
 FROM cyber_sentinel_ai.api_call_log l

@@ -16,7 +16,7 @@
 #
 # Checks (exit code = number of failed checks)
 #   N1  every page URL answers HTTP 200 and shows the side menu with the
-#       groups Monitor, Configure, Lists, Tools in this order (15 items)
+#       groups Monitor, Configure, Lists, Tools in this order (16 items)
 #   N2  exactly one menu item is active on every page, and it is the right
 #       one (sub-pages included: prompt edit/diff/new, recon prompt,
 #       blocklist patterns/prompt, verdict detail)
@@ -92,14 +92,14 @@ for url, want in pages.items():
     nav = nav_of(html)
     heads = re.findall(r'<div class="nav-group-title">([^<]+)</div>', nav)
     items = re.findall(r'<a class="nav-item[^"]*"', nav)
-    if r.status_code != 200 or heads != GROUPS or len(items) != 15:
+    if r.status_code != 200 or heads != GROUPS or len(items) != 16:
         bad1.append(f"{url}:{r.status_code}/{heads}/{len(items)}")
     act = re.findall(r'<a class="nav-item[^"]*"[^>]*aria-current="page"[^>]*>(.*?)</a>', nav, re.S)
     labels = [" ".join(strip(a).split()) for a in act]
     labels = [re.sub(r"\s*\d+$", "", l) for l in labels]  # drop a badge number
     if labels != [want]:
         bad2.append(f"{url}:{labels}")
-ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 15 items" + (f"; bad {bad1}" if bad1 else ""))
+ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 16 items" + (f"; bad {bad1}" if bad1 else ""))
 ok("N2", not bad2, f"one right active item on {len(pages)} pages" + (f"; bad {bad2}" if bad2 else ""))
 
 # N3: conflict badge

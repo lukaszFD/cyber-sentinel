@@ -207,6 +207,47 @@
         status.classList.toggle("dirty", n > 0);
       }
     };
+    // #142: what the values in the form would have changed on recent domains.
+    var impactBox = document.getElementById("settings-impact"), impactBtn = document.querySelector("[data-impact-button]");
+    if (impactBox && impactBtn) {
+      var cells = function (tag, values) {
+        var tr = document.createElement("tr");
+        values.forEach(function (v, i) {
+          var c = document.createElement(tag === "th" && i === 0 ? "th" : "td");
+          c.textContent = v; tr.appendChild(c);
+        });
+        return tr;
+      };
+      var showImpact = function (r) {
+        var intro = impactBox.querySelector("[data-impact-intro]"), rows = impactBox.querySelector("[data-impact-rows]");
+        var notes = impactBox.querySelector("[data-impact-notes]"), ex = impactBox.querySelector("[data-impact-examples]");
+        rows.textContent = ""; notes.textContent = ""; ex.querySelector("tbody").textContent = "";
+        rows.parentNode.hidden = true; ex.hidden = true; impactBox.hidden = false;
+        if (r.error) { intro.textContent = r.error; return; }
+        if (!r.observables) { intro.textContent = "No checked domains yet, so there is nothing to compare."; return; }
+        intro.textContent = "The last " + r.observables + " checked domains (" + r.days + " days), scored again with the rules only. " +
+          "Nothing was looked up, sent or saved; the AI may still move a score.";
+        rows.parentNode.hidden = false;
+        r.levels.forEach(function (l) { rows.appendChild(cells("th", ["Score " + l.score, l.old, l.new])); });
+        [["Sent to the AI", r.ai], ["E-mails", r.mail], ["Blocked in Pi-hole", r.block]].forEach(function (x) {
+          rows.appendChild(cells("th", [x[0], x[1].old, x[1].new]));
+        });
+        if (r.vt) rows.appendChild(cells("th", ["VirusTotal checks a day (estimate, limit " + r.vt.limit + ")", r.vt.old, r.vt.new]));
+        var note = function (t) { var li = document.createElement("li"); li.textContent = t; notes.appendChild(li); };
+        note(r.changed ? r.changed + " domains get another score: " + r.higher + " higher, " + r.lower + " lower." : "No score changes.");
+        if (r.unknown) note(r.unknown + " of them never had a deep analysis. ThreatFox, URLhaus and the domain check were not asked then and could still change their score.");
+        r.examples.forEach(function (e) { ex.querySelector("tbody").appendChild(cells("td", [e.fqdn, e.detections, e.old, e.new])); });
+        ex.hidden = !r.examples.length;
+      };
+      impactBtn.addEventListener("click", function () {
+        impactBtn.disabled = true;
+        fetch(impactBox.dataset.impactUrl, { method: "POST", body: new FormData(sform), credentials: "same-origin" })
+          .then(function (resp) { return resp.json(); })
+          .catch(function () { return { error: "The preview is not available right now." }; })
+          .then(function (r) { showImpact(r); impactBtn.disabled = false; impactBox.scrollIntoView({ block: "nearest" }); });
+      });
+    }
+
     // A quick fix fills its values, then goes through the same review and save.
     document.querySelectorAll("button[data-fix]").forEach(function (btn) {
       btn.addEventListener("click", function (e) {

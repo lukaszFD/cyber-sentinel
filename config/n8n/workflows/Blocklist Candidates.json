@@ -337,7 +337,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Collect API calls\n// One Gemini request per classified batch for cyber_sentinel_ai.api_call_log\n// (usage page, alerts).\n// Mode: Run Once for All Items.\n\nconst CALLER = 'blocklist_candidates';\nconst calls = $('Validate classifications').all().map((i) => ({\n  provider: 'gemini',\n  caller: CALLER,\n  endpoint: 'classifier',\n  http_status: i.json.ai_error ? null : 200,\n  message: i.json.ai_error ? String(i.json.ai_error).slice(0, 300) : null,\n}));\nreturn [{ json: { calls } }];\n"
+        "jsCode": "// Collect API calls\n// One Gemini request per classified batch for cyber_sentinel_ai.api_call_log\n// (usage page, alerts).\n// Mode: Run Once for All Items.\n\nconst CALLER = 'blocklist_candidates';\nconst config = $('Load blocklist configuration').first().json;\nconst calls = $('Validate classifications').all().map((i) => ({\n  provider: 'gemini',\n  caller: CALLER,\n  endpoint: 'classifier',\n  http_status: i.json.ai_error ? null : 200,\n  message: i.json.ai_error ? String(i.json.ai_error).slice(0, 300) : null,\n  // The API Usage Monitor adds the token counts by execution id (#143).\n  execution_id: $execution.id,\n  prompt_version: config.prompt_version,\n  ai_model: config.settings.ai_model,\n}));\nreturn [{ json: { calls } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

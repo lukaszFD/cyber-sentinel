@@ -257,7 +257,7 @@
       "type": "n8n-nodes-hashi-vault.hashiCorpVault",
       "typeVersion": 1,
       "position": [
-        3000,
+        4200,
         140
       ],
       "id": "7372b70a-91a8-5c22-9011-0631d1885155",
@@ -298,7 +298,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3240,
+        4440,
         140
       ],
       "id": "e4a6e6e8-31dc-5bb7-ad6c-9909c5fefaf0",
@@ -343,7 +343,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3480,
+        4680,
         140
       ],
       "id": "c3884334-cf4a-512e-ab41-56cd8891b93a",
@@ -355,12 +355,12 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Data reduction - abuse.ch (SUPPORTING sources: ThreatFox + URLhaus)\n// Adds compact ThreatFox and URLhaus evidence to the record and builds the\n// `features` object consumed by cyber_sentinel_ai.compute_threat_score().\n// A failed lookup never stops the pipeline: it is recorded as status \"error\"\n// and the scoring trace shows it.\n// Mode: Run Once for Each Item.\n\nconst record = $('VirusTotal detections ≥ threshold?').item.json.record;\nconst settings = $('Load AI configuration').first().json.settings;\nconst tfRes = $('Abuse.CH_ThreatFox request').item.json;\nconst uhRes = $json; // Abuse.CH_URLHaus request\nconst obs = record.observable;\n\n// Normalises an HTTP node result (full response, or the error output).\nfunction httpOutcome(res) {\n  if (!res || res.error) return { ok: false, error: String(res?.error?.message || res?.error || 'request failed') };\n  if (res.statusCode !== 200) return { ok: false, error: `HTTP ${res.statusCode}` };\n  let body = res.body;\n  if (typeof body === 'string') {\n    try { body = JSON.parse(body); } catch (e) { return { ok: false, error: 'non-JSON response' }; }\n  }\n  return body && typeof body === 'object' ? { ok: true, body } : { ok: false, error: 'empty response' };\n}\n\n// Host part of any ThreatFox IOC type: \"ip:port\", domain or URL.\nfunction iocHost(ioc) {\n  try {\n    return new URL(String(ioc).includes('://') ? ioc : `http://${ioc}`).hostname.toLowerCase();\n  } catch (e) {\n    return null;\n  }\n}\n\n// abuse.ch timestamps look like \"2026-09-01 10:11:12 UTC\".\nfunction parseAbuseDate(value) {\n  if (typeof value !== 'string' || !value) return null;\n  const d = new Date(value.replace(' UTC', 'Z').replace(' ', 'T'));\n  return Number.isNaN(d.getTime()) ? null : d;\n}\n\n// URLs are untrusted data: defang them for the prompt and the e-mail.\nconst defang = (url) => String(url).replace(/^http/i, 'hxxp').replace(/\\./g, '[.]');\n\nfunction countTop(values, limit) {\n  const counts = {};\n  for (const v of values) {\n    const key = String(v || '').trim().toLowerCase();\n    if (key) counts[key] = (counts[key] || 0) + 1;\n  }\n  return Object.entries(counts)\n    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))\n    .slice(0, limit)\n    .map(([value, count]) => ({ value, count }));\n}\n\n// ---------- ThreatFox (searched by IP) ----------\nconst tfHttp = httpOutcome(tfRes);\nlet threatfox;\nif (!tfHttp.ok) {\n  threatfox = { status: 'error', error: tfHttp.error };\n} else if (tfHttp.body.query_status === 'no_result') {\n  threatfox = { status: 'no_data' };\n} else if (tfHttp.body.query_status !== 'ok') {\n  threatfox = { status: 'error', error: `query_status=${tfHttp.body.query_status}` };\n} else {\n  // The search matches substrings (1.2.3.4 also finds 1.2.3.45:80), and an exact\n  // search would miss \"ip:port\" C2 entries - so keep IOCs whose host is the IP.\n  const iocs = (Array.isArray(tfHttp.body.data) ? tfHttp.body.data : [])\n    .filter((d) => iocHost(d.ioc) === String(obs.observable_ip).toLowerCase());\n  if (iocs.length === 0) {\n    threatfox = { status: 'no_data' };\n  } else {\n    const cutoff = Date.now() - Number(settings.tf_active_days) * 86400000;\n    const seen = iocs.map((d) => parseAbuseDate(d.last_seen) || parseAbuseDate(d.first_seen)).filter(Boolean);\n    threatfox = {\n      status: 'ok',\n      ioc_count: iocs.length,\n      active: seen.some((d) => d.getTime() >= cutoff),\n      // \"Unknown malware\" is a ThreatFox placeholder, not an identified family.\n      malware_families: [...new Set(iocs.map((d) => d.malware_printable).filter((m) => m && !/^unknown/i.test(m)))],\n      threat_types: [...new Set(iocs.map((d) => d.threat_type).filter(Boolean))],\n      max_confidence: Math.max(...iocs.map((d) => Number(d.confidence_level) || 0)),\n      last_seen: seen.length ? new Date(Math.max(...seen)).toISOString() : null,\n      tags: countTop(iocs.flatMap((d) => d.tags || []), 10),\n      iocs: iocs.slice(0, 10).map((d) => ({\n        ioc: defang(d.ioc),\n        threat_type: d.threat_type || null,\n        malware: d.malware_printable || null,\n        confidence: Number(d.confidence_level) || 0,\n        first_seen: d.first_seen || null,\n        last_seen: d.last_seen || null,\n      })),\n    };\n  }\n}\n\n// ---------- URLhaus (searched by domain - URLs are hosted on names) ----------\nconst uhHttp = httpOutcome(uhRes);\nlet urlhaus;\nif (!uhHttp.ok) {\n  urlhaus = { status: 'error', error: uhHttp.error };\n} else if (uhHttp.body.query_status === 'no_results') {\n  urlhaus = { status: 'no_data' };\n} else if (uhHttp.body.query_status !== 'ok') {\n  urlhaus = { status: 'error', error: `query_status=${uhHttp.body.query_status}` };\n} else {\n  const urls = Array.isArray(uhHttp.body.urls) ? uhHttp.body.urls : [];\n  const online = urls.filter((u) => u.url_status === 'online');\n  urlhaus = {\n    status: 'ok',\n    url_count: Number(uhHttp.body.url_count) || urls.length,\n    urls_online: online.length,\n    threats: countTop(urls.map((u) => u.threat), 5),\n    tags: countTop(urls.flatMap((u) => u.tags || []), 10),\n    blacklists: uhHttp.body.blacklists || null,\n    online_samples: online.slice(0, 5).map((u) => ({ url: defang(u.url), threat: u.threat || null })),\n    reference: uhHttp.body.urlhaus_reference || null,\n  };\n}\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      threatfox,\n      urlhaus,\n      features: {\n        fqdn: obs.fqdn,\n        vt_status: record.vt.status,\n        vt_malicious: record.vt.malicious,\n        vt_as_owner: record.vt.as_owner,\n        tf_status: threatfox.status,\n        tf_ioc_count: threatfox.ioc_count || 0,\n        tf_active: threatfox.active === true,\n        tf_malware_families: threatfox.malware_families || [],\n        uh_status: urlhaus.status,\n        uh_urls_online: urlhaus.urls_online || 0,\n      },\n      raw: [\n        ...record.raw,\n        { source: 'Abuse_ThreatFox', resource: obs.observable_ip, payload: tfHttp.ok ? tfHttp.body : null },\n        { source: 'Abuse_URLhaus', resource: obs.fqdn, payload: uhHttp.ok ? uhHttp.body : null },\n      ],\n    },\n  },\n};\n"
+        "jsCode": "// Data reduction - abuse.ch (SUPPORTING sources: ThreatFox + URLhaus)\n// Adds compact ThreatFox and URLhaus evidence to the record.\n// A failed lookup never stops the pipeline: it is recorded as status \"error\"\n// and the scoring trace shows it.\n// Mode: Run Once for Each Item.\n\nconst record = $('Data reduction - VirusTotal domain').item.json.record;\nconst settings = $('Load AI configuration').first().json.settings;\nconst tfRes = $('Abuse.CH_ThreatFox request').item.json;\nconst uhRes = $json; // Abuse.CH_URLHaus request\nconst obs = record.observable;\n\n// Normalises an HTTP node result (full response, or the error output).\nfunction httpOutcome(res) {\n  if (!res || res.error) return { ok: false, error: String(res?.error?.message || res?.error || 'request failed') };\n  if (res.statusCode !== 200) return { ok: false, error: `HTTP ${res.statusCode}` };\n  let body = res.body;\n  if (typeof body === 'string') {\n    try { body = JSON.parse(body); } catch (e) { return { ok: false, error: 'non-JSON response' }; }\n  }\n  return body && typeof body === 'object' ? { ok: true, body } : { ok: false, error: 'empty response' };\n}\n\n// Host part of any ThreatFox IOC type: \"ip:port\", domain or URL.\nfunction iocHost(ioc) {\n  try {\n    return new URL(String(ioc).includes('://') ? ioc : `http://${ioc}`).hostname.toLowerCase();\n  } catch (e) {\n    return null;\n  }\n}\n\n// abuse.ch timestamps look like \"2026-09-01 10:11:12 UTC\".\nfunction parseAbuseDate(value) {\n  if (typeof value !== 'string' || !value) return null;\n  const d = new Date(value.replace(' UTC', 'Z').replace(' ', 'T'));\n  return Number.isNaN(d.getTime()) ? null : d;\n}\n\n// URLs are untrusted data: defang them for the prompt and the e-mail.\nconst defang = (url) => String(url).replace(/^http/i, 'hxxp').replace(/\\./g, '[.]');\n\nfunction countTop(values, limit) {\n  const counts = {};\n  for (const v of values) {\n    const key = String(v || '').trim().toLowerCase();\n    if (key) counts[key] = (counts[key] || 0) + 1;\n  }\n  return Object.entries(counts)\n    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))\n    .slice(0, limit)\n    .map(([value, count]) => ({ value, count }));\n}\n\n// ---------- ThreatFox (searched by IP) ----------\nconst tfHttp = httpOutcome(tfRes);\nlet threatfox;\nif (!tfHttp.ok) {\n  threatfox = { status: 'error', error: tfHttp.error };\n} else if (tfHttp.body.query_status === 'no_result') {\n  threatfox = { status: 'no_data' };\n} else if (tfHttp.body.query_status !== 'ok') {\n  threatfox = { status: 'error', error: `query_status=${tfHttp.body.query_status}` };\n} else {\n  // The search matches substrings (1.2.3.4 also finds 1.2.3.45:80), and an exact\n  // search would miss \"ip:port\" C2 entries - so keep IOCs whose host is the IP.\n  const iocs = (Array.isArray(tfHttp.body.data) ? tfHttp.body.data : [])\n    .filter((d) => iocHost(d.ioc) === String(obs.observable_ip).toLowerCase());\n  if (iocs.length === 0) {\n    threatfox = { status: 'no_data' };\n  } else {\n    const cutoff = Date.now() - Number(settings.tf_active_days) * 86400000;\n    const seen = iocs.map((d) => parseAbuseDate(d.last_seen) || parseAbuseDate(d.first_seen)).filter(Boolean);\n    threatfox = {\n      status: 'ok',\n      ioc_count: iocs.length,\n      active: seen.some((d) => d.getTime() >= cutoff),\n      // \"Unknown malware\" is a ThreatFox placeholder, not an identified family.\n      malware_families: [...new Set(iocs.map((d) => d.malware_printable).filter((m) => m && !/^unknown/i.test(m)))],\n      threat_types: [...new Set(iocs.map((d) => d.threat_type).filter(Boolean))],\n      max_confidence: Math.max(...iocs.map((d) => Number(d.confidence_level) || 0)),\n      last_seen: seen.length ? new Date(Math.max(...seen)).toISOString() : null,\n      tags: countTop(iocs.flatMap((d) => d.tags || []), 10),\n      iocs: iocs.slice(0, 10).map((d) => ({\n        ioc: defang(d.ioc),\n        threat_type: d.threat_type || null,\n        malware: d.malware_printable || null,\n        confidence: Number(d.confidence_level) || 0,\n        first_seen: d.first_seen || null,\n        last_seen: d.last_seen || null,\n      })),\n    };\n  }\n}\n\n// ---------- URLhaus (searched by domain - URLs are hosted on names) ----------\nconst uhHttp = httpOutcome(uhRes);\nlet urlhaus;\nif (!uhHttp.ok) {\n  urlhaus = { status: 'error', error: uhHttp.error };\n} else if (uhHttp.body.query_status === 'no_results') {\n  urlhaus = { status: 'no_data' };\n} else if (uhHttp.body.query_status !== 'ok') {\n  urlhaus = { status: 'error', error: `query_status=${uhHttp.body.query_status}` };\n} else {\n  const urls = Array.isArray(uhHttp.body.urls) ? uhHttp.body.urls : [];\n  const online = urls.filter((u) => u.url_status === 'online');\n  urlhaus = {\n    status: 'ok',\n    url_count: Number(uhHttp.body.url_count) || urls.length,\n    urls_online: online.length,\n    threats: countTop(urls.map((u) => u.threat), 5),\n    tags: countTop(urls.flatMap((u) => u.tags || []), 10),\n    blacklists: uhHttp.body.blacklists || null,\n    online_samples: online.slice(0, 5).map((u) => ({ url: defang(u.url), threat: u.threat || null })),\n    reference: uhHttp.body.urlhaus_reference || null,\n  };\n}\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      threatfox,\n      urlhaus,\n      raw: [\n        ...record.raw,\n        { source: 'Abuse_ThreatFox', resource: obs.observable_ip, payload: tfHttp.ok ? tfHttp.body : null },\n        { source: 'Abuse_URLhaus', resource: obs.fqdn, payload: uhHttp.ok ? uhHttp.body : null },\n      ],\n    },\n  },\n};\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3720,
+        4920,
         140
       ],
       "id": "99f74541-5fc9-59dc-9cba-438108dd2219",
@@ -394,7 +394,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3960,
+        5160,
         140
       ],
       "id": "88e406de-9e32-5714-a22f-a1244d11c727",
@@ -408,7 +408,7 @@
       "type": "n8n-nodes-hashi-vault.hashiCorpVault",
       "typeVersion": 1,
       "position": [
-        4200,
+        5400,
         140
       ],
       "id": "d59a5af9-95e1-560a-a19e-e954fb4ac78e",
@@ -459,7 +459,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        4440,
+        5640,
         140
       ],
       "id": "61aef942-d2a8-5627-af35-4505ee675ff5",
@@ -507,7 +507,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        4680,
+        5880,
         140
       ],
       "id": "d46c8e91-1c60-59ef-b85a-0c138a9d28fc",
@@ -525,7 +525,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4920,
+        6120,
         140
       ],
       "id": "bc3e3ef3-919a-5f3a-9bb2-1797909e04de",
@@ -539,7 +539,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4920,
+        6120,
         340
       ],
       "id": "744c481a-9112-51a3-ae11-dd16f67488fd",
@@ -548,12 +548,12 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Supporting sources not checked\n// VirusTotal detections are below the gate, so ThreatFox, URLhaus and\n// urlscan.io are not queried. The record gets the same `features` shape as the enriched path,\n// so \"Compute rule-based score\" works identically for both branches.\n// Mode: Run Once for Each Item.\n\nconst record = $json.record;\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      threatfox: { status: 'not_checked' },\n      urlhaus: { status: 'not_checked' },\n      urlscan: { status: 'not_checked' },\n      features: {\n        fqdn: record.observable.fqdn,\n        vt_status: record.vt.status,\n        vt_malicious: record.vt.malicious,\n        vt_as_owner: record.vt.as_owner,\n        tf_status: 'not_checked',\n        uh_status: 'not_checked',\n      },\n    },\n  },\n};\n"
+        "jsCode": "// Supporting sources not checked\n// VirusTotal detections are below the gate, so ThreatFox, URLhaus and\n// urlscan.io are not queried.\n// Mode: Run Once for Each Item.\n\nconst record = $json.record;\n\nreturn {\n  json: {\n    record: {\n      ...record,\n      threatfox: { status: 'not_checked' },\n      urlhaus: { status: 'not_checked' },\n      urlscan: { status: 'not_checked' },\n    },\n  },\n};\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4920,
+        6120,
         540
       ],
       "id": "39d7d52b-4de8-5342-9e68-be2b2b1b7121",
@@ -562,7 +562,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "-- Deterministic scoring rules (steps 1-5); thresholds live in cyber_sentinel_ai.ai_settings.\nSELECT $1::jsonb || jsonb_build_object(\n           'rule', cyber_sentinel_ai.compute_threat_score($1::jsonb -> 'features')\n       ) AS record;",
+        "query": "-- Deterministic scoring rules (steps 1-6); thresholds live in cyber_sentinel_ai.ai_settings.\nSELECT r || jsonb_build_object('rule', cyber_sentinel_ai.compute_threat_score(\n           cyber_sentinel_ai.score_features(r->'observable'->>'fqdn', jsonb_build_object(\n               'virustotal', r->'vt', 'threatfox', r->'threatfox', 'urlhaus', r->'urlhaus', 'urlscan', r->'urlscan'),\n               (now() AT TIME ZONE 'UTC')::timestamp))) AS record\nFROM (SELECT $1::jsonb AS r) x;",
         "options": {
           "queryReplacement": "={{ [ $json.record ] }}"
         }
@@ -570,7 +570,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        5280,
+        6480,
         100
       ],
       "id": "8cb1cf9b-93a5-58d9-8368-4dd9abac3235",
@@ -610,7 +610,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        5520,
+        6720,
         100
       ],
       "id": "53d12288-49a6-51d4-b030-f5e3632f97ef",
@@ -624,7 +624,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6000,
+        7200,
         100
       ],
       "id": "5105373f-2574-58d6-a429-547bbd9e802d",
@@ -643,7 +643,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        6300,
+        7500,
         100
       ],
       "id": "ae780cfb-46df-588c-846d-552399ada6b4",
@@ -664,7 +664,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
       "position": [
-        6240,
+        7440,
         280
       ],
       "id": "16166117-61fd-5838-8064-3f2f275178a5",
@@ -690,7 +690,7 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.2,
       "position": [
-        6360,
+        7560,
         280
       ],
       "id": "21a328a8-5e53-5c1e-b294-d4719fe21eee",
@@ -707,7 +707,7 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
       "typeVersion": 1,
       "position": [
-        6360,
+        7560,
         440
       ],
       "id": "f446d55c-a260-5c6c-b5b9-bf42b28eb590",
@@ -727,7 +727,7 @@
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        6480,
+        7680,
         280
       ],
       "id": "4f283f27-39d3-5b12-a3a4-09ae818f1a9d",
@@ -741,7 +741,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6820,
+        8020,
         100
       ],
       "id": "c81d5aec-cf59-5322-a294-3d02392444dc",
@@ -755,7 +755,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6360,
+        7560,
         640
       ],
       "id": "bd42cb73-99dc-504d-917e-a1c2515432b1",
@@ -772,7 +772,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        7060,
+        8260,
         100
       ],
       "id": "2a46d21e-1b71-5ea3-aaf7-03f0acb185e1",
@@ -795,7 +795,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        7300,
+        8500,
         100
       ],
       "id": "a4a513df-58c0-508a-b7b1-5a07f9354811",
@@ -818,7 +818,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        7540,
+        8740,
         100
       ],
       "id": "a6f31845-cca6-58ae-ba99-4f0ff8beb2dc",
@@ -858,7 +858,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        7900,
+        9100,
         100
       ],
       "id": "5fac1ca3-52ca-5421-a99e-3ab497f50621",
@@ -873,7 +873,7 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.2,
       "position": [
-        8200,
+        9400,
         100
       ],
       "id": "9dd38b79-9037-5491-80a2-297ef85bd4c2",
@@ -924,7 +924,7 @@
       "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
       "typeVersion": 1.1,
       "position": [
-        8140,
+        9340,
         280
       ],
       "id": "3474153c-2325-5c2a-975e-6ee8a2d86f02",
@@ -935,7 +935,7 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
       "typeVersion": 1,
       "position": [
-        8260,
+        9460,
         280
       ],
       "id": "3d51f6c4-7dfe-5557-8401-5327b90f087c",
@@ -975,7 +975,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        7900,
+        9100,
         1000
       ],
       "id": "6525fd9a-c7ea-5d9e-ae96-19336bce3a03",
@@ -989,7 +989,7 @@
       "type": "n8n-nodes-hashi-vault.hashiCorpVault",
       "typeVersion": 1,
       "position": [
-        8200,
+        9400,
         1000
       ],
       "id": "48e1a5eb-1a9a-56e5-bb13-2ea6271e2790",
@@ -1009,7 +1009,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        8600,
+        9800,
         1000
       ],
       "id": "a8dff11a-9846-58f9-9ae8-fb9eb40d11cc",
@@ -1026,7 +1026,7 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        8840,
+        10040,
         1000
       ],
       "id": "621f571c-a241-5f0c-bdb0-e88633e12691",
@@ -1096,7 +1096,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        5240,
+        6440,
         0
       ],
       "id": "b3c027dc-bd89-5cd6-a820-db4884fb2c42",
@@ -1112,7 +1112,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        6780,
+        7980,
         0
       ],
       "id": "76c26e0e-6fc3-5b27-883f-bdd641d60b9a",
@@ -1146,7 +1146,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        7900,
+        9100,
         1400
       ],
       "id": "7cfc9f18-b3aa-466a-afeb-69c2099546de",
@@ -1160,7 +1160,7 @@
       "type": "n8n-nodes-hashi-vault.hashiCorpVault",
       "typeVersion": 1,
       "position": [
-        8200,
+        9400,
         1400
       ],
       "id": "40f3f21f-42f6-47a5-abae-15cefce9e448",
@@ -1193,7 +1193,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        8600,
+        9800,
         1400
       ],
       "id": "63e4e278-3613-436d-9a43-0fb544c39718",
@@ -1232,7 +1232,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        8840,
+        10040,
         1400
       ],
       "id": "6116b117-89c0-485a-af52-c98280843490",
@@ -1265,7 +1265,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        9080,
+        10280,
         1400
       ],
       "id": "b71103f5-e631-42b0-8183-e45a7786c774",
@@ -1280,7 +1280,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        9320,
+        10520,
         1400
       ],
       "id": "441f869b-a094-41b8-9660-f96a679977a3",
@@ -1297,7 +1297,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        9560,
+        10760,
         1400
       ],
       "id": "84ee3af0-8952-42c5-95b7-d3cefd8156f4",
@@ -1320,7 +1320,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        7860,
+        9060,
         900
       ],
       "id": "8ba9497b-5ade-469a-8b84-4b2056389eb9",
@@ -1353,12 +1353,12 @@
     },
     {
       "parameters": {
-        "jsCode": "// Collect API calls\n// One row per outgoing request of this run for cyber_sentinel_ai.api_call_log\n// (usage page, alerts). VirusTotal is logged right after its call (claim +\n// result); the AI Agent counts as one Gemini request per run.\n// Mode: Run Once for All Items.\n\nconst CALLER = 'main';\n\n// Every run of an HTTP node, also inside a polling loop (runIndex 0..n).\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst runsOf = (name) => {\n  const out = [];\n  if (!ran(name)) return out;\n  for (let i = 0; i < 50; i++) {\n    let items;\n    try { items = $(name).all(0, i); } catch (e) { break; }\n    if (!items || !items.length) break;\n    out.push(...items.map((it) => it.json || {}));\n  }\n  return out;\n};\nconst errText = (r) => (r.error ? String(r.error.message || r.error).slice(0, 300) : null);\nconst calls = [];\nconst http = (provider, endpoint, name, extra = {}) => {\n  for (const r of runsOf(name)) {\n    calls.push({ provider, caller: CALLER, endpoint,\n                 http_status: Number.isInteger(Number(r.statusCode)) && r.statusCode !== undefined ? Number(r.statusCode) : null,\n                 message: errText(r), ...extra });\n  }\n};\n\nconst obs = $('Select pending observable').first().json;\nconst target = { fqdn: obs.fqdn, observable_ip: obs.observable_ip };\nhttp('shodan', 'internetdb', 'Shodan InternetDB', target);\nhttp('abusech', 'threatfox', 'Abuse.CH_ThreatFox request', target);\nhttp('abusech', 'urlhaus', 'Abuse.CH_URLHaus request', target);\nhttp('urlscan', 'search', 'urlscan.io search', target);\nhttp('urlscan', 'search', 'urlscan.io search by IP', target);\nif (ran('AI Agent')) {\n  const a = $('AI Agent').first().json;\n  calls.push({ provider: 'gemini', caller: CALLER, endpoint: 'agent', http_status: a.error ? null : 200,\n               message: errText(a), ...target });\n}\nreturn [{ json: { calls } }];\n"
+        "jsCode": "// Collect API calls\n// One row per outgoing request of this run for cyber_sentinel_ai.api_call_log\n// (usage page, alerts). VirusTotal is logged right after its calls (claim +\n// result); the AI Agent is one row per run.\n// Mode: Run Once for All Items.\n\nconst CALLER = 'main';\n\n// Every run of an HTTP node, also inside a polling loop (runIndex 0..n).\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst runsOf = (name) => {\n  const out = [];\n  if (!ran(name)) return out;\n  for (let i = 0; i < 50; i++) {\n    let items;\n    try { items = $(name).all(0, i); } catch (e) { break; }\n    if (!items || !items.length) break;\n    out.push(...items.map((it) => it.json || {}));\n  }\n  return out;\n};\nconst errText = (r) => (r.error ? String(r.error.message || r.error).slice(0, 300) : null);\nconst calls = [];\nconst http = (provider, endpoint, name, extra = {}) => {\n  for (const r of runsOf(name)) {\n    calls.push({ provider, caller: CALLER, endpoint,\n                 http_status: Number.isInteger(Number(r.statusCode)) && r.statusCode !== undefined ? Number(r.statusCode) : null,\n                 message: errText(r), ...extra });\n  }\n};\n\nconst obs = $('Select pending observable').first().json;\nconst target = { fqdn: obs.fqdn, observable_ip: obs.observable_ip };\nhttp('shodan', 'internetdb', 'Shodan InternetDB', target);\nhttp('abusech', 'threatfox', 'Abuse.CH_ThreatFox request', target);\nhttp('abusech', 'urlhaus', 'Abuse.CH_URLHaus request', target);\nhttp('urlscan', 'search', 'urlscan.io search', target);\nhttp('urlscan', 'search', 'urlscan.io search by IP', target);\nif (ran('AI Agent')) {\n  const a = $('AI Agent').first().json;\n  calls.push({ provider: 'gemini', caller: CALLER, endpoint: 'agent', http_status: a.error ? null : 200,\n               message: errText(a), ...target,\n               // The API Usage Monitor adds the token counts by execution id (#143).\n               execution_id: $execution.id, prompt_version: $('Load AI configuration').first().json.prompt_version,\n               ai_model: $('Load AI configuration').first().json.settings.ai_model });\n}\nreturn [{ json: { calls } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        7900,
+        9100,
         1200
       ],
       "id": "b18be190-d977-575c-9e2b-8e30970d1cc8",
@@ -1376,7 +1376,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        8200,
+        9400,
         1200
       ],
       "id": "d5d58fa9-fd7f-5e1a-bfa5-2de61b729bbf",
@@ -1396,11 +1396,139 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        8140,
+        9340,
         1240
       ],
       "id": "5b0c0a5e-6a0f-4c57-9a35-3f0f1f9b1660",
       "name": "Note a block stopped by the score"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- #88: the IP is flagged; ask VirusTotal about the domain itself as well.\n-- NULL when the budget does not allow a request now or the lookup is off.\nSELECT cyber_sentinel_ai.claim_domain_report($1, $2) AS claim_id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.record.observable.fqdn, $json.record.observable.observable_ip ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3000,
+        140
+      ],
+      "id": "3c8a1c8a-50cb-59d8-92b3-35e22141dac2",
+      "name": "Claim VirusTotal domain lookup",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f4064b55-8825-5258-a291-27cdf3d9085d",
+              "leftValue": "={{ $json.claim_id !== null }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3240,
+        140
+      ],
+      "id": "a1f3addb-72b7-5941-9002-0d3ded92c414",
+      "name": "VirusTotal domain lookup allowed?"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.virustotal.com/api/v3/domains/{{ encodeURIComponent($('Select pending observable').item.json.fqdn) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apikey",
+              "value": "={{ $('Virus total API TOKEN').first().json.data.token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3480,
+        60
+      ],
+      "id": "21fdd2f8-e7f4-5761-a650-f633cc88ac4a",
+      "name": "VirusTotal domain report",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Result of the domain request for the claim made just before. Never stops the run.\nSELECT cyber_sentinel_ai.api_call_result($1, $2, $3, $4) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ $('Select pending observable').item.json.fqdn, $('Select pending observable').item.json.observable_ip, $json.statusCode ?? null, $json.statusCode === 200 ? null : String($json.body?.error?.message || $json.statusMessage || '').slice(0, 300) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3720,
+        60
+      ],
+      "id": "3a713dad-826b-5e7c-8be6-717efa346530",
+      "name": "Log VirusTotal domain call",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Data reduction - VirusTotal domain (#88)\n// VirusTotal's report about the domain itself, next to the IP report in\n// record.vt.domain. On a shared server the IP carries the detections of every\n// neighbour; the domain record tells them apart. A failed or skipped lookup\n// never stops the pipeline: the score then rests on the IP alone.\n// Mode: Run Once for Each Item.\n\nconst record = $('VirusTotal detections ≥ threshold?').item.json.record;\nconst num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);\nconst asked = $('VirusTotal domain report').isExecuted;\nconst res = asked ? $('VirusTotal domain report').item.json : null;\n\nlet domain;\nif (!asked) {\n  domain = { status: 'not_checked' };\n} else if (res.statusCode === 404) {\n  domain = { status: 'no_data' };\n} else if (res.statusCode !== 200) {\n  domain = { status: 'error', error: String(res.error?.message || res.body?.error?.message || `HTTP ${res.statusCode}`).slice(0, 200) };\n} else {\n  const attr = res.body?.data?.attributes || {};\n  const stats = attr.last_analysis_stats;\n  // A domain no engine has looked at yet says nothing, neither good nor bad.\n  const total = Object.values(stats || {}).reduce((sum, v) => sum + num(v), 0);\n  domain = !total ? { status: 'no_data' } : {\n    status: 'ok',\n    malicious: num(stats.malicious),\n    suspicious: num(stats.suspicious),\n    harmless: num(stats.harmless),\n    undetected: num(stats.undetected),\n    flagged_by: Object.entries(attr.last_analysis_results || {})\n      .filter(([, r]) => r && r.category === 'malicious')\n      .map(([engine, r]) => ({ engine, result: r.result || null }))\n      .slice(0, 25),\n    created: attr.creation_date ? new Date(attr.creation_date * 1000).toISOString().slice(0, 10) : null,\n    last_analysis_date: attr.last_analysis_date ? new Date(attr.last_analysis_date * 1000).toISOString() : null,\n  };\n}\n\nreturn { json: { record: { ...record, vt: { ...record.vt, domain } } } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        140
+      ],
+      "id": "52cac101-b301-5f7a-b3c0-fabd0b655602",
+      "name": "Data reduction - VirusTotal domain"
     }
   ],
   "pinData": {},
@@ -1530,7 +1658,7 @@
       "main": [
         [
           {
-            "node": "Abuse API TOKEN",
+            "node": "Claim VirusTotal domain lookup",
             "type": "main",
             "index": 0
           }
@@ -1999,6 +2127,68 @@
         [
           {
             "node": "Log Pi-hole block",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim VirusTotal domain lookup": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal domain lookup allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal domain lookup allowed?": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal domain report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Data reduction - VirusTotal domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal domain report": {
+      "main": [
+        [
+          {
+            "node": "Log VirusTotal domain call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log VirusTotal domain call": {
+      "main": [
+        [
+          {
+            "node": "Data reduction - VirusTotal domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data reduction - VirusTotal domain": {
+      "main": [
+        [
+          {
+            "node": "Abuse API TOKEN",
             "type": "main",
             "index": 0
           }

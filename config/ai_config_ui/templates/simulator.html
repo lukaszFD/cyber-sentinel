@@ -10,7 +10,8 @@
       workflow uses, with the current <a href="{{ url_for('settings_page') }}">settings</a> and
       <a href="{{ url_for('trusted_page') }}">trusted infrastructure</a>. No external request is made.</li>
     <li><strong>Fetch live data &amp; calculate</strong> — asks the real APIs first, exactly like the workflow:
-      VirusTotal by IP, then ThreatFox (by IP) and URLhaus (by domain) <em>only if</em> VirusTotal passes the gate.
+      VirusTotal by IP, then VirusTotal by domain, ThreatFox (by IP) and URLhaus (by domain) <em>only if</em> VirusTotal passes the gate.
+      urlscan.io is not asked: type in how many other sites share the server.
       The results fill the form, so you can tweak them afterwards and press Calculate.
       Without an IP the domain is resolved directly against Unbound — not through Pi-hole — so the lookup never
       enters the real n8n work queue.</li>
@@ -41,6 +42,11 @@
       <label>vt_malicious <span class="muted small">engines that flag it as malicious</span><input name="vt_malicious" type="number" min="0" max="200" value="{{ form.vt_malicious }}"></label>
       <label>vt_as_owner <span class="muted small">matched against as_owner trusted entries</span><input name="vt_as_owner" value="{{ form.vt_as_owner }}"></label>
     </fieldset>
+    <fieldset><legend>The domain and its server (only above the gate)</legend>
+      <label>vt_domain_status<select name="vt_domain_status">{% for s in statuses %}<option {{ 'selected' if form.vt_domain_status == s }}>{{ s }}</option>{% endfor %}</select></label>
+      <label>vt_domain_malicious <span class="muted small">engines that flag the domain itself</span><input name="vt_domain_malicious" type="number" min="0" max="200" value="{{ form.vt_domain_malicious }}"></label>
+      <label>ip_other_sites <span class="muted small">other sites urlscan.io saw on the IP</span><input name="ip_other_sites" type="number" min="0" value="{{ form.ip_other_sites }}"></label>
+    </fieldset>
     <fieldset><legend>ThreatFox (only above the gate)</legend>
       <label>tf_status<select name="tf_status">{% for s in statuses %}<option {{ 'selected' if form.tf_status == s }}>{{ s }}</option>{% endfor %}</select></label>
       <label>tf_ioc_count <span class="muted small">matching IOCs</span><input name="tf_ioc_count" type="number" min="0" value="{{ form.tf_ioc_count }}"></label>
@@ -67,6 +73,10 @@
 <section class="card">
   <h2>Live evidence <span class="muted small">for {{ form.fqdn }} → <span class="mono">{{ live.ip }}</span>{% if live.resolved %} · resolved via Unbound {{ live.resolver }}{% if live.resolved|length > 1 %} (first of {{ live.resolved|join(', ') }}){% endif %}{% else %} · IP entered manually{% endif %}</span></h2>
   <div class="live-grid">
+    <div>
+      <h3>VirusTotal, the domain itself</h3>
+      <p>{% if live.dom.status == 'ok' %}<strong>{{ live.dom.malicious }}</strong> malicious · {{ live.dom.suspicious }} suspicious · {{ live.dom.harmless }} harmless · {{ live.dom.undetected }} undetected{% else %}<code>{{ live.dom.status }}</code>{% if live.dom.error %} {{ live.dom.error }}{% endif %}{% endif %}</p>
+    </div>
     <div>
       <h3>VirusTotal {% if live.vt.cached %}<span class="tag">cached</span>{% endif %}</h3>
       {% if live.vt.status == 'no_data' %}

@@ -13,7 +13,8 @@
 #   ansible/tools/test_prompt_replay.sh dev main  1.2 1.3
 #   ansible/tools/test_prompt_replay.sh dev recon 2.0 2.1
 #
-# Uses Gemini: 2 calls per case (about 2 minutes). Prints numbers only, no
+# Uses Gemini: 2 calls per case, at most 4 a minute. They count against the free
+# limit that prod shares, and are not in api_call_log. Prints numbers only, no
 # domain. For the model's reasons: SHOW=1 (household data, do not publish).
 #
 # Checks (exit code = number of failed checks)
@@ -143,10 +144,10 @@ def sql(nm, q, x, **o):
 model, parser = by['Google Gemini Chat Model'], by['Structured Output Parser']
 model['parameters']['modelName'] = "={{ 'models/' + $('Cases').first().json.ai_model }}"
 chain = {'id': 'Ask', 'name': 'Ask', 'type': '@n8n/n8n-nodes-langchain.chainLlm', 'typeVersion': 1.7, 'position': [600, 0],
-         'retryOnFail': True, 'maxTries': 4, 'waitBetweenTries': 5000, 'onError': 'continueRegularOutput',
+         'retryOnFail': True, 'maxTries': 2, 'waitBetweenTries': 5000, 'onError': 'continueRegularOutput',
          'parameters': {'promptType': 'define', 'text': '={{ $json.user_message }}', 'hasOutputParser': True,
                         'messages': {'messageValues': [{'type': 'SystemMessagePromptTemplate', 'message': '={{ $json.system_message }}'}]},
-                        'batching': {'batchSize': 1, 'delayBetweenBatches': 4500}}}
+                        'batching': {'batchSize': 1, 'delayBetweenBatches': 16000}}}
 save = sql('Save', f"INSERT INTO {tbl} (case_id, version, base, answer) SELECT $1, $2, $3::int, $4::jsonb", 900,
            queryReplacement="={{ [ $('Cases').itemMatching($itemIndex).json.case_id, $('Cases').itemMatching($itemIndex).json.version, "
                             "$('Cases').itemMatching($itemIndex).json.base, $json.output ?? { error: String($json.error?.message ?? $json.error?.description ?? $json.error ?? 'no output').slice(0, 300) } ] }}")
@@ -160,7 +161,7 @@ json.dump(out, open(t + '/copy.json', 'w'))
 PY
 docker cp "$T/copy.json" "n8n-server:/tmp/cs_replay_$FAMILY.json" >/dev/null
 docker exec n8n-server n8n import:workflow --input="/tmp/cs_replay_$FAMILY.json" >/dev/null 2>&1 || echo "import failed"
-timeout 420 docker exec -e N8N_RUNNERS_BROKER_PORT=$port n8n-server n8n execute --id "$COPY" > "$T/run.log" 2>&1 || { echo "run failed:"; grep -iE 'error|message' "$T/run.log" | head -5 | cut -c1-300; }
+timeout 1500 docker exec -e N8N_RUNNERS_BROKER_PORT=$port n8n-server n8n execute --id "$COPY" > "$T/run.log" 2>&1 || { echo "run failed:"; grep -iE 'error|message' "$T/run.log" | head -5 | cut -c1-300; }
 
 read -r want got < <(db -F' ' -c "SELECT (SELECT 2 * count(*) FROM ($(cat "$T/cases.sql")) c), count(*) FILTER (WHERE (answer->>'proposed_score') ~ '^[1-5]$' AND answer->>'analysis_pl' <> '') FROM $TBL" </dev/null)
 ok P2 "$([ "${got:-0}" = "$want" ] && [ "$want" -gt 0 ] && echo 1)" "valid answers: ${got:-0} of $want"

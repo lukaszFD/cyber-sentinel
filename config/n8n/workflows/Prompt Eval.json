@@ -1,0 +1,320 @@
+{
+  "name": "Prompt Eval",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# Cyber Sentinel — Prompt Eval\n\nAnswers the questions of a prompt test that was started on the *Prompt tests* page of the AI Config UI (`cyber_sentinel_dw.eval_runs`): the golden set and the labelled verdicts, with one or two versions of the main prompt.\n\nEvery minute it asks up to 3 questions, 16 seconds apart, and at most `eval_daily_limit` (100) in 24 hours: the free Gemini limit (15 a minute, 500 a day) is shared with the verdicts and with prod. With no test waiting it ends after the first node.\n\nIt asks Gemini only: no VirusTotal or other lookup, no verdict, no e-mail. The model, its options and the answer format are the ones of the main workflow; the tool for earlier verdicts is left out, because it could find the case itself.",
+        "height": 420,
+        "width": 640,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        0
+      ],
+      "id": "ad81ce3a-e23a-5777-ab38-348a00073ec1",
+      "name": "Note - overview"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a7c8ea82-6353-5e9d-a6d9-62f6e0b93d30",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "id": "ec29db96-24bf-5196-b146-6260bdc9a785",
+      "name": "Run now"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- The next open question of a prompt test, or no row (nothing waiting, or\n-- another run is asking). Paced and locked in the database.\nSELECT * FROM cyber_sentinel_dw.eval_claim();",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        300,
+        0
+      ],
+      "id": "6f847f9b-6206-53f6-a0bd-fd350cebfe26",
+      "name": "Next question",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.user_message }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "={{ $json.system_message }}"
+            }
+          ]
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        640,
+        0
+      ],
+      "id": "f35e93e5-95a7-5b84-a0c8-e622714cbe9d",
+      "name": "Ask",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "={{ 'models/' + $('Next question').first().json.ai_model }}",
+        "options": {
+          "maxOutputTokens": 2048,
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        660,
+        260
+      ],
+      "id": "90907801-caa8-5d87-85b2-ccaf2584d9e4",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JJXaAGWm6Kg1DmUJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"verdict_label\": {\n      \"type\": \"string\",\n      \"description\": \"2-5 word English label\"\n    },\n    \"summary_en\": {\n      \"type\": \"string\",\n      \"description\": \"One or two English sentences\"\n    },\n    \"primary_evidence\": {\n      \"type\": \"string\",\n      \"description\": \"VirusTotal (and ThreatFox) facts with numbers\"\n    },\n    \"supporting_context\": {\n      \"type\": \"string\",\n      \"description\": \"What URLhaus and historical verdicts added, or 'none'\"\n    },\n    \"analysis_pl\": {\n      \"type\": \"string\",\n      \"description\": \"2-4 sentences in Polish for the analyst\"\n    },\n    \"proposed_score\": {\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 5\n    },\n    \"deviation_reason\": {\n      \"type\": \"string\",\n      \"description\": \"Empty when proposed_score equals rule_score\"\n    },\n    \"historical_match_ids\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"integer\"\n      }\n    }\n  },\n  \"required\": [\n    \"verdict_label\",\n    \"summary_en\",\n    \"primary_evidence\",\n    \"supporting_context\",\n    \"analysis_pl\",\n    \"proposed_score\",\n    \"deviation_reason\",\n    \"historical_match_ids\"\n  ]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        860,
+        260
+      ],
+      "id": "2b95c231-c4d3-5ea0-9331-a5cdea8358e9",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Checks the answer, limits the score like the main workflow and stores both;\n-- then logs the request (usage page, tokens by execution id).\nSELECT cyber_sentinel_dw.eval_store($1::bigint, $2::jsonb, $3) AS stored,\n       cyber_sentinel_ai.api_calls_record($4::jsonb)           AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ $('Next question').first().json.run_id, JSON.stringify($json.output ?? null), $json.error ? String($json.error.message ?? $json.error).slice(0, 500) : null, JSON.stringify([{ provider: 'gemini', caller: 'prompt_eval', endpoint: 'chain', http_status: $json.error ? null : 200, message: $json.error ? String($json.error.message ?? $json.error).slice(0, 300) : null, execution_id: $execution.id, prompt_version: $('Next question').first().json.prompt_version, ai_model: $('Next question').first().json.ai_model }]) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "a38e5cec-55e4-5c07-8dbb-c4bddcc07430",
+      "name": "Store answer",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7bd3d5e8-fcf4-5503-a199-64f4b1480fa9",
+              "leftValue": "={{ $runIndex }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        0
+      ],
+      "id": "22912ef8-047c-5154-83d9-eb13cc334261",
+      "name": "More in this run?"
+    },
+    {
+      "parameters": {
+        "amount": 16
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        220
+      ],
+      "id": "7bc51e2c-ef92-5439-a0ed-fcdf7d17dd86",
+      "name": "Wait 16 s",
+      "webhookId": "63374e41-a408-5786-af56-40c355641053"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Next question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Next question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next question": {
+      "main": [
+        [
+          {
+            "node": "Ask",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask": {
+      "main": [
+        [
+          {
+            "node": "Store answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store answer": {
+      "main": [
+        [
+          {
+            "node": "More in this run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "More in this run?": {
+      "main": [
+        [
+          {
+            "node": "Wait 16 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 16 s": {
+      "main": [
+        [
+          {
+            "node": "Next question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Ask",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Ask",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "FailureGuard0001"
+  },
+  "versionId": "294f6d04-4710-5f96-bfbd-0efcafcad0e9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "bf38cf4a88ced3e7b43a21e172315556a62cd55b64b1e4eb9edc17274c1af0a8"
+  },
+  "nodeGroups": [],
+  "id": "PromptEval00001X",
+  "tags": []
+}

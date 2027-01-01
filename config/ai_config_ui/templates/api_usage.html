@@ -61,6 +61,26 @@
   </section>
 </div>
 
+<section class="card" id="llm">
+  <h2>Gemini per prompt version, last 30 days</h2>
+  <p class="small muted">One <em>call</em> is one AI step: a verdict, a deep recon, a batch of domains or a question of a prompt test. The AI analyst may need several <em>requests</em> for one verdict. Tokens and time are read once an hour from the finished n8n runs; “—” means they were not recorded.</p>
+  {% if llm %}
+  <table class="list">
+    <thead><tr><th>Step</th><th>Prompt</th><th>Model</th><th>Calls</th><th>Requests</th><th>Failed</th><th>Tokens in</th><th>Tokens out</th><th>Tokens per call</th><th>Time per call</th></tr></thead>
+    <tbody>
+    {% for r in llm %}
+    <tr data-llm="{{ r.family }}/{{ r.prompt_version }}"><td>{{ {'main': 'AI analyst', 'recon': 'Deep recon', 'blocklist': 'Blocklists', 'eval': 'Prompt test'}.get(r.family, r.family) }}</td>
+      <td class="mono">{{ '—' if r.prompt_version == '-' else r.prompt_version }}</td><td class="mono small">{{ '—' if r.model == '-' else r.model }}</td>
+      <td class="mono">{{ r.calls }}</td><td class="mono">{{ r.requests }}</td><td class="mono">{{ r.errors }}</td>
+      <td class="mono">{{ '{:,}'.format(r.tokens_in) if r.tokens_in is not none else '—' }}</td><td class="mono">{{ '{:,}'.format(r.tokens_out) if r.tokens_out is not none else '—' }}</td>
+      <td class="mono">{{ '{:,}'.format(((r.tokens_in + r.tokens_out) / r.calls)|round|int) if r.tokens_in is not none and r.calls else '—' }}</td>
+      <td class="mono">{{ '%.1f s'|format(r.latency_ms / 1000) if r.latency_ms is not none else '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No Gemini calls yet.</p>{% endif %}
+</section>
+
 <section class="card">
   <h2>Last 30 days</h2>
   <table class="list">
