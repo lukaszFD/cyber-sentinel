@@ -116,6 +116,16 @@ A domain that was blocked weeks ago may be harmless now: the shared server was c
 
 After *Unblock* the workflow removes the entry within a few minutes, but only one that Cyber Sentinel wrote itself. The domain also leaves the public malicious list. The pipeline blocks it again only when more engines flag its IP than when you decided. Every check and decision, with the user name, is in `cyber_sentinel_ai.unblock_reviews`.
 
+## Retro hunt
+
+A domain is often recognised as malicious only days after a device asked for it. Every night *Retro Hunt* fetches the ThreatFox entries of the last 7 days with one request and looks for them in the stored DNS queries.
+
+- A `domain` entry also matches its subdomains, a `url` entry only its host. An entry for a single page on a shared platform such as `raw.githubusercontent.com` is ignored. IP addresses are not compared: on shared servers they would give false alarms.
+- Left out: allow-listed domains, [excluded devices](database.md#schema-cyber_sentinel_ai), entries with a confidence below `retro_hunt_min_confidence` (75).
+- `retro_hunt_days` (90) limits how far back it looks. `retro_hunt_enabled = 0` switches it off.
+
+The page *Retro hunt* lists each match with the devices, the time of the queries and whether Pi-hole had blocked them. A new match is e-mailed once. Nothing is blocked and no verdict changes.
+
 ## Verdict review
 
 Whether a prompt is good cannot be read from its own verdicts. On the panel's *Review verdicts* page a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
@@ -185,7 +195,7 @@ flowchart TD
 
 ## Workflows
 
-Ten workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
+Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -197,6 +207,7 @@ Ten workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sen
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
+| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -250,6 +261,7 @@ Failure Guard sees runs that fail. What simply stops produces no error, so the *
 | Certificate renewal, Database backup | no success for 3 days |
 | Refused requests of n8n | `egress` refused a request in the last 24 hours |
 | Requests not logged by n8n | clearly more requests left n8n in 24 hours than its workflows logged |
+| Malicious domain in old DNS queries | [Retro hunt](#retro-hunt) found a new match |
 
 The jobs on the host report to `cyber_sentinel_ai.host_status`; `health_alert_log` holds what was sent. When n8n itself is down there is no e-mail.
 

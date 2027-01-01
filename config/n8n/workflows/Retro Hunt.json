@@ -1,0 +1,305 @@
+{
+  "name": "Retro Hunt",
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "name": "Note",
+      "id": "a1feef9e-3212-5e56-aaac-ebe640ad3596",
+      "position": [
+        -300,
+        -340
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 260,
+        "content": "# Cyber Sentinel — Retro Hunt (#210)\n\nOnce a day (04:40): the ThreatFox entries of the last 7 days are looked up in the DNS queries that are already stored. It finds devices that asked for a domain **before** it was known to be malicious.\n\nOne request, no AI, no VirusTotal, nothing is blocked. New matches go into the e-mail of *API Usage Monitor* and to the page *Retro hunt*. Switch: `retro_hunt_enabled`."
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 4,
+              "triggerAtMinute": 40
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -300,
+        0
+      ],
+      "id": "7ac9ec1b-7d42-565f-b391-2a0272d69aea"
+    },
+    {
+      "parameters": {},
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        200
+      ],
+      "id": "b4b526d4-73dd-53fa-9cdc-e5186cd07661"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- No row (switch off) = the run ends.\nSELECT 1 AS go WHERE cyber_sentinel_ai.setting('retro_hunt_enabled') = 1;",
+        "options": {}
+      },
+      "name": "Switched on?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -60,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "2de2f2f5-78ed-513a-b66b-1e5daac32673"
+    },
+    {
+      "parameters": {
+        "secretPath": "cyber-sentinel/api-keys/abuse/api-key",
+        "additionalFields": {}
+      },
+      "name": "Abuse API TOKEN",
+      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
+      "typeVersion": 1,
+      "position": [
+        180,
+        0
+      ],
+      "credentials": {
+        "hashiCorpVaultApi": {
+          "id": "1QU8HZJWvrIPg75B",
+          "name": "HashiCorp Vault account"
+        }
+      },
+      "id": "8e116545-de52-5d72-82b2-9f8a5a2dc8ab"
+    },
+    {
+      "parameters": {
+        "sendHeaders": true,
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        },
+        "method": "POST",
+        "url": "https://threatfox-api.abuse.ch/api/v1/",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Auth-Key",
+              "value": "={{ $json.data?.token ?? '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"query\": \"get_iocs\", \"days\": 7 }"
+      },
+      "name": "ThreatFox entries of the week",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        0
+      ],
+      "id": "4ae7c5a6-bc6f-5433-b32a-78d4bf0c7228",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Domains and hosts",
+      "id": "6a220539-4a3a-5328-a658-a0acd11ff706",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Domains and hosts\n// Keeps what can be looked up in DNS queries: \"domain\" entries and the host of\n// \"url\" entries. Hashes and IP addresses are left out (shared servers would\n// give false alarms). An answer that is not usable stops the run, so that\n// Failure Guard counts it.\n// Mode: Run Once for All Items.\n\nconst res = $input.first().json;\nlet body = res.body;\nif (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }\nconst calls = [{ provider: 'abusech', caller: 'retro_hunt', endpoint: 'threatfox_iocs', http_status: res.statusCode ?? null }];\nconst usable = res.statusCode === 200 && body?.query_status === 'ok' && Array.isArray(body.data);\nconst iocs = [];\nfor (const d of usable ? body.data : []) {\n  let host = null;\n  if (d.ioc_type === 'domain') host = d.ioc;\n  else if (d.ioc_type === 'url') host = (String(d.ioc).match(/^[a-z]+:\\/\\/([^/:?#@]+)(?=[/:?#]|$)/i) || [])[1];\n  if (!host || !/[a-z]/i.test(host) || !host.includes('.')) continue;\n  iocs.push({ id: String(d.id), type: d.ioc_type, host: host.toLowerCase(),\n              whole_host: d.ioc_type === 'domain' || /^[a-z]+:\\/\\/[^/?#]+\\/?$/i.test(String(d.ioc)), malware: d.malware_printable ?? null,\n              threat_type: d.threat_type_desc ?? d.threat_type ?? null, confidence: Number(d.confidence_level) || 0, first_seen: d.first_seen ?? null });\n}\nreturn [{ json: { iocs, calls, problem: usable ? null : `ThreatFox gave no usable answer (HTTP ${res.statusCode ?? 'none'}, ${body?.query_status ?? 'no status'})` } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.calls) ] }}"
+        }
+      },
+      "name": "Log API call",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        900,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "da694606-4f00-592b-a5e6-8793aae9aee3",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "name": "Usable answer?",
+      "id": "03798ef5-7048-556e-81c8-2073fa87260f",
+      "position": [
+        1140,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Usable answer?\n// Mode: Run Once for All Items.\nconst r = $('Domains and hosts').first().json;\nif (r.problem) throw new Error(r.problem);\nreturn [{ json: { iocs: r.iocs } }];\n"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- New matches only; retro_hits keeps them all.\nSELECT * FROM cyber_sentinel_ai.retro_hunt($1::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.iocs) ] }}"
+        }
+      },
+      "name": "Search old queries",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1380,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "id": "f3954010-e289-57b4-a27a-0111f925042d"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Switched on?": {
+      "main": [
+        [
+          {
+            "node": "Abuse API TOKEN",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abuse API TOKEN": {
+      "main": [
+        [
+          {
+            "node": "ThreatFox entries of the week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ThreatFox entries of the week": {
+      "main": [
+        [
+          {
+            "node": "Domains and hosts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Domains and hosts": {
+      "main": [
+        [
+          {
+            "node": "Log API call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log API call": {
+      "main": [
+        [
+          {
+            "node": "Usable answer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usable answer?": {
+      "main": [
+        [
+          {
+            "node": "Search old queries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Switched on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Switched on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "FailureGuard0001",
+    "saveDataSuccessExecution": "none"
+  },
+  "versionId": "cc35ef19-3e8c-5a88-a1e7-0cc00dea67f7",
+  "meta": {
+    "instanceId": "4efa9d51e8a3979b61633a85e297802c7247ebfbaaec1d5e3e34069621598208"
+  },
+  "id": "RetroHunt0000001",
+  "tags": []
+}
