@@ -17,3 +17,10 @@ Connection: database `cyber_intelligence`, user `hunter` (`postgres_user`, the a
 **pgAdmin (Mac):** Tools → Import/Export Servers → Import → `.db/mac/pgadmin-servers.json`. This adds DEV (5432) and PROD (5433, red, read-only) under the *Cyber Sentinel* group. Start the matching tunnel before connecting.
 
 SQL (shared): `db_inventory_check.sql` (inventory, safe on prod), `reset_ai_verdicts.sql` (re-queues AI verdicts, dev only).
+
+Prompt evaluation (read-only, safe on prod; with a tunnel open: `psql -X -h localhost -p 5433 -U hunter -d cyber_intelligence -f .db/<file>`):
+
+| File | Answers |
+|---|---|
+| `eval_prompt_versions.sql` | per prompt version: number of verdicts, AI errors, how often the AI raised or lowered the rule score, distribution of the final score |
+| `eval_recon_vs_ai.sql` | how often Deep Recon confirms or contradicts the main AI verdict, and which verdicts it contradicts |

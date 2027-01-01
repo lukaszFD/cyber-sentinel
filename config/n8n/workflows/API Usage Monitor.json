@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "# Cyber Sentinel — API Usage Monitor\n\nEvery hour at :05:\n\n1. reads VirusTotal's **own** usage counter for the API key (`/users/{key}/overall_quotas`) and stores it in `api_provider_quota` — `claim_next_observable()` budgets with the higher of this and the local count, so calls from the dev environment or manual tests also reduce the budget;\n2. checks `v_api_usage_today` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (default 80 %) of its daily limit.\n\nEvery request of every workflow is logged in `cyber_sentinel_ai.api_call_log`; the AI Config UI shows it on the *API usage* page.",
-        "height": 340,
+        "content": "# Cyber Sentinel — API Usage Monitor\n\nEvery hour at :05:\n\n1. reads VirusTotal's **own** usage counter for the API key (`/users/{key}/overall_quotas`) and stores it in `api_provider_quota` — `claim_next_observable()` budgets with the higher of this and the local count, so calls from the dev environment or manual tests also reduce the budget;\n2. checks `v_api_usage_today` and sends **one e-mail per provider and UTC day** when its usage crosses `api_alert_threshold_pct` (default 80 %) of its daily limit;\n3. checks `health_alerts_due()` and adds to that e-mail what stopped working: a day without DNS queries or verdicts, statistics that were not loaded, a certificate with less than 20 days left, a certificate renewal or database backup without a success for 3 days.\n\nEvery request of every workflow is logged in `cyber_sentinel_ai.api_call_log`; the AI Config UI shows it on the *API usage* page.",
+        "height": 420,
         "width": 640,
         "color": 4
       },
@@ -162,6 +162,29 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "-- A day without DNS queries or verdicts, statistics that were not loaded, a\n-- certificate that expires soon, a host job that stopped. The function marks\n-- them, so each problem is e-mailed once a day.\nSELECT check_name, day::text AS day, detail FROM cyber_sentinel_ai.health_alerts_due();\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1440,
+        0
+      ],
+      "id": "700f00ce-4581-528c-bda5-bc63400a1f4a",
+      "name": "Health alerts due",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -172,7 +195,7 @@
           "conditions": [
             {
               "id": "756b0fe7-7817-5a18-a30a-c26784c88e84",
-              "leftValue": "={{ $('Usage alerts due').all().some((i) => !!i.json.provider) }}",
+              "leftValue": "={{ $('Usage alerts due').all().some((i) => !!i.json.provider) || $('Health alerts due').all().some((i) => !!i.json.check_name) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -188,7 +211,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1440,
+        1680,
         0
       ],
       "id": "6fa4f078-f4f4-5318-982f-adbba106b1f5",
@@ -202,7 +225,7 @@
       "type": "n8n-nodes-hashi-vault.hashiCorpVault",
       "typeVersion": 1,
       "position": [
-        1680,
+        1920,
         0
       ],
       "id": "e793c644-4972-56ae-9c83-4a96c2346583",
@@ -216,12 +239,12 @@
     },
     {
       "parameters": {
-        "jsCode": "// Build e-mail\n// One e-mail for all providers that crossed api_alert_threshold_pct today\n// (each provider alerts once per UTC day, see api_usage_alerts_due()).\n// Mode: Run Once for All Items.\n\nconst rows = $('Usage alerts due').all().map((i) => i.json).filter((r) => r.provider);\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst pct = (r) => Math.round((100 * Number(r.used)) / Number(r.daily_limit));\n\nconst lines = rows.map((r) => `<tr><td>${esc(r.provider)}</td><td align=\"right\">${esc(r.used)}</td>`\n  + `<td align=\"right\">${esc(r.daily_limit)}</td><td align=\"right\"><b>${pct(r)} %</b></td></tr>`).join('');\n\nreturn [{\n  json: {\n    subject: `Cyber Sentinel: API usage ${rows.map((r) => `${r.provider} ${pct(r)}%`).join(', ')}`,\n    html: `<p>Daily API usage crossed the alert threshold (UTC day, resets at 00:00 UTC):</p>\n<table cellpadding=\"4\" border=\"1\" style=\"border-collapse:collapse\">\n<tr><th>Provider</th><th>Used</th><th>Daily limit</th><th>Share</th></tr>${lines}</table>\n<p>Used = the higher of the local count (api_call_log) and the provider's own counter.\nDetails: AI Config UI, page <i>API usage</i>. VirusTotal stops by itself when the budget is used up;\nthe other providers are only counted.</p>`,\n  },\n}];\n"
+        "jsCode": "// Build e-mail\n// One e-mail for everything that is due: providers that crossed\n// api_alert_threshold_pct today (api_usage_alerts_due()) and problems of the\n// stack itself (health_alerts_due()). Each alerts once a day.\n// Mode: Run Once for All Items.\n\nconst usage = $('Usage alerts due').all().map((i) => i.json).filter((r) => r.provider);\nconst health = $('Health alerts due').all().map((i) => i.json).filter((r) => r.check_name);\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst pct = (r) => Math.round((100 * Number(r.used)) / Number(r.daily_limit));\nconst names = { statistics: 'Statistics', dns_queries: 'DNS queries', verdicts: 'Verdicts', tls_renew: 'Certificate renewal', pg_backup: 'Database backup' };\nconst name = (r) => names[r.check_name] ?? r.check_name.replace(/^tls:/, 'Certificate ');\nconst table = (head, rows) => `<table cellpadding=\"4\" border=\"1\" style=\"border-collapse:collapse\">\n<tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst subject = [];\nlet html = '';\nif (health.length) {\n  subject.push(`check ${health.map(name).join(', ')}`);\n  html += `<p>Something in the stack stopped working:</p>\n${table(['What', 'Day', 'Problem'], health.map((r) => [esc(name(r)), esc(r.day), esc(r.detail)]))}`;\n}\nif (usage.length) {\n  subject.push(`API usage ${usage.map((r) => `${r.provider} ${pct(r)}%`).join(', ')}`);\n  html += `<p>Daily API usage crossed the alert threshold (UTC day, resets at 00:00 UTC):</p>\n${table(['Provider', 'Used', 'Daily limit', 'Share'], usage.map((r) => [esc(r.provider), esc(r.used), esc(r.daily_limit), `<b>${pct(r)} %</b>`]))}\n<p>Used = the higher of the local count (api_call_log) and the provider's own counter.\nDetails: AI Config UI, page <i>API usage</i>. VirusTotal stops by itself when the budget is used up;\nthe other providers are only counted.</p>`;\n}\n\nreturn [{ json: { subject: `Cyber Sentinel: ${subject.join('; ')}`, html } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1920,
+        2160,
         0
       ],
       "id": "0014aee5-edd8-55b2-857d-345bd0e06dd6",
@@ -238,7 +261,7 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        2160,
+        2400,
         0
       ],
       "id": "f859c7b5-d65c-502f-bfc3-86dde0b25c55",
@@ -313,7 +336,7 @@
       "main": [
         [
           {
-            "node": "Any alerts?",
+            "node": "Health alerts due",
             "type": "main",
             "index": 0
           }
@@ -358,6 +381,17 @@
         [
           {
             "node": "Virus total API TOKEN",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health alerts due": {
+      "main": [
+        [
+          {
+            "node": "Any alerts?",
             "type": "main",
             "index": 0
           }
