@@ -112,6 +112,7 @@ erDiagram
 | `egress_log` | One row per request that left n8n or was refused: method, host, path without the query, status, size, reason. Written only by the container `egress`; n8n can read it. Partitioned by month, kept 3 months. |
 | `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
+| `unblock_reviews` | One row per second check of a domain blocked in Pi-hole: evidence, reason, status, who decided. Written only through the functions in `db_unblock.sql`. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
 | `v_vt_budget` | VirusTotal calls used today (the higher of the local count and VirusTotal's counter), in the last minute, calls left, reserve, next reset. |
 | `v_api_usage_today` / `v_api_usage_daily` | Usage per provider today with limit and share; calls per day, provider and caller. |

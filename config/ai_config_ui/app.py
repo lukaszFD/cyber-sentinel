@@ -348,7 +348,8 @@ SETTING_HELP = {
         "min": 1, "max": 100, "integer": True, "stage": 6,
         "label": "Block from (antivirus detections)",
         "what": "How many antivirus engines must flag a domain before it is blocked automatically. Blocking "
-                "works on the domain name; to unblock, remove it in Pi-hole (Domains → Denylist).",
+                "works on the domain name; to unblock, remove it in Pi-hole (Domains → Denylist) or let "
+                "the AI propose it.",
         "raise": "Only domains many engines agree on are blocked — fewer sites blocked by mistake.",
         "lower": "Blocking starts earlier — more protection, but a legitimate site may be blocked now and then.",
     },
@@ -359,6 +360,37 @@ SETTING_HELP = {
                 "enough detections that the AI judged harmless stays reachable and is listed as 'kept'.",
         "raise": "Only domains with a high final score are blocked — fewer mistakes, less automatic protection.",
         "lower": "1 — the antivirus detections alone decide, whatever the AI says.",
+    },
+    "unblock_review_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 6, "switch": True,
+        "label": "Propose domains to unblock",
+        "what": "A domain that was blocked automatically some time ago is checked again. When nothing speaks "
+                "against it any more, the AI may propose to unblock it. You decide on the page Unblock proposals; "
+                "nothing is unblocked without your click.",
+        "raise": "On — wrong or outdated blocks come to light by themselves.",
+        "lower": "Off — a blocked domain stays blocked until you remove it in Pi-hole.",
+    },
+    "unblock_daily_limit": {
+        "min": 1, "max": 50, "integer": True, "stage": 6,
+        "label": "Blocked domains checked again per day",
+        "what": "At most this many a UTC day, the longest blocked first. Each one costs two VirusTotal requests "
+                "from the main pipeline's daily budget and at most one question to the AI.",
+        "raise": "Old blocks are reviewed faster; less VirusTotal budget left for your network's domains.",
+        "lower": "Keeps the budget for the main pipeline.",
+    },
+    "unblock_min_age_days": {
+        "min": 1, "max": 365, "integer": True, "stage": 6,
+        "label": "Check again after (days blocked)",
+        "what": "A domain is checked again only when it was blocked at least this many days ago.",
+        "raise": "Fresh threats have more time to be recognised by other sources.",
+        "lower": "Wrong blocks are found sooner.",
+    },
+    "unblock_keep_days": {
+        "min": 7, "max": 365, "integer": True, "stage": 6,
+        "label": "Do not ask again for (days)",
+        "what": "After you or the AI decided to keep a domain blocked, it is not proposed again for this long.",
+        "raise": "Fewer repeated questions about the same domain.",
+        "lower": "A changed situation is noticed sooner.",
     },
     "recon_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 7, "switch": True,
@@ -829,7 +861,8 @@ NAV_GROUPS = [
                    ("threat_levels_page", "Threat scale", ())]),
     ("Lists", [("allowlist_page", "Allow-list", ()),
                ("trusted_page", "Trusted infra", ()),
-               ("blocklists_page", "Blocklists", ("blocklist",))]),
+               ("blocklists_page", "Blocklists", ("blocklist",)),
+               ("unblock_page", "Unblock proposals", ("unblock_",))]),
     ("Tools", [("simulator_page", "Simulator", ()),
                ("sandbox_page", "Sandbox", ())]),
 ]
@@ -1178,6 +1211,8 @@ def _validate_settings(values):
 DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
     "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
+    "unblock_daily_limit": "unblock_review_enabled", "unblock_min_age_days": "unblock_review_enabled",
+    "unblock_keep_days": "unblock_review_enabled",
     "urlscan_search_days": "urlscan_search_enabled",
     "recon_min_score": "recon_enabled", "recon_lookback_days": "recon_enabled",
     "recon_reuse_days": "recon_enabled", "recon_daily_limit": "recon_enabled",
@@ -2905,6 +2940,48 @@ def blocklists_page():
                            statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added,
                            pending_total=total, page_size=BLOCKLIST_PAGE_SIZE, page=page, matching=matching,
                            pages=max(1, -(-matching // BLOCKLIST_PAGE_SIZE)))
+
+
+UNBLOCK_STATUS = {
+    "proposed": ("waiting for you", "warn"), "approved": ("being unblocked", "warn"), "unblocked": ("unblocked", "ok"),
+    "kept_user": ("kept by you", ""), "kept_ai": ("kept by the AI", ""), "kept_rule": ("still flagged", "bad"),
+    "checking": ("being checked", ""), "failed": ("failed", "bad"),
+}
+
+
+@app.route("/unblock", methods=["GET", "POST"])
+@login_required
+def unblock_page():
+    """Domains blocked in Pi-hole that look harmless now (#197). The AI proposes, a person decides."""
+    if request.method == "POST":
+        decision = request.form.get("decision")
+        if decision not in ("unblock", "keep") or not (request.form.get("id") or "").isdigit():
+            abort(400)
+        try:
+            with db() as conn:
+                fqdn = conn.execute("SELECT unblock_decide(%s, %s, %s) AS fqdn",
+                                    (int(request.form["id"]), decision == "unblock", session.get("user"))).fetchone()["fqdn"]
+            flash(f"{fqdn} will be removed from the Pi-hole denylist within a few minutes." if decision == "unblock"
+                  else f"{fqdn} stays blocked.", "ok")
+        except psycopg.Error as exc:
+            flash(f"Not saved: {db_error(exc)}", "error")
+        return redirect(url_for("unblock_page"))
+
+    with db(readonly=True) as conn:
+        if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.unblock_reviews') IS NOT NULL AS ok").fetchone()["ok"]:
+            flash("Unblock proposals arrive with db_unblock.sql — run playbooks 04.3 and 04.5.", "error")
+            return render_template("unblock.html", ready=False)
+        settings = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'unblock_')").fetchall()}
+        cols = ("SELECT id, fqdn, observable_ip, blocked_at, blocked_vt, checked_at AT TIME ZONE 'Europe/Warsaw' AS checked, "
+                "status, vt_ip, vt_domain, evidence, reason, decided_by, decided_at AT TIME ZONE 'Europe/Warsaw' AS decided, "
+                "hidden_until AT TIME ZONE 'Europe/Warsaw' AS hidden, message FROM unblock_reviews ")
+        open_rows = conn.execute(cols + "WHERE status = 'proposed' ORDER BY checked_at, id").fetchall()
+        history = conn.execute(cols + "WHERE status <> 'proposed' ORDER BY COALESCE(decided_at, checked_at) DESC, id DESC LIMIT 50").fetchall()
+        today = conn.execute("SELECT count(*)::int AS n FROM unblock_reviews WHERE checked_at >= "
+                             "date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'").fetchone()["n"]
+    return render_template("unblock.html", ready=True, settings=settings, open_rows=open_rows, history=history, today=today,
+                           names=UNBLOCK_STATUS)
 
 
 @app.route("/blocklists/patterns", methods=["GET", "POST"])

@@ -18,6 +18,8 @@
 #   B5  setting pihole_block_min_score exists (1-5)
 #   B6  a skipped row is stored, and blocklist_sync_malicious() does not put
 #       the domain on the public list; a blocked one still gets there
+#   B7  a domain a person unblocked is blocked again only with more
+#       detections than then (#197)
 #   S1  no node of any workflow reads credentials/postgres/* or a Gemini key
 #       from Vault
 #   S2  the Vault token of n8n may not read credentials/postgres/app_manager
@@ -77,6 +79,10 @@ ok('B2', blocks(at), `9 detections, final ${min}: blocked ${blocks(at)}`);
 ok('B3', !blocks(few) && rows(few).length === 0, `4 detections, final 4: blocked ${blocks(few)}, rows ${rows(few).length}`);
 ok('B4', !blocks(trusted) && rows(trusted).length === 0, `trusted: blocked ${blocks(trusted)}, rows ${rows(trusted).length}`);
 
+const again = (vt) => ({ ...rec(vt, 4), unblocked_vt: 9 });
+ok('B7', !blocks(again(9)) && blocks(again(10)) && rows(again(9)).length === 0,
+   `unblocked by a person at 9 detections: blocked at 9 ${blocks(again(9))}, at 10 ${blocks(again(10))}`);
+
 const bad = all.flatMap(w => w.nodes.filter(n => /credentials\/postgres|api-keys\/gemini/.test(n.parameters?.secretPath || ''))
   .map(n => `${w.name}: ${n.name}`));
 ok('S1', bad.length === 0, bad.length ? `unused secret reads: ${bad.join(', ')}` : `no such read in ${all.length} workflows`);
@@ -106,8 +112,8 @@ ok B6 "$([ "$got" = "blocked.t166.example=approved" ] && echo 1)" "public list a
 exit $failed
 REMOTE
 rc=${PIPESTATUS[0]}
-# 8 checks have to answer: a script that stopped early is no pass.
-n=$(grep -cE '^[BS][0-9] (PASS|FAIL)' "$out"); [ "$n" -eq 8 ] || { echo "FAIL: only $n of 8 checks ran"; rc=$((rc+8-n)); }
+# 9 checks have to answer: a script that stopped early is no pass.
+n=$(grep -cE '^[BS][0-9] (PASS|FAIL)' "$out"); [ "$n" -eq 9 ] || { echo "FAIL: only $n of 9 checks ran"; rc=$((rc+9-n)); }
 
 # S2: asked of Vault itself, with the token n8n uses (Ansible decrypts it).
 got=$(cd "$(dirname "$0")/.." && "${PLAYBOOK_BIN:-$HOME/ansible_mac_venv/bin/ansible-playbook}" -i hosts.ini tools/n8n_vault_tokens.yml --limit "$DEV_APP_INV" 2>/dev/null \
