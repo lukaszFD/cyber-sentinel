@@ -53,3 +53,11 @@ Renew now: `sudo cs-pki-renew --force` (all) or `sudo cs-pki-renew --force --ser
 **Trusting the root CA.** 06.4 saves each host's root to `~/.cyber-sentinel/ca/<host>-root-ca.pem` on the control machine. On macOS it also adds it to the login keychain as trusted for SSL (`pki_trust_root`, true for UAT and prod; dev is skipped because its Vault is re-created on every restore) and removes an older root of the same name together with its trust settings; macOS asks for your password once (re-run 06.4 if the dialog was cancelled). Whether the root is trusted is read from the user trust settings by its SHA-1, so later runs do not ask again. On other systems import the PEM into the browser or system store by hand.
 
 A new CA (e.g. after deleting the `pki`/`pki_int` mounts) is created by re-running 06.4; all certificates are re-issued in the same run and the keychain entry is replaced.
+## Web protection
+
+Nginx adds the same protection to every web UI (`ansible/templates/nginx_hardening.conf.j2`, values in `group_vars/all/all_servers.yml`):
+
+- **Headers.** `Strict-Transport-Security`, `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. An application that sends one of the last three itself keeps its own value.
+- **Sign-in limit.** 10 attempts at once, then 10 a minute per client address, counted together for n8n, Pi-hole, Vault and AI Config UI. More get HTTP 429. Other requests are not limited.
+
+HSTS lasts 7 days (`nginx_hsts_seconds`). A browser that knows it offers no way past a certificate warning. After a new root CA import that CA first.

@@ -137,6 +137,13 @@
       loop_control:
         label: "{{ item.1 }}/{{ item.0 }}.{{ item.2 }}"
 
+    - name: "[05.3.0b] Render security headers and the sign-in limit"
+      ansible.builtin.template:
+        src: templates/nginx_hardening.conf.j2
+        dest: "{{ remote_deploy_base }}/config/nginx/conf.d/00-hardening.conf"
+        mode: '0644'
+      register: nginx_hardening
+
     - name: "[05.3.1] Render Nginx server block for each service"
       ansible.builtin.template:
         src: templates/nginx_service.conf.j2
@@ -173,7 +180,7 @@
       register: nginx_run
 
     - name: "[05.4.1b] Load new server blocks and certificates"
-      when: nginx_run is not changed and (nginx_blocks is changed or nginx_bootstrap is changed or nginx_retired is changed)
+      when: nginx_run is not changed and (nginx_blocks is changed or nginx_hardening is changed or nginx_bootstrap is changed or nginx_retired is changed)
       ansible.builtin.shell: "docker exec nginx-proxy nginx -t && docker exec nginx-proxy nginx -s reload"
 
     # Only now: up to v2.6.x nginx-proxy was attached to the sandbox network,

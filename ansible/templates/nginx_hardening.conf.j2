@@ -1,0 +1,29 @@
+# Security headers and a limit for sign-in attempts, for every web UI (#205).
+# Rendered by playbook 05 to conf.d/00-hardening.conf; used by
+# nginx_service.conf.j2.
+server_tokens off;
+
+# A header the application sets itself is left alone: an empty value makes
+# add_header send nothing.
+map $upstream_http_x_frame_options $cs_frame_options {
+    ""      SAMEORIGIN;
+    default "";
+}
+map $upstream_http_x_content_type_options $cs_content_type_options {
+    ""      nosniff;
+    default "";
+}
+map $upstream_http_referrer_policy $cs_referrer_policy {
+    ""      same-origin;
+    default "";
+}
+
+# Only sign-in attempts are counted; a request with an empty key is not.
+# n8n, AI Config UI, Pi-hole, Vault.
+map "$request_method:$uri" $cs_login_client {
+    default "";
+    "~^POST:/(rest/login|login|api/auth|v1/auth/[^/]+/login(/.*)?)/?$" $binary_remote_addr;
+    "~^PUT:/v1/auth/[^/]+/login(/.*)?$" $binary_remote_addr;
+}
+limit_req_zone $cs_login_client zone=cs_login:1m rate={{ nginx_login_rate }};
+limit_req_status 429;
