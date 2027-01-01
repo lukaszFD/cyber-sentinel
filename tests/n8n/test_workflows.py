@@ -9,8 +9,10 @@ import sys
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-sys.path.insert(0, os.path.join(ROOT, "config/egress"))
-from rules import RULES  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tests/egress"))
+from seed import seed_rules  # noqa: E402
+
+HOSTS = {host for host, _, _ in seed_rules()}
 
 FILES = sorted(glob.glob(os.path.join(ROOT, "config/n8n/workflows/*.json")))
 # Only written into e-mails and requests as text, never called.
@@ -57,8 +59,8 @@ def problems(w):
                 found.append(f"{n['name']}: credential {kind} holds more than id and name")
         walk(n["name"], n.get("parameters", {}))
         for host in re.findall(r"https?://([a-z0-9.-]+)", json.dumps(n.get("parameters", {}))):
-            if n["type"] != "n8n-nodes-base.stickyNote" and host not in RULES and host not in LINKS | INTERNAL:
-                found.append(f"{n['name']}: {host} is not in config/egress/rules.py")
+            if n["type"] != "n8n-nodes-base.stickyNote" and host not in HOSTS and host not in LINKS | INTERNAL:
+                found.append(f"{n['name']}: {host} is not in egress_rules (db_ai_pipeline.sql)")
     return found
 
 

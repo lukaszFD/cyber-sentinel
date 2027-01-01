@@ -108,6 +108,7 @@ the other service names.
 | `api_call_log`, `v_api_usage_today`, `v_api_usage_daily`, `api_provider_quota`, `api_alert_log`, `workflow_failure_alerts` | `SELECT` — API usage page |
 | `api_claim()`, `api_call_finish()` | `EXECUTE` — simulator VirusTotal budget and call log (SECURITY DEFINER; no INSERT on the log) |
 | `recon_requeue(id)` | `EXECUTE`; the only way to remove a `deep_recon` row (retry / run again) |
+| `egress_rules` | `SELECT`, `INSERT(host, methods, paths, purpose)`, `UPDATE(enabled)`, `DELETE` of own entries — Internet access page; built-in entries can only be switched off (trigger) |
 | `blocklist_entries` | `SELECT`, `INSERT`, `UPDATE(status, note, expires_at, reviewed_by, reviewed_at)` — no DELETE: a rejected row keeps the domain from being proposed again |
 | `blocklist_name_patterns` | full DML |
 | `blocklist_prompt_templates` | full DML; same guards as `prompt_templates` |

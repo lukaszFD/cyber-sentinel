@@ -1988,6 +1988,80 @@ GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON cyber_sentinel_ai.egress_log FROM "{{ postgres_user }}";
 
 -- ============================================
+-- SECTION 10b: EGRESS RULES (#220)
+-- ============================================
+-- What n8n may reach on the internet; everything else is refused. The
+-- container `egress` reads the list every few seconds (config/egress/rules.py).
+--   methods   HTTP methods
+--   paths     allowed beginnings of the path; * stands for one part of it
+--   built_in  needed by the workflows, kept equal to the list below on every
+--             deploy. In the UI it can only be switched off.
+-- Own entries are made on the page Internet access of the AI Config UI. n8n
+-- can read the list but not change it: the list is what limits n8n.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.egress_rules (
+    host        TEXT        PRIMARY KEY,
+    methods     TEXT[]      NOT NULL DEFAULT '{GET}',
+    paths       TEXT[]      NOT NULL DEFAULT '{/}',
+    purpose     TEXT        NOT NULL,
+    enabled     BOOLEAN     NOT NULL DEFAULT true,
+    built_in    BOOLEAN     NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- A public name: no address, no single word, no name of a home network.
+    CONSTRAINT egress_rules_host CHECK (
+        length(host) <= 253
+        AND host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])$'
+        AND host !~ '\.(local|localhost|localdomain|lan|home|internal|intranet|arpa)$'),
+    CONSTRAINT egress_rules_methods CHECK (
+        cardinality(methods) BETWEEN 1 AND 6 AND methods <@ '{GET,HEAD,POST,PUT,PATCH,DELETE}'),
+    CONSTRAINT egress_rules_paths CHECK (
+        cardinality(paths) BETWEEN 1 AND 10 AND array_position(paths, NULL) IS NULL
+        AND array_to_string(paths, ' ') ~ '^/[A-Za-z0-9._~/*-]*( /[A-Za-z0-9._~/*-]*)*$'
+        AND array_to_string(paths, ' ') !~ '\.\.'),
+    CONSTRAINT egress_rules_purpose CHECK (length(btrim(purpose)) BETWEEN 1 AND 200)
+);
+
+-- The tests read this list: a host in a workflow without a line here fails CI.
+WITH seed (host, methods, paths, purpose) AS (VALUES
+    -- egress_rules: begin
+    ('www.virustotal.com',                '{GET}',            '{/api/v3/}',                         'VirusTotal: reputation of domains and addresses'),
+    ('threatfox-api.abuse.ch',            '{POST}',           '{/api/v1/}',                         'ThreatFox: known malware addresses'),
+    ('urlhaus-api.abuse.ch',              '{POST}',           '{/v1/}',                             'URLhaus: malware links'),
+    ('mb-api.abuse.ch',                   '{POST}',           '{/api/v1/}',                         'MalwareBazaar: malware files'),
+    ('internetdb.shodan.io',              '{GET}',            '{/}',                                'Shodan InternetDB: open ports of an address'),
+    ('urlscan.io',                        '{GET,POST}',       '{/api/v1/,/dom/}',                   'urlscan.io: scans of web pages'),
+    ('rdap.org',                          '{GET}',            '{/domain/}',                         'Registration data of domains; sends on to the registry of the domain, which is allowed for two minutes'),
+    ('crt.sh',                            '{GET}',            '{/}',                                'Certificates issued for a domain'),
+    ('generativelanguage.googleapis.com', '{POST}',           '{/v1/models/,/v1beta/models/}',      'Gemini: the AI agents'),
+    ('api.github.com',                    '{GET,POST,PATCH}', '{/repos/*/sentinel-blocklists/}',    'Own blocklists, only that repository'),
+    ('registry.npmjs.org',                '{GET}',            '{/}',                                'Community node of n8n, installed by playbook 06.2')
+    -- egress_rules: end
+), gone AS (
+    DELETE FROM cyber_sentinel_ai.egress_rules r WHERE r.built_in AND r.host NOT IN (SELECT host FROM seed)
+)
+INSERT INTO cyber_sentinel_ai.egress_rules AS r (host, methods, paths, purpose, built_in)
+SELECT host, methods::text[], paths::text[], purpose, true FROM seed
+ON CONFLICT (host) DO UPDATE SET methods = EXCLUDED.methods, paths = EXCLUDED.paths, purpose = EXCLUDED.purpose, built_in = true
+WHERE (r.methods, r.paths, r.purpose, r.built_in) IS DISTINCT FROM (EXCLUDED.methods, EXCLUDED.paths, EXCLUDED.purpose, true);
+
+-- Only a deploy (superuser) removes a built-in entry.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.trg_egress_rules_guard()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF OLD.built_in AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = session_user) THEN
+        RAISE EXCEPTION '% is needed by the workflows and can only be switched off', OLD.host;
+    END IF;
+    RETURN OLD;
+END
+$$;
+DROP TRIGGER IF EXISTS trg_egress_rules_guard ON cyber_sentinel_ai.egress_rules;
+CREATE TRIGGER trg_egress_rules_guard BEFORE DELETE ON cyber_sentinel_ai.egress_rules
+    FOR EACH ROW EXECUTE FUNCTION cyber_sentinel_ai.trg_egress_rules_guard();
+
+GRANT SELECT ON cyber_sentinel_ai.egress_rules TO egress_writer, "{{ postgres_user }}";
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON cyber_sentinel_ai.egress_rules FROM "{{ postgres_user }}";
+
+-- ============================================
 -- SECTION 11: VERDICTS FOR THE AI CONFIG UI (#76)
 -- ============================================
 -- One row per verdict: the AI audit, the stored verdict text and the

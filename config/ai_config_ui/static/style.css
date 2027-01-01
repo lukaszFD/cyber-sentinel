@@ -89,6 +89,7 @@ input.wide { width: 100%; }
 .inline-input { width: 100%; min-width: 10rem; }
 .form-row { display: flex; gap: .8rem; align-items: flex-end; flex-wrap: wrap; }
 .form-row .grow { flex: 1 1 14rem; }
+.form-row.methods { align-items: center; margin-top: .8rem; }
 label.check { flex-direction: row; align-items: center; gap: .5rem; color: var(--text); }
 textarea.prompt {
   width: 100%; min-height: 60vh; resize: vertical; font-family: var(--mono); font-size: .84rem;

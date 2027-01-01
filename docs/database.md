@@ -110,6 +110,7 @@ erDiagram
 | `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome; for Gemini also execution, prompt version, model, requests, tokens and time. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `egress_log` | One row per request that left n8n or was refused: method, host, path without the query, status, size, reason. Written only by the container `egress`; n8n can read it. Partitioned by month, kept 3 months. |
+| `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on the page *Internet access*; n8n can only read it. |
 | `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `retro_hits` | Domains ThreatFox listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |

@@ -720,6 +720,7 @@ AUDITED_TABLES = [
     "cyber_sentinel_ai.trusted_infrastructure",
     "cyber_sentinel_ai.domain_allowlist",
     "cyber_sentinel_ai.domain_allowlist_exclusions",
+    "cyber_sentinel_ai.egress_rules",
     "cyber_sentinel.dic_threat_levels",
 ]
 
@@ -886,7 +887,8 @@ NAV_GROUPS = [
     ("Lists", [("allowlist_page", "Allow-list", ()),
                ("trusted_page", "Trusted infra", ()),
                ("blocklists_page", "Blocklists", ("blocklist",)),
-               ("unblock_page", "Unblock proposals", ("unblock_",))]),
+               ("unblock_page", "Unblock proposals", ("unblock_",)),
+               ("egress_page", "Internet access", ())]),
     ("Tools", [("simulator_page", "Simulator", ()),
                ("sandbox_page", "Sandbox", ())]),
 ]
@@ -3026,6 +3028,85 @@ def unblock_page():
                              "date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'").fetchone()["n"]
     return render_template("unblock.html", ready=True, settings=settings, open_rows=open_rows, history=history, today=today,
                            names=UNBLOCK_STATUS)
+
+
+EGRESS_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+EGRESS_REASONS = {"host": "address not in the list", "path": "path not allowed", "method": "method not allowed",
+                  "private address": "name leads into the home network", "no list": "list not read yet",
+                  "port": "other port than 443", "not https": "not encrypted", "host header": "two different addresses in one request"}
+
+
+def _egress_rule(form):
+    """host, methods, paths, purpose of an own entry; the database checks the same again."""
+    host = (form.get("host") or "").strip().lower()
+    host = _normalize_domain(re.sub(r"^https://", "", host).split("/", 1)[0])
+    methods = [m for m in EGRESS_METHODS if m in form.getlist("methods")]
+    if not methods:
+        raise ValueError("Choose at least one method.")
+    paths = list(dict.fromkeys((form.get("paths") or "").split())) or ["/"]
+    if len(paths) > 10 or any(not re.fullmatch(r"/[A-Za-z0-9._~/*-]*", p) or ".." in p for p in paths):
+        raise ValueError("A path begins with / and has only letters, digits and . _ ~ - / *, for example /api/v1/. At most 10 paths.")
+    purpose = (form.get("purpose") or "").strip()
+    if not 1 <= len(purpose) <= 200:
+        raise ValueError("Say what the address is for (up to 200 characters).")
+    return host, methods, paths, purpose
+
+
+@app.route("/internet-access", methods=["GET", "POST"])
+@login_required
+def egress_page():
+    """What n8n may reach on the internet (#220); the proxy reads the list every few seconds."""
+    if request.method == "POST":
+        action = request.form.get("action")
+        try:
+            with db() as conn:
+                if action == "add":
+                    host, methods, paths, purpose = _egress_rule(request.form)
+                    conn.execute("INSERT INTO egress_rules (host, methods, paths, purpose) VALUES (%s, %s, %s, %s)",
+                                 (host, methods, paths, purpose))
+                    flash(f"n8n may reach {host} in a few seconds.", "ok")
+                elif action in ("on", "off"):
+                    r = conn.execute("UPDATE egress_rules SET enabled = %s WHERE host = %s RETURNING host",
+                                     (action == "on", request.form["host"])).fetchone()
+                    if r:
+                        flash(f"{r['host']}: {'allowed' if action == 'on' else 'refused'} in a few seconds.", "ok")
+                elif action == "delete":
+                    r = conn.execute("DELETE FROM egress_rules WHERE host = %s RETURNING host", (request.form["host"],)).fetchone()
+                    if r:
+                        flash(f"Deleted {r['host']}. In a few seconds n8n can no longer reach it.", "ok")
+                else:
+                    abort(400)
+        except (ValueError, KeyError) as exc:
+            flash(str(exc) if isinstance(exc, ValueError) else "A required field is missing.", "error")
+        except psycopg.errors.UniqueViolation:
+            flash("This address is already in the list.", "error")
+        except psycopg.errors.CheckViolation:
+            flash("This address cannot be allowed: only public names, no names of a home network.", "error")
+        except psycopg.errors.RaiseException as exc:
+            flash(f"{exc.diag.message_primary}.", "error")
+        except psycopg.Error as exc:
+            flash(f"Database error: {db_error(exc)}", "error")
+        return redirect(url_for("egress_page"))
+
+    with db(readonly=True) as conn:
+        if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.egress_rules') IS NOT NULL AS ok").fetchone()["ok"]:
+            flash("The list arrives with db_ai_pipeline.sql — run playbooks 04.3 and 04.5.", "error")
+            return render_template("internet_access.html", ready=False)
+        rules = conn.execute(
+            "SELECT r.*, COALESCE(l.n, 0) AS n, l.last AT TIME ZONE 'Europe/Warsaw' AS last FROM egress_rules r "
+            "LEFT JOIN (SELECT host, count(*)::int AS n, max(at) AS last FROM egress_log "
+            "           WHERE denied IS NULL AND at > now() - interval '7 days' GROUP BY 1) l USING (host) "
+            "ORDER BY r.built_in, r.host").fetchall()
+        refused = conn.execute(
+            "SELECT max(at) AT TIME ZONE 'Europe/Warsaw' AS at, method, host, path, denied, count(*)::int AS n "
+            "FROM egress_log WHERE denied IS NOT NULL AND at > now() - interval '7 days' "
+            "GROUP BY 2, 3, 4, 5 ORDER BY 1 DESC LIMIT 20").fetchall()
+    known = {r["host"] for r in rules}
+    for r in refused:
+        r["can_add"] = r["denied"] == "host" and r["host"] not in known and bool(DOMAIN_RE.match(r["host"]))
+    method = request.args.get("method", "GET")
+    return render_template("internet_access.html", ready=True, rules=rules, refused=refused, methods=EGRESS_METHODS, reasons=EGRESS_REASONS,
+                           form={"host": request.args.get("host", "")[:253], "method": method if method in EGRESS_METHODS else "GET"})
 
 
 @app.route("/blocklists/patterns", methods=["GET", "POST"])

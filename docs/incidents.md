@@ -59,7 +59,7 @@ An e-mail names the domain. The device is in Pi-hole's *Query Log* and, for olde
     ```
 
 3. **A limit is reached** (HTTP 429, page *API usage*): wait, daily limits start again by themselves.
-4. **HTTP 403 "egress denied":** the address is not in `config/egress/rules.py`. The page *API usage* lists refused requests. If no workflow should call that address, treat it as an intrusion and stop n8n: `docker stop n8n-server`.
+4. **HTTP 403 "egress denied":** the address is not allowed. The page *Internet access* of the AI Config UI lists refused requests and the allowed addresses. If no workflow should call that address, do not allow it; treat it as an intrusion and stop n8n: `docker stop n8n-server`.
 5. After the repair publish the workflow in n8n again. Failure Guard does not do that.
 
 ## The browser warns about a certificate
