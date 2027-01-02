@@ -646,6 +646,41 @@ SETTING_HELP = {
         "raise": "1 — e-mail on.",
         "lower": "0 — hits only on the Sandbox page.",
     },
+    "health_disk_max_pct": {
+        "min": 50, "max": 99, "integer": True, "stage": 9,
+        "label": "Warn when a disk is fuller than (%)",
+        "what": "The Incus host and the VMs report how full their disks are, every hour.",
+        "raise": "You hear about it later, with less time to clean up.",
+        "lower": "You hear about it earlier.",
+    },
+    "health_memory_max_pct": {
+        "min": 50, "max": 100, "integer": True, "stage": 9,
+        "label": "Warn when memory in use is above (%)",
+        "what": "Memory in use on the host and the VMs. Caches do not count.",
+        "raise": "Only a real shortage is reported.",
+        "lower": "Short peaks are reported as well.",
+    },
+    "health_temp_max_c": {
+        "min": 40, "max": 110, "integer": True, "stage": 9,
+        "label": "Warn when the host is hotter than (°C)",
+        "what": "The hottest sensor of the Incus host. VMs have none.",
+        "raise": "Only strong heat is reported.",
+        "lower": "A warm day can be enough for an e-mail.",
+    },
+    "health_wear_max_pct": {
+        "min": 10, "max": 100, "integer": True, "stage": 9,
+        "label": "Warn when the SSD has used up (%) of its life",
+        "what": "The SSD counts how much of its planned life is used up. An SSD that reports a failure is always e-mailed.",
+        "raise": "Less time to replace it.",
+        "lower": "More time to replace it.",
+    },
+    "health_backup_max_hours": {
+        "min": 25, "max": 720, "integer": True, "stage": 9,
+        "label": "Warn when the last VM backup is older than (hours)",
+        "what": "The host backs up its VMs every night. With 30 hours a failed night is reported the next morning.",
+        "raise": "A single failed night is not reported.",
+        "lower": "Reported sooner; below 25 every day would alert.",
+    },
     "domain_lists_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 1, "switch": True,
         "label": "Look the domain up in lists of bad domains first",
@@ -1171,6 +1206,23 @@ def _flow(conn):
     return [{"key": k, "label": label, "n": n[k], "pct": round(100 * n[k] / top)} for k, label, _ in FLOW_STEPS]
 
 
+def _machines(conn):
+    """The Incus host and the VMs with what they last reported (#229)."""
+    if not _readable(conn, "cyber_sentinel_ai.host_status") or not conn.execute(
+            "SELECT to_regproc('cyber_sentinel_ai.health_problems') IS NOT NULL AS ok").fetchone()["ok"]:
+        return []
+    problems = conn.execute("SELECT machine, value_name, detail FROM health_problems()").fetchall()
+    rows = conn.execute(
+        "SELECT split_part(name, ':', 2) AS name, health, restart_since, now() - ok_at AS age, "
+        "now() - to_timestamp((health->>'backup')::bigint) AS backup_age FROM host_status "
+        "WHERE starts_with(name, 'restart:') ORDER BY name").fetchall()
+    return [{"name": r["name"], "h": r["health"] or {}, "restart": r["restart_since"] is not None, "age": _ago(r["age"]),
+             "silent": r["age"].total_seconds() > 3 * 3600, "backup": "never" if r["health"] and r["health"].get("backup") == 0
+             else (f"{_ago(r['backup_age'])} ago" if r["backup_age"] is not None else None),
+             "problems": [p for p in problems if p["machine"] == r["name"]],
+             "bad": {p["value_name"] for p in problems if p["machine"] == r["name"]}} for r in rows]
+
+
 def _overview(conn, active_prompt):
     """Status tiles, 'needs your attention' and latest verdicts for the Overview (#161).
     Read-only; every source is optional so an older database still renders."""
@@ -1242,6 +1294,12 @@ def _overview(conn, active_prompt):
         pct = min(100, round(100 * vt["used_today"] / vt["daily_limit"])) if vt["daily_limit"] else 0
         t["vt"] = {"used": vt["used_today"], "limit": vt["daily_limit"], "pct": pct,
                    "paused": vt["remaining_today"] <= vt["reserve"]}
+
+    ov["machines"] = _machines(conn)
+    for m in ov["machines"]:
+        for p in m["problems"]:
+            ov["attention"].append({"id": "health", "title": f"Machine {m['name']}: {p['value_name']}", "text": p["detail"],
+                                    "href": None, "link": None})
 
     if _readable(conn, "cyber_sentinel_dw.etl_log"):
         last_ok = conn.execute("SELECT max(day) AS d FROM cyber_sentinel_dw.etl_log "

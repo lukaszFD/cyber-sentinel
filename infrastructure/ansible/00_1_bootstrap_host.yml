@@ -461,6 +461,11 @@
     - name: "[00.1.7.3] Kernel settings"
       ansible.builtin.include_tasks: ../../ansible/tasks/kernel_settings.yml
 
+    - name: "[00.1.7.3a] Tool that reads the health of the SSD (#229)"
+      ansible.builtin.apt:
+        name: smartmontools
+        state: present
+
     # The application VM asks whether the host waits for a restart (#227),
     # on the internal network: with macvlan a VM cannot reach the host's LAN address.
     - name: "[00.1.7.3b] Restart status for the application VM"

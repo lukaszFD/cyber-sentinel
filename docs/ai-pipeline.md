@@ -304,6 +304,7 @@ Failure Guard sees runs that fail. What simply stops produces no error, so the *
 | Statistics | the nightly load of that day is missing |
 | Certificate | less than 20 days left (the renewal starts at 30) |
 | Certificate renewal, Database backup | no success for 3 days |
+| Machine, value | the Incus host or a VM is over a limit: disk (`health_disk_max_pct`), memory (`health_memory_max_pct`), temperature (`health_temp_max_c`), wear of the SSD (`health_wear_max_pct`), age of the last VM backup (`health_backup_max_hours`); or the SSD reports that it is failing |
 | Restart of machine | a machine has waited longer than 7 days for a restart after a security update, or has not answered for 3 days |
 | Refused requests of n8n | `egress` refused a request in the last 24 hours |
 | Requests not logged by n8n | clearly more requests left n8n in 24 hours than its workflows logged |

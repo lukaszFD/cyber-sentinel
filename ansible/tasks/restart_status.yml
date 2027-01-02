@@ -1,15 +1,19 @@
 ---
 # ============================================================
-# Cyber Sentinel — tell the application VM whether a restart is needed (#227)
+# Cyber Sentinel — tell the application VM how this machine is (#227, #229)
 # ============================================================
 # Used by ansible/03 (DNS VM) and by the infrastructure playbooks 00_1 (Incus
 # host) and 03 (Tailscale and Vault VM). A connection to the port gets one
-# word, "restart" or "ok", and nothing it sends is read. systemd and the
-# firewall let only the application VM in. cs-restart-check (04.8) asks.
+# line, "restart" or "ok" and a few numbers (config/restart/cs_health.py), and
+# nothing it sends is read. systemd and the firewall let only the application
+# VM in. cs-restart-check (04.8) asks.
 #
 #   restart_status_listen   own address the application VM can reach
 #   restart_status_from     address of the application VM on that network
 # ============================================================
+
+- name: "Health: script and timer"
+  ansible.builtin.include_tasks: health_report.yml
 
 - name: "Restart status: units"
   ansible.builtin.copy:
@@ -41,7 +45,7 @@
         CollectMode=inactive-or-failed
 
         [Service]
-        ExecStart=/bin/sh -c 'if [ -e /run/reboot-required ]; then echo restart; else echo ok; fi'
+        ExecStart=/bin/sh -c 'if [ -e /run/reboot-required ]; then s=restart; else s=ok; fi; echo "$$s $$(cat /run/cs-health/status 2>/dev/null)"'
         StandardInput=null
         StandardOutput=socket
         RuntimeMaxSec=5

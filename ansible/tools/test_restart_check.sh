@@ -29,7 +29,7 @@ app() { ssh -o BatchMode=yes "$DEV_APP" "$1" </dev/null 2>&1; }
 sql() { ssh -o BatchMode=yes "$DEV_APP" 'docker exec -i postgres_db psql -U postgres -d cyber_intelligence -XAtq' <<<"$1" 2>&1; }
 since() { app 'sudo -n cs-restart-check' >/dev/null; sql "SELECT COALESCE(restart_since::text, 'none') FROM cyber_sentinel_ai.host_status WHERE name = 'restart:dns'"; }
 
-a=$(app 'sudo -n cs-restart-check show'); n=$(grep -cE '^(app|dns|host|tailscale|vault) (ok|restart)$' <<<"$a")
+a=$(app 'sudo -n cs-restart-check show'); n=$(grep -cE '^(app|dns|host|tailscale|vault) (ok|restart)( |$)' <<<"$a")
 ok R1 "$([ "$n" = 5 ] && echo 1)" "$(tr '\n' ',' <<<"$a")"
 if ssh -o BatchMode=yes "$DEV_DNS" '[ -e /run/reboot-required ]' </dev/null; then
   echo "STOP: the DNS VM really waits for a restart; restart it first" >&2; exit 99

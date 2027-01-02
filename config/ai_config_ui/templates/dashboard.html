@@ -68,6 +68,30 @@
   {% endfor %}
 </section>
 
+{% if ov.machines %}
+<section class="card" aria-label="Machines">
+  <h2>Machines</h2>
+  <table class="list">
+    <thead><tr><th>Machine</th><th>Disk</th><th>Memory</th><th>Temperature</th><th>SSD</th><th>Last VM backup</th><th>Restart</th></tr></thead>
+    <tbody>
+    {% for m in ov.machines %}
+      <tr data-machine="{{ m.name }}" data-bad="{{ m.bad|sort|join(' ') }}">
+        <td><strong>{{ m.name }}</strong>{% if m.silent %} <span class="tag warn">no answer for {{ m.age }}</span>{% endif %}</td>
+        {% macro cell(key, text) %}<td class="nowrap">{% if text is none %}<span class="muted">—</span>{% elif key in m.bad %}<span class="tag bad">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endmacro %}
+        {{ cell('disk', m.h.disk ~ '%' if m.h.disk is defined else none) }}
+        {{ cell('memory', m.h.mem ~ '%' if m.h.mem is defined else none) }}
+        {{ cell('temperature', m.h.temp ~ ' °C' if m.h.temp is defined else none) }}
+        {{ cell('ssd' if 'ssd' in m.bad else 'wear', ('good' if m.h.ssd == 100 else 'failing') ~ (', ' ~ m.h.wear ~ '% used up' if m.h.wear is defined else '') if m.h.ssd is defined else none) }}
+        {{ cell('backup', m.backup) }}
+        <td>{% if m.restart %}<span class="tag warn">pending</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Reported every hour. Limits for an e-mail are in <a href="{{ url_for('settings_page') }}">Pipeline settings</a>.</p>
+</section>
+{% endif %}
+
 <section class="card" aria-label="Latest verdicts">
   <div class="head-row"><h2>Latest verdicts</h2><a href="{{ url_for('verdicts_page') }}">All verdicts →</a></div>
   {% if ov.latest %}

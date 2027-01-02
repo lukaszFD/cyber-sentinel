@@ -1,11 +1,12 @@
 ---
 # ============================================================
-# Cyber Sentinel — Playbook 04.8 — Which machines wait for a restart?
+# Cyber Sentinel — Playbook 04.8 — Which machines wait for a restart, and how are they?
 # ============================================================
 # Purpose:    /usr/local/sbin/cs-restart-check and its hourly cron job on the
 #             application VM. Security updates are installed on their own, but
 #             a new kernel works only after a restart; the API Usage Monitor
-#             mails when a machine has waited longer than 7 days (#227).
+#             mails when a machine has waited longer than 7 days (#227) or a
+#             value such as the disk is over its limit (#229).
 #
 # Depends on: 04.3 (column host_status.restart_since). The machines answer
 #             through tasks/restart_status.yml: DNS VM (03), Incus host,
@@ -31,6 +32,9 @@
           {{ ({'dns': cs_dns_upstream} if cs_dns_upstream | default('') else {})
              | combine({'vault': cs_vault_upstream} if cs_vault_upstream | default('') else {}) }}
       block:
+        - name: "[04.8.1.0] Health of this VM"
+          ansible.builtin.include_tasks: tasks/health_report.yml
+
         - name: "[04.8.1.1] Folder"
           ansible.builtin.file:
             path: /etc/cyber-sentinel
