@@ -85,8 +85,14 @@ class SampleDb:
     def answers():
         return [
             ("to_regclass", [{"ok": True}]),
+            ("to_regproc", [{"ok": True}]),
+            ("FROM health_problems()", []),
+            ("FROM host_status", [
+                {"name": n, "health": h, "restart_since": None, "age": timedelta(minutes=20),
+                 "backup_age": timedelta(hours=9) if n == "host" else None}
+                for n, h in (("app", {"disk": 21, "mem": 64}), ("dns", {"disk": 18, "mem": 41}),
+                             ("host", {"disk": 15, "mem": 58, "temp": 47, "ssd": 100, "wear": 2}))]),
             ("WITH s AS", [{"in": 34, "gate": 9, "ai": 9, "changed": 2, "mail": 7, "blocked": 4}]),
-            ("WHERE category = 'pipeline'", [r for r in settings_rows() if r["category"] == "pipeline"]),
             ("FROM ai_settings", settings_rows()),
             ("FROM v_vt_budget", [{"used_today": 212, "daily_limit": 500, "remaining_today": 288, "reserve": 35,
                                    "resets_local": datetime(2026, 1, 16, 1, 0)}]),
@@ -102,7 +108,12 @@ class SampleDb:
             ("FROM cyber_sentinel_dw.etl_log", [{"status": "ok", "day": date(2026, 1, 14), "error": None,
                                                 "finished_at": NOW}]),
             ("::date <", [{"b": False}]),
+            ("FROM workflow_heartbeat", [{"run_age": timedelta(seconds=40)}]),
+            ("FROM workflow_failure_alerts", []),
             ("FROM blocklist_entries", [{"n": 3}]),
+            ("FROM unblock_reviews", [{"n": 2}]),
+            ("FROM retro_hits", [{"n": 0}]),
+            ("FROM engram_proposals", [{"n": 0}]),
             ("FROM deep_recon", [{"n": 1}]),
             ("FROM prompt_templates WHERE is_active", [{"version": "1.0", "notes": "Sample prompt",
                                                         "created_at": NOW - timedelta(days=30), "chars": 5200}]),

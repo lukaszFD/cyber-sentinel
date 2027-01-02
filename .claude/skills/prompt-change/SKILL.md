@@ -20,7 +20,7 @@ A prompt is code: a version, a test, a comparison, a way back.
 1. Write the hypothesis: which cases are wrong today and what the new version should do with them. When the golden set has no such case, add one **first** (`eval_cases` in `db_prompt_eval.sql`): made-up `.example` domain, `192.0.2.x`, expected score as a range, never a real visited domain.
 2. Contract: a score of 1-5, the English summary, the Polish analysis, a reason when the score differs from the rules. An incomplete answer counts as failed.
 3. Deploy to dev (04.3, 04.5). `ansible/tools/test_ai_evaluation.sh dev` must pass: every expected score can be reached.
-4. Compare on the *Prompt tests* page of AI Config: old version A, new version B, each case once; twice only when the result is close. The workflow *Prompt Eval* must run; it asks Gemini only. Unpublish it on dev afterwards.
+4. Compare on the page *Prompts → Tests* of AI Config: old version A, new version B, each case once; twice only when the result is close. The workflow *Prompt Eval* must run; it asks Gemini only. Unpublish it on dev afterwards.
    Dev and prod share one free Gemini limit (15 a minute, 500 a day): never raise the pace, and plan at most about 100 test questions a day, replays included.
 5. Replay stored verdicts: `ansible/tools/test_prompt_replay.sh dev main <old> <new>` (or `recon`).
 6. The new version may go live when

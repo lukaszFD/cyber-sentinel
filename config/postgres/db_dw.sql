@@ -381,13 +381,49 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA cyber_sentinel_d
 
 -- State of the jobs that run on the host, outside the database. Written by
 -- the jobs themselves: cs-pki-renew (one row per certificate + 'tls_renew')
--- and cs-pg-backup ('pg_backup').
+-- and cs-pg-backup ('pg_backup'). cs-restart-check writes a row per machine
+-- ('restart:dns'): ok_at = it answered, restart_since = it waits for a restart.
 CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.host_status (
     name        VARCHAR(100) PRIMARY KEY,
     ok_at       TIMESTAMPTZ,                -- last success
     expires_at  TIMESTAMPTZ,                -- certificates only
     reported_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE cyber_sentinel_ai.host_status ADD COLUMN IF NOT EXISTS restart_since TIMESTAMPTZ;
+-- Values of the machine (config/restart/cs_health.py): disk, mem, temp, ssd, wear, backup.
+ALTER TABLE cyber_sentinel_ai.host_status ADD COLUMN IF NOT EXISTS health JSONB;
+
+INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
+    ('health_disk_max_pct',     85, 'pipeline', 'Health of the machines: e-mail when a disk is fuller than N %'),
+    ('health_memory_max_pct',   95, 'pipeline', 'Health of the machines: e-mail when more than N % of the memory is in use'),
+    ('health_temp_max_c',       80, 'pipeline', 'Health of the machines: e-mail when the host is hotter than N degrees Celsius'),
+    ('health_wear_max_pct',     80, 'pipeline', 'Health of the machines: e-mail when more than N % of the life of the SSD is used up'),
+    ('health_backup_max_hours', 30, 'pipeline', 'Health of the machines: e-mail when the last good backup of the VMs is older than N hours')
+ON CONFLICT (key) DO NOTHING;
+
+-- Values over their limit: one row per machine and value. Only from a machine
+-- that answered in the last 3 hours; silence has its own alert.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.health_problems(p_now TIMESTAMPTZ DEFAULT now())
+RETURNS TABLE (machine TEXT, value_name TEXT, detail TEXT)
+LANGUAGE sql STABLE AS $$
+SELECT split_part(h.name, ':', 2), v.value_name, v.detail
+FROM cyber_sentinel_ai.host_status h,
+     LATERAL (VALUES
+        ('disk',   (h.health->>'disk')::int > cyber_sentinel_ai.setting('health_disk_max_pct'),
+                   format('The fullest disk is %s%% full.', h.health->>'disk')),
+        ('memory', (h.health->>'mem')::int > cyber_sentinel_ai.setting('health_memory_max_pct'),
+                   format('%s%% of the memory is in use.', h.health->>'mem')),
+        ('temperature', (h.health->>'temp')::int > cyber_sentinel_ai.setting('health_temp_max_c'),
+                   format('%s degrees Celsius.', h.health->>'temp')),
+        ('ssd',    (h.health->>'ssd')::int < 100, 'The SSD reports that it is failing. Check the backup and replace it.'),
+        ('wear',   (h.health->>'wear')::int > cyber_sentinel_ai.setting('health_wear_max_pct'),
+                   format('%s%% of the life of the SSD is used up.', h.health->>'wear')),
+        ('backup', to_timestamp((h.health->>'backup')::bigint) < p_now - make_interval(hours => cyber_sentinel_ai.setting('health_backup_max_hours')::int),
+                   format('Last good backup of the VMs: %s.', CASE WHEN h.health->>'backup' = '0' THEN 'never'
+                          ELSE to_char(to_timestamp((h.health->>'backup')::bigint) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' END))
+     ) v (value_name, bad, detail)
+WHERE v.bad AND h.name LIKE 'restart:%' AND h.ok_at > p_now - interval '3 hours';
+$$;
 
 -- One row per check and day when the e-mail was sent.
 CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.health_alert_log (
@@ -435,11 +471,21 @@ WITH d AS (
     FROM d, cyber_sentinel_ai.host_status h
     WHERE h.expires_at < p_now + interval '20 days'
     UNION ALL
+    SELECT 'health:' || p.machine || ':' || p.value_name, d.today, p.detail
+    FROM d, cyber_sentinel_ai.health_problems(p_now) p
+    UNION ALL
+    -- A security update that works only after a restart (#227).
+    SELECT h.name, d.today,
+           'Waits for a restart since ' || to_char(h.restart_since AT TIME ZONE 'UTC', 'YYYY-MM-DD') || ' (security update).'
+    FROM d, cyber_sentinel_ai.host_status h
+    WHERE h.restart_since < p_now - interval '7 days'
+    UNION ALL
     SELECT h.name, d.today,
            'Last success: ' || COALESCE(to_char(h.ok_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'never') || '.'
     FROM d, cyber_sentinel_ai.host_status h
     WHERE h.expires_at IS NULL
       AND COALESCE(h.ok_at, '-infinity') < p_now - interval '3 days'
+      AND (h.restart_since IS NULL OR h.restart_since >= p_now - interval '7 days')
     UNION ALL
     -- Something in n8n wanted to reach an address that is not allowed (#83).
     SELECT 'egress_denied', d.today,

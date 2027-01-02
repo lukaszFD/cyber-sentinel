@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Engram{% endblock %}
+{% macro rows(findings) %}
+  <table class="list">
+    <thead><tr><th>Name</th><th>Found because</th><th>Details</th><th>Sent to the AI</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr data-finding="{{ f.id }}">
+        <td class="mono">{{ f.subject }}</td>
+        <td class="small"><span class="tag {{ rules[f.rule][1] }}">{{ rules[f.rule][0] }}</span></td>
+        <td class="small">
+          {% if f.facts.neighbours %}<div>malicious: <span class="mono">{{ f.facts.neighbours|join(', ') }}</span></div>{% endif %}
+          {% if f.facts.lists %}<div>lists: {{ f.facts.lists|join(', ') }}</div>{% endif %}
+          {% if f.facts.score is defined %}<div>score {{ f.facts.score }}</div>{% endif %}
+          {% if f.facts.listed_on %}<div>on a list since {{ f.facts.listed_on }}</div>{% endif %}
+          {% if f.rule == 'idle_list' %}<div>{{ f.facts.domains or 0 }} domains at home in {{ f.facts.days or '?' }} days, all covered by other lists</div>{% endif %}
+          {% if f.facts.first_seen %}<div class="muted">asked for {{ f.facts.first_seen }}{% if f.facts.last_seen %} to {{ f.facts.last_seen }}{% endif %}</div>{% endif %}
+        </td>
+        <td class="small muted">{% if not f.label %}no{% elif f.name_sent %}with its name{% else %}without its name{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endmacro %}
+{% block content %}
+<h1>Engram</h1>
+{% if ready %}
+<p class="muted">What the long-term memory, Sentinel Engram, found after you started it. The rules find, the AI explains and proposes; nothing is changed by itself. Change it in <a href="{{ url_for('settings_page') }}#stage-10">Pipeline settings</a>.
+{% if settings.engram_report_enabled == 1 %}<span class="tag ok">ON</span>{% else %}<span class="tag">OFF</span>{% endif %} Last run of Engram: {{ last.at|dt if last.at else 'never' }}{% if last.old %} <span class="tag warn">more than 30 days ago</span>{% endif %}{% if waiting %} · {{ waiting }} finding{{ 's' if waiting != 1 }} for the next report{% endif %}</p>
+{% if last.old %}<p class="muted small">DNS queries are deleted after three months. What Engram has not read by then is missing in its memory.</p>{% endif %}
+
+{% if shown %}
+<section class="card">
+  <h2>Report of {{ shown.created|dt }}</h2>
+  {% if shown.status != 'done' %}<p class="muted">This report is being written. The AI is asked at most three times, once an hour.</p>{% endif %}
+  {% if shown.summary %}<p>{{ shown.summary }}</p>{% endif %}
+  {% if shown.message %}<p class="muted">{{ shown.message }}</p>{% endif %}
+</section>
+
+{% if proposals %}
+<section class="card">
+  <h2>Proposed by the AI</h2>
+  <table class="list">
+    <thead><tr><th>What</th><th>Name</th><th>Why</th><th></th></tr></thead>
+    <tbody>
+    {% for p in proposals %}
+      <tr data-proposal="{{ p.id }}">
+        <td class="small">{{ actions[p.action] }}</td>
+        <td class="mono">{{ p.subject }}{% if p.rule != 'idle_list' %}<div class="small"><a href="{{ url_for('verdicts_page', domain=p.subject) }}">Verdicts</a></div>{% endif %}</td>
+        <td class="small">{{ p.reason }}</td>
+        <td>{% if p.status == 'open' %}
+          <form method="post" class="row-actions">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="report" value="{{ shown.id }}">
+            <button class="btn small primary" name="decision" value="accept">Accept</button>
+            <button class="btn small ghost" name="decision" value="dismiss">Dismiss</button>
+          </form>
+          {% else %}<span class="tag{{ ' ok' if p.status == 'accepted' }}">{{ p.status }}</span><div class="muted small nowrap">{{ p.decided_by }} {{ p.decided|dt }}</div>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small"><em>Accept</em> only notes your decision. A verdict is reviewed on <a href="{{ url_for('review_page') }}">Verdicts → Review</a>, a list is removed in Pi-hole under <em>Lists</em>.</p>
+</section>
+{% endif %}
+
+{% for g in groups if g.rows %}
+<section class="card"><h2>{{ g.title }}</h2><p>{{ g.explanation }}</p>{{ rows(g.rows) }}</section>
+{% endfor %}
+{% if rest %}<section class="card"><h2>{{ 'Other findings' if groups else 'Findings' }}</h2>{{ rows(rest) }}</section>{% endif %}
+
+{% if reports|length > 1 %}
+<section class="card">
+  <h2>All reports</h2>
+  <ul>{% for r in reports %}<li><a href="{{ url_for('engram_page', report=r.id) }}">{{ r.created|dt }}</a> <span class="muted small">{{ r.n }} finding{{ 's' if r.n != 1 }}{% if r.status != 'done' %}, being written{% endif %}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% else %}<section class="card"><p class="muted">No report yet. It comes after the next start of Sentinel Engram, when its rules find something.</p></section>{% endif %}
+{% endif %}
+{% endblock %}

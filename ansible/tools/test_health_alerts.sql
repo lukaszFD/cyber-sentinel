@@ -11,6 +11,10 @@
 --   A5  certificate with 19 days left alerts, one with 21 days does not
 --   A6  a job without a success for 4 days alerts, 2 days does not
 --   A7  the n8n role can run it
+--   A9  a machine that has waited 8 days for a restart alerts, 6 days does not
+--   A10 a machine with six bad values alerts once for each, a good one and one
+--       that answered 4 hours ago do not (#229)
+--   A11 asked again the same day: nothing
 -- ============================================================
 \set ON_ERROR_STOP 1
 BEGIN;
@@ -62,6 +66,24 @@ BEGIN
         WHERE table_schema = 'cyber_sentinel_ai' AND table_name = 'api_alert_log' AND privilege_type = 'INSERT' AND grantee <> 'postgres' LIMIT 1));
     EXECUTE due INTO got USING t;
     INSERT INTO r (line) VALUES (CASE WHEN got = 'pg_backup' THEN 'A7 PASS' ELSE 'A7 FAIL' END || '  as ' || current_user || ': ' || got);
+
+    RESET ROLE;
+    DELETE FROM cyber_sentinel_ai.host_status;
+    INSERT INTO cyber_sentinel_ai.host_status (name, ok_at, restart_since) VALUES
+        ('restart:six', t, t - interval '6 days'), ('restart:eight', t, t - interval '8 days'), ('restart:none', t, NULL);
+    EXECUTE due INTO got USING t;
+    INSERT INTO r (line) VALUES (CASE WHEN got = 'restart:eight' THEN 'A9 PASS' ELSE 'A9 FAIL' END || '  waiting for a restart: ' || got);
+
+    DELETE FROM cyber_sentinel_ai.host_status;
+    INSERT INTO cyber_sentinel_ai.host_status (name, ok_at, health) VALUES
+        ('restart:bad',  t, jsonb_build_object('disk', 86, 'mem', 96, 'temp', 81, 'ssd', 0, 'wear', 81, 'backup', extract(epoch FROM t - interval '31 hours')::bigint)),
+        ('restart:good', t, jsonb_build_object('disk', 85, 'mem', 95, 'temp', 80, 'ssd', 100, 'wear', 80, 'backup', extract(epoch FROM t - interval '29 hours')::bigint)),
+        ('restart:old',  t - interval '4 hours', '{"disk": 99}');
+    EXECUTE due INTO got USING t;
+    INSERT INTO r (line) VALUES (CASE WHEN got = 'health:bad:backup,health:bad:disk,health:bad:memory,health:bad:ssd,health:bad:temperature,health:bad:wear'
+        THEN 'A10 PASS' ELSE 'A10 FAIL' END || '  values over the limit: ' || got);
+    EXECUTE due INTO got USING t + interval '1 hour';
+    INSERT INTO r (line) VALUES (CASE WHEN got = 'none' THEN 'A11 PASS' ELSE 'A11 FAIL' END || '  asked again: ' || got);
 END $$;
 RESET ROLE;
 SELECT line FROM r ORDER BY n;

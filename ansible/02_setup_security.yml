@@ -109,6 +109,9 @@
           KbdInteractiveAuthentication no
           AllowUsers {{ ([ansible_user] + cs_ssh_clients | default([]) | map(attribute='user') | list) | join(' ') }}
           MaxAuthTries 3
+          LoginGraceTime 30
+          ClientAliveInterval 300
+          ClientAliveCountMax 2
           X11Forwarding no
           AllowAgentForwarding no
           AllowTcpForwarding local

@@ -64,6 +64,7 @@
 - import_playbook: 04_6_post_config.yml              # [00.2.6] Fail2Ban, Pi-hole, n8n owner, workflow import
 
 - import_playbook: 04_7_postgres_backup.yml          # [00.2.7] Nightly dump of PostgreSQL
+- import_playbook: 04_8_restart_check.yml            # [00.2.8] Machines that wait for a restart
 
 # ------------------------------------------------------------
 # [00.3] Stage 3 — Edge layer (proxy + secret store)
