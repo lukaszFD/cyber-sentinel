@@ -119,6 +119,24 @@ The one-host layout needs only `ansible/`.
 
 The last two rows are handled by `infrastructure/`.
 
+## Kernel settings
+
+The Incus host and every VM use one list: `config/sysctl-hardening.conf`. Playbook `infrastructure/ansible/00_1` copies it to the host, `infrastructure/ansible/03` to the Tailscale and Vault VM, `ansible/03` to the DNS and application VM. Checks: `ansible/tools/test_kernel_settings.sh dev`, and K1 to K3 of the infrastructure test.
+
+- **Forwarding** is not in the list. Docker and Tailscale switch it on themselves and need it.
+- **The Tailscale VM** checks the way back of a packet less strictly (`rp_filter = 2`), because a subnet router passes on packets of other networks.
+- **In a VM** the modules for USB storage, FireWire, DCCP, SCTP, RDS and TIPC cannot be loaded. The host needs USB storage for the backup disk.
+
+[Lynis](https://cisofy.com/lynis/) also suggests the following. These are left out on purpose:
+
+| Suggestion | Why not |
+|---|---|
+| `kernel.modules_disabled` | Docker, UFW and Tailscale load modules while they run |
+| GRUB password, separate partitions for `/home` and `/var` | whoever reaches the console of a VM already controls the Incus host |
+| Password rules, password hashing rounds | SSH takes keys only |
+| Another SSH port | only the control machines get through the firewall |
+| Malware scanner, file integrity tool, process accounting, log server | more software and load on a small machine; can be added as its own change |
+
 ## Backup of the VMs
 
 With a second disk on the Incus host, for example an SSD on USB or SATA, the host saves all its VMs and its own configuration every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.

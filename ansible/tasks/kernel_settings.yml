@@ -1,0 +1,70 @@
+---
+# ============================================================
+# Cyber Sentinel — kernel settings of a machine (#225)
+# ============================================================
+# Used by ansible/03 (DNS and application VM) and by the infrastructure
+# playbooks 00_1 (Incus host) and 03 (Tailscale and Vault VM). The list is
+# config/sysctl-hardening.conf.
+#
+#   kernel_modules_off   true in a VM: no USB storage, no FireWire and none of
+#                        the network protocols nobody uses here
+#   kernel_loose_path    true on the Tailscale VM
+# ============================================================
+
+- name: "Kernel settings: list"
+  ansible.builtin.copy:
+    src: "{{ lookup('first_found', [playbook_dir ~ '/../config/sysctl-hardening.conf', playbook_dir ~ '/../../config/sysctl-hardening.conf']) }}"
+    dest: /etc/sysctl.d/90-cyber-sentinel.conf
+    mode: '0644'
+  register: kernel_list
+
+# A subnet router sees packets whose way back is another one.
+- name: "Kernel settings: looser path check for Tailscale"
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/95-cyber-sentinel-tailscale.conf
+    mode: '0644'
+    content: |
+      # Managed by cyber-sentinel (tasks/kernel_settings.yml)
+      net.ipv4.conf.all.rp_filter = 2
+      net.ipv4.conf.default.rp_filter = 2
+  register: kernel_loose
+  when: kernel_loose_path | default(false) | bool
+
+- name: "Kernel settings: remove the file of earlier versions"
+  ansible.builtin.file:
+    path: /etc/sysctl.d/90-sentinel-airlock.conf
+    state: absent
+
+- name: "Kernel settings: is UFW installed?"
+  ansible.builtin.stat:
+    path: /etc/ufw/sysctl.conf
+  register: kernel_ufw
+
+# UFW sets its own values at every start and would switch some of them back.
+- name: "Kernel settings: UFW keeps them"
+  ansible.builtin.lineinfile:
+    path: /etc/ufw/sysctl.conf
+    regexp: "^#?{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop:
+    - { key: net/ipv4/conf/all/log_martians, value: 1 }
+    - { key: net/ipv4/conf/default/log_martians, value: 1 }
+  when: kernel_ufw.stat.exists
+
+- name: "Kernel settings: in effect now"
+  ansible.builtin.command: sysctl --system
+  when: kernel_list is changed or kernel_loose is changed
+
+- name: "Kernel settings: modules that are never loaded"
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/90-cyber-sentinel.conf
+    mode: '0644'
+    content: |
+      # Managed by cyber-sentinel (tasks/kernel_settings.yml)
+      install dccp /bin/false
+      install sctp /bin/false
+      install rds /bin/false
+      install tipc /bin/false
+      install usb-storage /bin/false
+      install firewire-core /bin/false
+  when: kernel_modules_off | default(false) | bool

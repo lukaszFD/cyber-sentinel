@@ -7,10 +7,10 @@
 {% set t = ov.tiles %}
 <section class="tiles" aria-label="Status">
   {% if t.workflow %}
-  <div class="tile {{ 'warn' if t.workflow.state != 'ok' }}" data-tile="workflow" data-state="{{ t.workflow.state }}">
+  <div class="tile {{ {'off': 'bad', 'stale': 'warn'}.get(t.workflow.state, '') }}" data-tile="workflow" data-state="{{ t.workflow.state }}">
     <span class="tile-label">Main workflow</span>
-    <span class="tile-value">{{ 'Running' if t.workflow.state == 'ok' else 'No recent verdict' }}</span>
-    <span class="tile-sub">{% if t.workflow.age %}Last verdict {{ t.workflow.age }} ago{% else %}No verdict yet{% endif %}{% if t.workflow.state != 'ok' %} · normal when nothing new passed the gate{% endif %}</span>
+    <span class="tile-value">{{ {'ok': 'Running', 'off': 'Not running', 'stale': 'No recent verdict'}[t.workflow.state] }}</span>
+    <span class="tile-sub">{% if t.workflow.state == 'off' %}{% if t.workflow.run_age %}Last run {{ t.workflow.run_age }} ago{% else %}No run recorded yet{% endif %} · {% endif %}{% if t.workflow.age %}Last verdict {{ t.workflow.age }} ago{% else %}No verdict yet{% endif %}{% if t.workflow.state == 'stale' %}{% if t.workflow.run_age %} · it runs: nothing new to check, or its runs fail{% else %} · normal when nothing new passed the gate{% endif %}{% endif %}</span>
   </div>
   <!-- /tile -->
   {% endif %}
@@ -89,7 +89,7 @@
 </section>
 
 <h2 class="section-title">Configuration</h2>
-<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
+<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Thresholds and switches are in <a href="{{ url_for('settings_page') }}">Pipeline settings</a>. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
 <div class="grid">
   <section class="card">
     <h2>Active prompt</h2>
@@ -101,13 +101,6 @@
     {% else %}
       <p class="flash error">No active prompt — the n8n workflow will fail.</p>
     {% endif %}
-  </section>
-  <section class="card">
-    <h2>Pipeline settings</h2>
-    <table class="kv">
-      {% for s in settings %}<tr><th>{{ setting_label(s.key) }}</th><td class="mono">{{ s.text_value if s.text_value is not none else s.value|num }}</td></tr>{% endfor %}
-    </table>
-    <p><a href="{{ url_for('settings_page') }}">Edit settings →</a></p>
   </section>
   <section class="card">
     <h2>Domain allow-list</h2>
