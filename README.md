@@ -1,6 +1,6 @@
 # Cyber Sentinel 🛡️
 
-[![version](https://img.shields.io/static/v1?label=version&message=v3.0.0&color=ff9800&style=flat-square)](https://github.com/lukaszFD/cyber-sentinel/releases/tag/v3.0.0)
+[![version](https://img.shields.io/static/v1?label=version&message=v3.1.0&color=ff9800&style=flat-square)](https://github.com/lukaszFD/cyber-sentinel/releases/tag/v3.1.0)
 [![license](https://img.shields.io/github/license/lukaszFD/cyber-sentinel?style=flat-square&color=blue)](LICENSE)
 [![last commit](https://img.shields.io/github/last-commit/lukaszFD/cyber-sentinel?style=flat-square&color=brightgreen)](https://github.com/lukaszFD/cyber-sentinel/commits/main)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/lukaszFD/cyber-sentinel/badge)](https://securityscorecards.dev/viewer/?uri=github.com/lukaszFD/cyber-sentinel)

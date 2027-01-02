@@ -4,6 +4,7 @@ All versions are on [GitHub Releases](https://github.com/lukaszFD/cyber-sentinel
 
 | Version | Type | Date | Focus |
 |---|---|---|---|
+| [v3.1.0](v3.1.0.md){ #v310 } | Stable | 1 January 2027 | n8n without API keys and behind a logging proxy, prompt tests, search of old DNS queries for new threats, unblock proposals, health alerts, nightly database dump, Vault 2.2.3 |
 | [v3.0.0](v3.0.0.md){ #v300 } | Stable | 31 December 2026 | Separate virtual machines on Incus for DNS, the application, Vault and remote access; one code base for `amd64` and `arm64`; the machine and its VMs are built from this repository |
 | [v2.7.0](v2.7.0.md){ #v270 } | Stable | 22 December 2026 | AI Config UI redesign (grouped menu, Overview, Pipeline settings as the path of a domain, Verdicts page, live setting checks), link checks on the Sandbox page, long-term facts in `cyber_sentinel_dw`, audit attribution and locked prompt versions, one `ai_model` setting; Prometheus, Portainer and the browser sandbox removed |
 | [v2.6.2](v2.6.2.md){ #v262 } | Stable | 10 December 2026 | `ai_enabled` switch (rule-only verdicts without Gemini), image bumps (n8n 2.50.9, Trivy image alerts 1027 → 704), Python 3.13 in the self-built images, n8n Vault token renewed instead of re-minted and never printed, CI scanners and tests |
