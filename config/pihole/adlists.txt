@@ -23,3 +23,4 @@ https://media.githubusercontent.com/media/zachlagden/Pi-hole-Optimized-Blocklist
 https://media.githubusercontent.com/media/zachlagden/Pi-hole-Optimized-Blocklists/main/lists/malicious.txt
 https://media.githubusercontent.com/media/zachlagden/Pi-hole-Optimized-Blocklists/main/lists/suspicious.txt
 https://raw.githubusercontent.com/lukaszFD/sentinel-blocklists/refs/heads/main/lists/malicious.txt
+https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh.txt
