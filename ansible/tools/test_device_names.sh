@@ -42,7 +42,7 @@ import os, re, app
 app.app.config["TESTING"] = True
 c = app.app.test_client()
 with c.session_transaction() as s:
-    s["user"] = next(iter(app.USERS)); s["_csrf"] = "t"
+    s["user"] = next(iter(app.USERS)); s["csrf"] = "t"
 def post(**f):
     return c.post("/devices", data={"_csrf": "t", "ip": "192.0.2.230", **f}).status_code
 def shown():
