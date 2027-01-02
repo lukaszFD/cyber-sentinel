@@ -159,6 +159,20 @@
         log_options:            # as in the compose file (#224)
           max-size: 10m
           max-file: "3"
+        # Least privilege (#223). The master process is root to start the
+        # workers as nginx and to read the keys, which belong to the
+        # deployment user.
+        read_only: true
+        tmpfs:
+          - /run
+          - /var/cache/nginx
+        security_opts:
+          - no-new-privileges:true
+        cap_drop:
+          - ALL
+        capabilities: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+        memory: 128M
+        pids_limit: 32
         networks:
           - name: cyber-sentinel_internal_network
             ipv4_address: 10.10.10.100
