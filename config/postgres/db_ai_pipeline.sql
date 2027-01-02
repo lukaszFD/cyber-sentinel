@@ -2050,7 +2050,7 @@ WITH seed (host, methods, paths, purpose) AS (VALUES
     -- egress_rules: begin
     ('www.virustotal.com',                '{GET}',            '{/api/v3/}',                         'VirusTotal: reputation of domains and addresses'),
     ('threatfox-api.abuse.ch',            '{POST}',           '{/api/v1/}',                         'ThreatFox: known malware addresses'),
-    ('urlhaus-api.abuse.ch',              '{GET,POST}',       '{/v1/,/v2/files/exports/*/}',        'URLhaus: malware links'),
+    ('urlhaus-api.abuse.ch',              '{GET,POST}',       '{/v1/}',                             'URLhaus: malware links'),
     ('mb-api.abuse.ch',                   '{POST}',           '{/api/v1/}',                         'MalwareBazaar: malware files'),
     ('internetdb.shodan.io',              '{GET}',            '{/}',                                'Shodan InternetDB: open ports of an address'),
     ('urlscan.io',                        '{GET,POST}',       '{/api/v1/,/dom/}',                   'urlscan.io: scans of web pages'),

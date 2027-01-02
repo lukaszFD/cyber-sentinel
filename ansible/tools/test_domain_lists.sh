@@ -35,6 +35,7 @@ echo "== #238 lists of bad domains on dev — $(date '+%Y-%m-%d %H:%M:%S')"
 ssh -o BatchMode=yes "$DEV_APP" "OPTS='${*:2}' bash -s" <<'REMOTE'
 set -uo pipefail
 psql_su() { docker exec -i postgres_db psql -U postgres -d cyber_intelligence -XqAt "$@" 2>&1; }
+psql_c() { psql_su "$@" </dev/null; }   # -c: must not eat this script
 failed=0
 ok() { if [ "$2" = 1 ]; then echo "$1 PASS  $3"; else echo "$1 FAIL  ${3:0:200}"; failed=$((failed + 1)); fi; }
 is() { ok "$1" "$([ "$2" = "$3" ] && echo 1)" "$4: $2"; }
@@ -97,20 +98,20 @@ run() { timeout 150 docker exec -e N8N_RUNNERS_BROKER_PORT=5690 n8n-server n8n e
 
 if [[ "$OPTS" == *--load* ]]; then
   run RetroHunt0000001
-  r=$(psql_su -F' ' -c "SELECT count(*) FILTER (WHERE source = 'threatfox'), count(*) FILTER (WHERE source = 'urlhaus') FROM cyber_sentinel_ai.domain_list_entries WHERE loaded_at > now() - interval '10 minutes'")
-  read -r a b <<<"$r"; ok L8 "$([[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 100 ] && [ "$b" -gt 100 ] && echo 1)" "loaded: ThreatFox $a, URLhaus $b"
+  r=$(psql_c -F' ' -c "SELECT count(*) FILTER (WHERE source = 'threatfox'), count(*) FILTER (WHERE source = 'urlhaus') FROM cyber_sentinel_ai.domain_list_entries WHERE loaded_at > now() - interval '10 minutes'")
+  read -r a b <<<"$r"; ok L8 "$([[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 100 ] && [ "$b" -gt 20 ] && echo 1)" "loaded: ThreatFox $a, URLhaus $b"
 fi
 if [[ "$OPTS" == *--run* ]]; then
-  old=$(psql_su -c "SELECT string_agg(format('UPDATE cyber_sentinel_ai.ai_settings SET value = %s WHERE key = %L;', value, key), ' ') FROM cyber_sentinel_ai.ai_settings WHERE key IN ('email_min_score', 'pihole_block_enabled')")
-  clean() { psql_su -c "$old DELETE FROM cyber_sentinel_ai.domain_list_entries WHERE host LIKE '%.t238.example'; DELETE FROM cyber_sentinel.dns_queries q WHERE domain LIKE '%.t238.example' AND NOT EXISTS (SELECT 1 FROM cyber_sentinel.threat_indicators i WHERE i.dns_query_id = q.id);" >/dev/null; }
+  old=$(psql_c -c "SELECT string_agg(format('UPDATE cyber_sentinel_ai.ai_settings SET value = %s WHERE key = %L;', value, key), ' ') FROM cyber_sentinel_ai.ai_settings WHERE key IN ('email_min_score', 'pihole_block_enabled')")
+  clean() { psql_c -c "$old DELETE FROM cyber_sentinel_ai.domain_list_entries WHERE host LIKE '%.t238.example'; DELETE FROM cyber_sentinel.dns_queries q WHERE domain LIKE '%.t238.example' AND NOT EXISTS (SELECT 1 FROM cyber_sentinel.threat_indicators i WHERE i.dns_query_id = q.id);" >/dev/null; }
   trap clean EXIT
-  psql_su -c "UPDATE cyber_sentinel_ai.ai_settings SET value = 9 WHERE key = 'email_min_score'; UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key = 'pihole_block_enabled';
+  psql_c -c "UPDATE cyber_sentinel_ai.ai_settings SET value = 9 WHERE key = 'email_min_score'; UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key = 'pihole_block_enabled';
     INSERT INTO cyber_sentinel_ai.domain_list_entries (source, host, whole_host, malware, confidence, listed_at) VALUES ('threatfox', 'bad.t238.example', true, 'Test', 100, now()) ON CONFLICT DO NOTHING;"
   for d in bad good; do
-    psql_su -c "INSERT INTO cyber_sentinel.dns_queries (\"timestamp\", domain, query_type, source_ip, response_ip) VALUES (LOCALTIMESTAMP + interval '1 hour', 'n$RANDOM.$d.t238.example', 'query', '192.0.2.38', '9.9.9.9')"
+    psql_c -c "INSERT INTO cyber_sentinel.dns_queries (\"timestamp\", domain, query_type, source_ip, response_ip) VALUES (LOCALTIMESTAMP + interval '1 hour', 'n$RANDOM.$d.t238.example', 'query', '192.0.2.38', '9.9.9.9')"
     run ILhKRbyvF5NaIRYL
   done
-  r=$(psql_su -c "SELECT string_agg(k || ':' || ai_status || ':' || final_score || ':' || vt_malicious, ' ' ORDER BY k) FROM (SELECT DISTINCT ON (split_part(fqdn, '.', 2)) split_part(fqdn, '.', 2) k, * FROM cyber_sentinel_ai.verdict_audit
+  r=$(psql_c -c "SELECT string_agg(k || ':' || ai_status || ':' || final_score || ':' || vt_malicious, ' ' ORDER BY k) FROM (SELECT DISTINCT ON (split_part(fqdn, '.', 2)) split_part(fqdn, '.', 2) k, * FROM cyber_sentinel_ai.verdict_audit
     WHERE fqdn LIKE '%.t238.example' AND analyzed_at > LOCALTIMESTAMP - interval '5 minutes' ORDER BY split_part(fqdn, '.', 2), analyzed_at DESC) x")
   ok L9 "$([[ "$r" =~ ^bad:ok:[345]:[0-2]\ good:skipped:1:[0-2]$ ]] && echo 1)" "domain:AI:score:detections $r"
 fi

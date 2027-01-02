@@ -222,19 +222,27 @@
     },
     {
       "parameters": {
-        "url": "=https://urlhaus-api.abuse.ch/v2/files/exports/{{ $('Abuse API TOKEN').first().json.data?.token ?? '' }}/recent.csv",
+        "url": "https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Auth-Key",
+              "value": "={{ $('Abuse API TOKEN').first().json.data?.token ?? '' }}"
+            }
+          ]
+        },
         "options": {
           "response": {
             "response": {
               "fullResponse": true,
-              "neverError": true,
-              "responseFormat": "text"
+              "neverError": true
             }
           },
           "timeout": 60000
         }
       },
-      "name": "URLhaus links of the month",
+      "name": "Newest links at URLhaus",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -246,7 +254,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Hosts of online links\n// URLhaus CSV: id, dateadded, url, url_status, last_online, threat, tags, link,\n// reporter. Only links that are online count. They are single pages, so an\n// entry never stands for the whole domain. IP addresses are left out.\n// Mode: Run Once for All Items.\n\nconst res = $input.first().json;\nconst text = typeof res.data === 'string' ? res.data : typeof res.body === 'string' ? res.body : '';\nconst calls = [{ provider: 'abusech', caller: 'retro_hunt', endpoint: 'urlhaus_recent', http_status: res.statusCode ?? null }];\nconst hosts = new Map();\nlet rows = 0;\nfor (const line of text.split('\\n')) {\n  const f = line.match(/^\"(\\d+)\",\"([^\"]*)\",\"([^\"]*)\",\"([^\"]*)\",\"[^\"]*\",\"([^\"]*)\",\"([^\"]*)\"/);\n  if (!f) continue;\n  rows++;\n  if (f[4] !== 'online') continue;\n  const host = (f[3].match(/^[a-z]+:\\/\\/([^/:?#@]+)(?=[/:?#]|$)/i) || [])[1]?.toLowerCase();\n  if (!host || !/[a-z]/.test(host) || !host.includes('.') || hosts.has(host)) continue;\n  hosts.set(host, { host, whole_host: false, malware: f[6] && f[6] !== 'None' ? f[6] : null, threat_type: f[5] || null, confidence: null, first_seen: `${f[2]}Z` });\n}\nreturn [{ json: { entries: [...hosts.values()], calls, problem: res.statusCode === 200 && rows ? null : `URLhaus gave no usable answer (HTTP ${res.statusCode ?? 'none'}, ${rows} rows)` } }];\n"
+        "jsCode": "// Hosts of online links\n// The newest 1000 links; the full export (10 MB) is too much for n8n's memory.\n// Only links that are online count. They are single pages, so an entry never\n// stands for the whole domain. IP addresses are left out.\n// Mode: Run Once for All Items.\n\nconst res = $input.first().json;\nlet body = res.body;\nif (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }\nconst calls = [{ provider: 'abusech', caller: 'retro_hunt', endpoint: 'urlhaus_recent', http_status: res.statusCode ?? null }];\nconst usable = res.statusCode === 200 && body?.query_status === 'ok' && Array.isArray(body.urls);\nconst hosts = new Map();\nfor (const u of usable ? body.urls : []) {\n  const host = String(u.host ?? '').toLowerCase();\n  if (u.url_status !== 'online' || !/[a-z]/.test(host) || !host.includes('.') || host.includes(':') || hosts.has(host)) continue;\n  hosts.set(host, { host, whole_host: false, malware: Array.isArray(u.tags) ? u.tags.slice(0, 3).join(', ') || null : null,\n                    threat_type: u.threat ?? null, confidence: null, first_seen: u.date_added ?? null });\n}\nreturn [{ json: { entries: [...hosts.values()], calls, problem: usable ? null : `URLhaus gave no usable answer (HTTP ${res.statusCode ?? 'none'}, ${body?.query_status ?? 'no status'})` } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -297,7 +305,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "-- The answer is the whole list: what is not in it goes away.\nSELECT cyber_sentinel_ai.domain_list_load('urlhaus', $1::jsonb, 0) AS stored;",
+        "query": "-- Past the gate URLhaus is asked again, so an entry that went offline does no harm.\nSELECT cyber_sentinel_ai.domain_list_load('urlhaus', $1::jsonb, 7) AS stored;",
         "options": {
           "queryReplacement": "={{ [ JSON.stringify($json.entries) ] }}"
         }
@@ -417,18 +425,7 @@
       "main": [
         [
           {
-            "node": "URLhaus links of the month",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "URLhaus links of the month": {
-      "main": [
-        [
-          {
-            "node": "Hosts of online links",
+            "node": "Newest links at URLhaus",
             "type": "main",
             "index": 0
           }
@@ -462,6 +459,17 @@
         [
           {
             "node": "Store URLhaus list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newest links at URLhaus": {
+      "main": [
+        [
+          {
+            "node": "Hosts of online links",
             "type": "main",
             "index": 0
           }
