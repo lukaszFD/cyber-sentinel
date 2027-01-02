@@ -2079,6 +2079,7 @@ WITH seed (host, methods, paths, purpose) AS (VALUES
     ('threatfox-api.abuse.ch',            '{POST}',           '{/api/v1/}',                         'ThreatFox: known malware addresses'),
     ('urlhaus-api.abuse.ch',              '{GET,POST}',       '{/v1/}',                             'URLhaus: malware links'),
     ('mb-api.abuse.ch',                   '{POST}',           '{/api/v1/}',                         'MalwareBazaar: malware files'),
+    ('hole.cert.pl',                      '{GET}',            '{/domains/v2/domains.txt}',          'CERT Polska: warning list of phishing and fraud domains'),
     ('internetdb.shodan.io',              '{GET}',            '{/}',                                'Shodan InternetDB: open ports of an address'),
     ('urlscan.io',                        '{GET,POST}',       '{/api/v1/,/dom/}',                   'urlscan.io: scans of web pages'),
     ('rdap.org',                          '{GET}',            '{/domain/}',                         'Registration data of domains; sends on to the registry of the domain, which is allowed for two minutes'),

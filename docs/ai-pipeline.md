@@ -66,7 +66,7 @@ If the domain was not checked (no budget, an error, unknown to VirusTotal), the 
 
 ### Lists of bad domains
 
-What is known about the name itself counts from the first step, even when the server looks clean. *Retro Hunt* loads two lists once a day into `cyber_sentinel_ai.domain_list_entries`, and `domain_list_lookup()` looks every domain up there before VirusTotal is asked. A listed domain always gets the full analysis.
+What is known about the name itself counts from the first step, even when the server looks clean. *Retro Hunt* loads three lists once a day into `cyber_sentinel_ai.domain_list_entries`, and `domain_list_lookup()` looks every domain up there before VirusTotal is asked. A listed domain always gets the full analysis.
 
 | Listed | Level | Score, if nothing else is found |
 |---|---|---|
@@ -80,8 +80,11 @@ An entry for a shared platform (`domain_allowlist_exclusions`), or for one page 
 |---|---|---|
 | ThreatFox | domains and links added in the last 7 days | 180 days, as at ThreatFox |
 | URLhaus | the newest 1000 links, if online, always as single pages | 7 days |
+| [CERT Polska](https://cert.pl/lista-ostrzezen/) | the whole warning list: about 129,000 domains used for phishing and fraud, put there by people. Counts with confidence 100 | as long as it is on the list, 6 months at most |
 
-Both belong to abuse.ch and are free for non-commercial use under its [terms](https://abuse.ch/terms-of-use/); commercial use may need a subscription.
+The list of CERT Polska may be [processed by anyone without restriction](https://hole.cert.pl/schema/certpl_lista_ostrzezen_api_v2.pdf). It asks that domains no longer listed are unblocked: *Retro Hunt* drops them from the database, but a block already made in Pi-hole stays until you or an [unblock proposal](#unblock-proposals) removes it.
+
+ThreatFox and URLhaus belong to abuse.ch and are free for non-commercial use under its [terms](https://abuse.ch/terms-of-use/); commercial use may need a subscription.
 
 ## AI Agent
 
@@ -136,7 +139,7 @@ After *Unblock* the workflow removes the entry within a few minutes, but only on
 
 ## Retro hunt
 
-A domain is often recognised as malicious only days after a device asked for it. Every night *Retro Hunt* fetches the ThreatFox entries of the last 7 days with one request and looks for them in the stored DNS queries.
+A domain is often recognised as malicious only days after a device asked for it. Every night *Retro Hunt* fetches the ThreatFox entries of the last 7 days with one request and looks for them in the stored DNS queries. Domains new on the warning list of CERT Polska are looked up the same way; on the first run that is the whole list.
 
 - A `domain` entry also matches its subdomains, a `url` entry only its host. An entry for a single page on a shared platform such as `raw.githubusercontent.com` is ignored. IP addresses are not compared: on shared servers they would give false alarms.
 - Left out: allow-listed domains, [excluded devices](database.md#schema-cyber_sentinel_ai), entries with a confidence below `retro_hunt_min_confidence` (75).
@@ -248,7 +251,7 @@ Twelve workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
-| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later and loads the [lists of bad domains](#lists-of-bad-domains) |
+| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox or CERT Polska listed later and loads the [lists of bad domains](#lists-of-bad-domains) |
 | Engram Review | every 10 minutes | [reports](#engram-report) what Sentinel Engram found, if it handed in anything |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
@@ -281,6 +284,7 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
     | Caller | Providers |
     |---|---|
     | `main` | VirusTotal (IP, and the domain past the gate), Shodan, abuse.ch (ThreatFox, URLhaus), urlscan.io search, Gemini (one row per AI Agent run) |
+    | `retro_hunt` | abuse.ch (ThreatFox, URLhaus), CERT Polska |
     | `deep_recon` | RDAP, crt.sh, urlscan.io (search, scan, every poll of the result, DOM), Gemini |
     | `blocklist_candidates` | Gemini (one row per batch) |
     | `prompt_eval` | Gemini (one row per question) |

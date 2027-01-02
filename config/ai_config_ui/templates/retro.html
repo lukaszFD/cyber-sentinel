@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Retro hunt</h1>
 {% if ready %}
-<p class="muted">Domains that ThreatFox listed after a device in your network had asked for them. Searched once a day in the queries of the last {{ settings.retro_hunt_days|num }} days; nothing is blocked. Change it in <a href="{{ url_for('settings_page') }}#stage-10">Pipeline settings</a>.
+<p class="muted">Domains that ThreatFox or CERT Polska listed after a device in your network had asked for them. Searched once a day in the queries of the last {{ settings.retro_hunt_days|num }} days; nothing is blocked. Change it in <a href="{{ url_for('settings_page') }}#stage-10">Pipeline settings</a>.
 {% if settings.retro_hunt_enabled == 1 %}<span class="tag ok">ON</span>{% else %}<span class="tag">OFF</span>{% endif %} Last search: {{ last|dt if last else 'never' }}</p>
 <section class="card">
   <table class="list">

@@ -509,7 +509,7 @@ WITH d AS (
     UNION ALL
     -- Domains that turned out to be malicious after a device asked for them (#210).
     SELECT 'retro_hunt', d.today,
-           count(*) || ' domain(s), now listed by ThreatFox: '
+           count(*) || ' domain(s), now listed by ThreatFox or CERT Polska: '
            || string_agg(replace(x.domain, '.', '[.]') || ' (' || COALESCE(x.malware, 'malware') || ')', ', ' ORDER BY x.n) FILTER (WHERE x.n <= 5)
            || '. Devices: page Retro hunt.'
     FROM d, (SELECT r.domain, r.malware, row_number() OVER (ORDER BY r.queries - r.blocked DESC, r.domain) AS n

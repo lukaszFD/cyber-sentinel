@@ -13,7 +13,7 @@
       "parameters": {
         "width": 760,
         "height": 340,
-        "content": "# Cyber Sentinel — Retro Hunt (#210)\n\nOnce a day (04:40): the ThreatFox entries of the last 7 days are looked up in the DNS queries that are already stored. It finds devices that asked for a domain **before** it was known to be malicious.\n\nThe same entries and the URLhaus list go into `domain_list_entries` (#238), where the main workflow looks every domain up first. Switch: `domain_lists_enabled`.\n\nTwo requests, no AI, no VirusTotal, nothing is blocked. New matches go into the e-mail of *API Usage Monitor* and to the page *Retro hunt*. Switch: `retro_hunt_enabled`."
+        "content": "# Cyber Sentinel — Retro Hunt (#210)\n\nOnce a day (04:40): the ThreatFox entries of the last 7 days are looked up in the DNS queries that are already stored. It finds devices that asked for a domain **before** it was known to be malicious.\n\nThe same entries, the URLhaus list and the warning list of CERT Polska (#231, phishing) go into `domain_list_entries` (#238), where the main workflow looks every domain up first. Switch: `domain_lists_enabled`.\n\nNew names of CERT Polska are looked up in the old queries as well.\n\nThree requests, no AI, no VirusTotal, nothing is blocked. New matches go into the e-mail of *API Usage Monitor* and to the page *Retro hunt*. Switch: `retro_hunt_enabled`."
       }
     },
     {
@@ -324,6 +324,104 @@
           "name": "Postgres account"
         }
       }
+    },
+    {
+      "parameters": {
+        "url": "https://hole.cert.pl/domains/v2/domains.txt",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        460
+      ],
+      "id": "0fd9d172-5d94-53d3-b4ee-44ff51679c23",
+      "name": "Warning list of CERT Polska",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Is it a list?\n// 3 MB of text, one domain per line. It stays in the node before and goes to\n// the database as it is; only its state is passed on.\n// Mode: Run Once for All Items.\n\nconst res = $input.first().json;\nconst body = typeof res.body === 'string' ? res.body : '';\nconst usable = res.statusCode === 200 && body.length > 1000 && /^[a-z0-9_.-]+\\r?\\n/i.test(body);\nconst calls = [{ provider: 'certpl', caller: 'retro_hunt', endpoint: 'warning_list', http_status: res.statusCode ?? null }];\nreturn [{ json: { calls, problem: usable ? null : `CERT Polska gave no usable list (HTTP ${res.statusCode ?? 'none'}, ${body.length} characters)` } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        460
+      ],
+      "id": "4f4bddb5-12e9-5e73-bb8f-4fcba4f214ca",
+      "name": "Is it a list?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.calls) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2100,
+        460
+      ],
+      "id": "e32be424-3c6b-50ef-9938-33c702508ae7",
+      "name": "Log CERT Polska call",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Usable CERT Polska list?\n// Mode: Run Once for All Items.\nconst r = $('Is it a list?').first().json;\nif (r.problem) throw new Error(r.problem);\nreturn [{ json: { ok: true } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        460
+      ],
+      "id": "4f9e2a85-bba3-5688-817a-24b3159b1ae8",
+      "name": "Usable CERT Polska list?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Writes the differences and looks new names up in the old DNS queries.\nSELECT * FROM cyber_sentinel_ai.domain_list_load_certpl($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('Warning list of CERT Polska').first().json.body ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2580,
+        460
+      ],
+      "id": "ff80ab4a-68aa-521a-bc5d-261e3dbe2800",
+      "name": "Store CERT Polska list",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -470,6 +568,61 @@
         [
           {
             "node": "Hosts of online links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store URLhaus list": {
+      "main": [
+        [
+          {
+            "node": "Warning list of CERT Polska",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Warning list of CERT Polska": {
+      "main": [
+        [
+          {
+            "node": "Is it a list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it a list?": {
+      "main": [
+        [
+          {
+            "node": "Log CERT Polska call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log CERT Polska call": {
+      "main": [
+        [
+          {
+            "node": "Usable CERT Polska list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usable CERT Polska list?": {
+      "main": [
+        [
+          {
+            "node": "Store CERT Polska list",
             "type": "main",
             "index": 0
           }

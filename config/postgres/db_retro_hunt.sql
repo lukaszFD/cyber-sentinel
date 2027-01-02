@@ -1,6 +1,6 @@
 -- ============================================
 -- Cyber Sentinel — search of old DNS queries, lists of bad domains — POSTGRES
--- Version: 3.2.0 (#210, #238)
+-- Version: 3.3.0 (#210, #238, #231)
 -- ============================================
 -- Runs after db_blocklists.sql and before db_dw.sql in playbook 04.3, as the
 -- `postgres` superuser. Rendered by Ansible — {{ postgres_user }} is the n8n
@@ -105,18 +105,18 @@ GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.retro_hunt(JSONB) TO "{{ postgres_us
 -- next to the reputation of the IP address. One table for all sources.
 
 INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
-    ('domain_lists_enabled',       1,  'pipeline', 'Lists of bad domains (ThreatFox, URLhaus): 1 = loaded once a day and looked up at the start of every check, 0 = off'),
+    ('domain_lists_enabled',       1,  'pipeline', 'Lists of bad domains (ThreatFox, URLhaus, CERT Polska): 1 = loaded once a day and looked up at the start of every check, 0 = off'),
     ('domain_list_min_confidence', 75, 'pipeline', 'Lists of bad domains: from this confidence (0-100) an entry for a whole domain scores 4 and may block it')
 ON CONFLICT (key) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.domain_list_entries (
-    source      TEXT        NOT NULL,            -- threatfox, urlhaus
+    source      TEXT        NOT NULL,            -- threatfox, urlhaus, certpl
     host        TEXT        NOT NULL,
     whole_host  BOOLEAN     NOT NULL,            -- false: only a page of the host is listed
     malware     TEXT,
     threat_type TEXT,
     confidence  INT,                             -- NULL: the source gives none
-    listed_at   TIMESTAMPTZ,
+    listed_at   TIMESTAMPTZ,                     -- certpl: first seen here, NULL: before the first load
     loaded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (source, host)
 );
@@ -155,6 +155,48 @@ BEGIN
 END
 $$;
 
+-- The warning list of CERT Polska (#231): one domain per line, always the whole
+-- list. People put a domain there, so it counts with full confidence. New names
+-- are looked up in the stored DNS queries at once, like those of ThreatFox.
+-- Only differences are written: nearly all lines are the same every day. An
+-- answer much shorter than the stored list is taken for a broken download.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.domain_list_load_certpl(p_names TEXT)
+RETURNS TABLE (listed INT, added INT, removed INT, matches INT)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_names TEXT[];
+    v_before INT;
+    v_new JSONB;
+BEGIN
+    SELECT array_agg(DISTINCT n) INTO v_names
+    FROM (SELECT lower(rtrim(btrim(l, E' \t\r'), '.')) AS n FROM string_to_table(p_names, E'\n') l) x
+    WHERE length(n) <= 253 AND n ~ '^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.[a-z][a-z0-9-]+$';
+    listed := COALESCE(cardinality(v_names), 0);
+    SELECT count(*) INTO v_before FROM cyber_sentinel_ai.domain_list_entries e WHERE e.source = 'certpl';
+    IF listed = 0 OR listed < v_before / 2 THEN
+        RAISE EXCEPTION 'domain_list_load_certpl: % names after % before, nothing changed', listed, v_before;
+    END IF;
+    DELETE FROM cyber_sentinel_ai.domain_list_entries e
+    WHERE e.source = 'certpl' AND NOT EXISTS (SELECT 1 FROM unnest(v_names) n WHERE n = e.host);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    WITH ins AS (
+        INSERT INTO cyber_sentinel_ai.domain_list_entries (source, host, whole_host, malware, threat_type, confidence, listed_at)
+        SELECT 'certpl', n, true, 'Phishing or fraud', 'warning list of CERT Polska', 100, CASE WHEN v_before > 0 THEN now() END
+        FROM unnest(v_names) n
+        ON CONFLICT (source, host) DO NOTHING
+        RETURNING host, malware, threat_type, confidence, listed_at
+    )
+    SELECT count(*), COALESCE(jsonb_agg(jsonb_build_object('type', 'domain', 'host', host, 'malware', malware, 'threat_type', threat_type,
+                                                           'confidence', confidence, 'first_seen', listed_at)), '[]'::jsonb)
+    INTO added, v_new FROM ins;
+    matches := 0;
+    IF added > 0 AND cyber_sentinel_ai.setting('retro_hunt_enabled') = 1 THEN
+        SELECT count(*) INTO matches FROM cyber_sentinel_ai.retro_hunt(v_new);
+    END IF;
+    RETURN NEXT;
+END
+$$;
+
 -- What the lists say about a domain:
 --   high    the domain or a parent of it is listed, with enough confidence
 --   medium  the same with less confidence
@@ -189,5 +231,5 @@ $$;
 -- The app role reads and loads the lists through the functions only.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON cyber_sentinel_ai.domain_list_entries FROM "{{ postgres_user }}";
 GRANT SELECT ON cyber_sentinel_ai.domain_list_entries TO "{{ postgres_user }}";
-REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_lookup(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_lookup(TEXT) TO "{{ postgres_user }}";
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_load_certpl(TEXT), cyber_sentinel_ai.domain_list_lookup(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_load_certpl(TEXT), cyber_sentinel_ai.domain_list_lookup(TEXT) TO "{{ postgres_user }}";

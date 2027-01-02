@@ -113,8 +113,8 @@ erDiagram
 | `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on *API and internet → Internet access*; n8n can only read it. |
 | `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
-| `domain_list_entries` | [Lists of bad domains](ai-pipeline.md#lists-of-bad-domains) from ThreatFox and URLhaus. Written by `domain_list_load()`, read by `domain_list_lookup()`. |
-| `retro_hits` | Domains ThreatFox listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |
+| `domain_list_entries` | [Lists of bad domains](ai-pipeline.md#lists-of-bad-domains) from ThreatFox, URLhaus and CERT Polska. Written by `domain_list_load()` and `domain_list_load_certpl()`, read by `domain_list_lookup()`. |
+| `retro_hits` | Domains ThreatFox or CERT Polska listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |
 | `unblock_reviews` | One row per second check of a domain blocked in Pi-hole: evidence, reason, status, who decided. Written only through the functions in `db_unblock.sql`. |
 | `engram_findings`, `engram_reports`, `engram_proposals` | What Sentinel Engram found, the reports about it, and the proposals of the AI with your decision. Kept 12 months. Written only through the functions in `db_engram.sql`. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |

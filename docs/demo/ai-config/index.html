@@ -195,7 +195,7 @@
             <div class="muted small">changed 2026-01-12 18:00</div>
           </div>
         </div>
-        <p>Once a day the lists of ThreatFox and URLhaus are loaded into the database. Every domain is looked up there before VirusTotal is asked about its server.</p>
+        <p>Once a day the lists of ThreatFox, URLhaus and CERT Polska (phishing) are loaded into the database. Every domain is looked up there before VirusTotal is asked about its server.</p>
         <div class="effects">
           <div><span class="tag">On</span> On — a listed domain gets the deep analysis and a higher score even when its server looks clean.</div>
           <div><span class="tag">Off</span> Off — a domain is judged by its server first.</div>
@@ -213,7 +213,7 @@
             <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
           </div>
         </div>
-        <p>ThreatFox gives each entry a confidence. From this number an entry for the whole domain scores 4 and may block the domain without detections at VirusTotal. Below it the domain scores 3.</p>
+        <p>ThreatFox gives each entry a confidence; an entry of CERT Polska counts as 100. From this number an entry for the whole domain scores 4 and may block the domain without detections at VirusTotal. Below it the domain scores 3.</p>
         <div class="effects">
           <div><span class="tag">Higher value</span> Fewer domains are blocked because of a list alone.</div>
           <div><span class="tag">Lower value</span> Uncertain entries block as well.</div>

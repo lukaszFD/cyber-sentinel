@@ -691,7 +691,7 @@ SETTING_HELP = {
     "domain_lists_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 1, "switch": True,
         "label": "Look the domain up in lists of bad domains first",
-        "what": "Once a day the lists of ThreatFox and URLhaus are loaded into the database. Every domain is looked up "
+        "what": "Once a day the lists of ThreatFox, URLhaus and CERT Polska (phishing) are loaded into the database. Every domain is looked up "
                 "there before VirusTotal is asked about its server.",
         "raise": "On — a listed domain gets the deep analysis and a higher score even when its server looks clean.",
         "lower": "Off — a domain is judged by its server first.",
@@ -699,7 +699,7 @@ SETTING_HELP = {
     "domain_list_min_confidence": {
         "min": 0, "max": 100, "integer": True, "stage": 1,
         "label": "Blocking from confidence (0-100)",
-        "what": "ThreatFox gives each entry a confidence. From this number an entry for the whole domain scores 4 and "
+        "what": "ThreatFox gives each entry a confidence; an entry of CERT Polska counts as 100. From this number an entry for the whole domain scores 4 and "
                 "may block the domain without detections at VirusTotal. Below it the domain scores 3.",
         "raise": "Fewer domains are blocked because of a list alone.",
         "lower": "Uncertain entries block as well.",
@@ -2641,7 +2641,7 @@ app.jinja_env.filters["urlscan_link"] = _urlscan_link
 @app.route("/retro-hunt")
 @login_required
 def retro_page():
-    """Domains that ThreatFox listed after a device had asked for them (#210). Read-only."""
+    """Domains that ThreatFox or CERT Polska listed after a device had asked for them (#210). Read-only."""
     with db(readonly=True) as conn:
         if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.retro_hits') IS NOT NULL AS ok").fetchone()["ok"]:
             flash("Retro hunt arrives with db_retro_hunt.sql — run playbooks 04.3 and 04.5.", "error")
