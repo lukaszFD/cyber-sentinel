@@ -28,7 +28,7 @@ n8n holds the API keys, works with text from strangers and runs code from its wo
 
 Everything else goes through `egress`:
 
-- **Allow-list.** The table `egress_rules` names each host with its methods and the beginning of the path. You see and change it in the AI Config UI on the page *Internet access*; `egress` reads it every 5 seconds. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
+- **Allow-list.** The table `egress_rules` names each host with its methods and the beginning of the path. You see and change it in the AI Config UI on the page *API and internet → Internet access*; `egress` reads it every 5 seconds. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
 - **Log.** Each request is a row in `egress_log`: time, method, host, path, status, size. No query string, header or body.
 - **HTTPS is opened.** Path and method are visible only inside TLS, so `egress` has a certificate authority of its own. Its key never leaves the volume `egress_ca`; n8n gets only the certificate (`NODE_EXTRA_CA_CERTS`).
 - **Keys are added here.** n8n does not have the keys of VirusTotal, abuse.ch, urlscan.io, Gemini and GitHub. It sends the text `injected-by-egress`, and `egress` puts the key in its place, each only for its own provider. The keys come from `vault.yml` through `.env`, like those of the AI Config UI. A stolen copy of n8n's data holds no such key; a hijacked workflow can still *use* a provider while it runs.

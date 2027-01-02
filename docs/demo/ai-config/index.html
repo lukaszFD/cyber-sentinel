@@ -21,27 +21,22 @@
         <div class="nav-group-title">Monitor</div>
           <a class="nav-item" href="overview.html">Overview</a>
           <a class="nav-item" href="#" data-not-in-demo>Verdicts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Review verdicts</a>
           <a class="nav-item" href="#" data-not-in-demo>Deep recon</a>
           <a class="nav-item" href="#" data-not-in-demo>Retro hunt</a>
-          <a class="nav-item" href="#" data-not-in-demo>API usage</a>
+          <a class="nav-item" href="#" data-not-in-demo>API and internet</a>
           <a class="nav-item" href="#" data-not-in-demo>Change log</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Configure</div>
           <a class="nav-item active" href="index.html" aria-current="page">Pipeline settings</a>
-          <a class="nav-item" href="#" data-not-in-demo>Saved settings</a>
           <a class="nav-item" href="#" data-not-in-demo>Prompts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Prompt tests</a>
           <a class="nav-item" href="#" data-not-in-demo>Threat scale</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Lists</div>
           <a class="nav-item" href="#" data-not-in-demo>Allow-list</a>
-          <a class="nav-item" href="#" data-not-in-demo>Trusted infra</a>
           <a class="nav-item" href="#" data-not-in-demo>Blocklists</a>
           <a class="nav-item" href="#" data-not-in-demo>Unblock proposals</a>
-          <a class="nav-item" href="#" data-not-in-demo>Internet access</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Tools</div>
@@ -51,6 +46,9 @@
     </div>
   </nav>
   <main class="content page">
+    <nav class="tabs" aria-label="Pipeline settings">
+      <a class="tab active" href="index.html" aria-current="page">Settings</a><a class="tab" href="#" data-not-in-demo>Saved settings</a>
+    </nav>
 <header class="page-head">
   <div>
     <h1>Pipeline settings</h1>
@@ -448,7 +446,7 @@
             <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
           </div>
         </div>
-        <p>Large providers listed on the Trusted infra page (Google, Microsoft, Cloudflare, ...) always collect a few false detections because millions of sites share their servers. Up to this many detections are ignored for them.</p>
+        <p>Large providers listed under Allow-list → Trusted infrastructure (Google, Microsoft, Cloudflare, ...) always collect a few false detections because millions of sites share their servers. Up to this many detections are ignored for them.</p>
         <div class="effects">
           <div><span class="tag">Higher value</span> Trusted providers stay clean even with more detections.</div>
           <div><span class="tag">Lower value</span> Even one or two detections on a trusted provider count. Their score still stays at 2 (Monitor) unless a known malware family is identified.</div>

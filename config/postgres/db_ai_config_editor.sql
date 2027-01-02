@@ -40,7 +40,7 @@
 --   cyber_sentinel_ai.api_call_log             SELECT (written by n8n and the
 --                                              functions below)
 --   cyber_sentinel_ai.v_api_usage_today / v_api_usage_daily / api_provider_quota /
---   api_alert_log / workflow_failure_alerts    SELECT
+--   api_alert_log / workflow_failure_alerts / workflow_heartbeat   SELECT
 --   cyber_sentinel_ai.api_claim(), api_call_finish()  EXECUTE (simulator: the
 --                                              only way the UI writes the log)
 --   cyber_sentinel_ai.blocklist_entries        SELECT, INSERT, UPDATE(status,
@@ -777,6 +777,7 @@ GRANT SELECT ON cyber_sentinel_ai.v_api_usage_daily       TO "{{ ai_config_db_us
 GRANT SELECT ON cyber_sentinel_ai.api_provider_quota      TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.api_alert_log           TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.workflow_failure_alerts TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.workflow_heartbeat      TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_claim(TEXT, TEXT, TEXT) TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_call_finish(BIGINT, TEXT, TEXT, TEXT, INT, TEXT, TEXT, TEXT)
     TO "{{ ai_config_db_user }}";

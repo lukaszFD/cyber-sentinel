@@ -11,8 +11,9 @@ There is one owner for all of them: the maintainer of this repository. Dev and p
 | Role | Used by | May | Kept in | Change |
 |---|---|---|---|---|
 | `postgres` | the deployment, pg_cron jobs, `cs-pg-backup`, `cs-pki-renew` | everything; not reachable for the applications | `vault.yml` | 01, 04.2, 04.3 |
-| app role (`postgres_user`) | n8n, `dns_log_processor` | read and write in the schemas of the pipeline, read the statistics | `vault.yml`, Vault, an n8n credential | 01, 04.2, 04.3, 06.1, 06.2 |
+| app role (`postgres_user`) | n8n | read and write in the schemas of the pipeline, read the statistics | `vault.yml`, Vault, an n8n credential | 01, 04.2, 04.3, 06.1, 06.2 |
 | `ai_config_editor` | AI Config UI | the configuration tables, never the collected data | `vault.yml`, Vault | 04.5, 06.1 |
+| `dns_log_writer` | `dns_log_processor` | add rows to `dns_queries`, nothing else | `vault.yml` (`vault_dns_log_db_password`), the same value for the application and the DNS host | 01, 04.3, 04.2 |
 | `egress_writer` | the container `egress` | add rows to `egress_log`, read `egress_rules`, nothing else | `vault.yml` (`vault_egress_db_password`) | 01, 04.2, 04.3 |
 | `sandbox_ingest` | nobody since v2.7.0 | cannot log in | no password | – |
 | `engram_reader` | Sentinel Engram, a separate project, where it is installed | read only | that project | that project |

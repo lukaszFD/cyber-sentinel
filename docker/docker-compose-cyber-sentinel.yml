@@ -69,8 +69,11 @@ services:
       internal_network:
         ipv4_address: 10.10.10.6
     dns: 10.10.10.4
-    env_file:
-      - .env
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_DATABASE: ${POSTGRES_DATABASE}
+      POSTGRES_USER: dns_log_writer
+      POSTGRES_PASSWORD: ${DNS_LOG_DB_PASSWORD}
     volumes:
       - './config/pihole/log:/var/log/pihole:ro'
     restart: unless-stopped
