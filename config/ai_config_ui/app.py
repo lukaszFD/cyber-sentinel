@@ -804,6 +804,7 @@ AUDITED_TABLES = [
     "cyber_sentinel_ai.trusted_infrastructure",
     "cyber_sentinel_ai.domain_allowlist",
     "cyber_sentinel_ai.domain_allowlist_exclusions",
+    "cyber_sentinel_ai.device_names",
     "cyber_sentinel_ai.egress_rules",
     "cyber_sentinel.dic_threat_levels",
 ]
@@ -975,7 +976,8 @@ NAV_GROUPS = [
                                 ("Tests", "eval_page", ())]),
                    ("Threat scale", [("Threat scale", "threat_levels_page", ())])]),
     ("Lists", [("Allow-list", [("Domains and devices", "allowlist_page", ()),
-                               ("Trusted infrastructure", "trusted_page", ())]),
+                               ("Trusted infrastructure", "trusted_page", ()),
+                               ("Device names", "devices_page", ())]),
                ("Blocklists", [("Domains", "blocklists_page", ()),
                                ("Name patterns", "blocklist_patterns_page", ())]),
                ("Unblock proposals", [("Unblock proposals", "unblock_page", ())])]),
@@ -988,6 +990,17 @@ def nav_active(tabs):
     """Endpoint of the tab that is open now, None when the page is not in this menu item."""
     cur = request.endpoint
     return next((ep for _, ep, more in tabs if cur == ep or cur in more), None)
+
+
+def device_name(ip):
+    """Name of a device from the page Device names (#230), '' when it has none."""
+    if "device_names" not in flask_g:
+        try:
+            with db(readonly=True) as conn:
+                flask_g.device_names = {r["ip"]: r["name"] for r in conn.execute("SELECT ip, name FROM device_names").fetchall()}
+        except psycopg.Error:  # a name must never break a page
+            flask_g.device_names = {}
+    return flask_g.device_names.get(ip, "")
 
 
 def settings_conflict_count():
@@ -1006,6 +1019,7 @@ def settings_conflict_count():
 app.jinja_env.globals.update(NAV_GROUPS=NAV_GROUPS, nav_active=nav_active,
                              settings_conflict_count=settings_conflict_count)
 app.jinja_env.filters["num"] = fmt_num
+app.jinja_env.filters["device_name"] = device_name
 app.jinja_env.filters["dt"] = lambda v: v.strftime("%Y-%m-%d %H:%M") if v else "—"
 
 
@@ -2338,6 +2352,37 @@ def allowlist_page():
                            syncs=syncs, check=check, check_domain=check_domain)
 
 
+@app.route("/devices", methods=["GET", "POST"])
+@login_required
+def devices_page():
+    """Names of the devices, shown next to their address (#230)."""
+    if request.method == "POST":
+        try:
+            with db() as conn:
+                ip = _normalize_client_ip(request.form.get("ip"))
+                if request.form.get("action") == "save":
+                    name = " ".join(request.form.get("name", "").split())
+                    if not 1 <= len(name) <= 40:
+                        raise ValueError("The name must have 1 to 40 characters.")
+                    conn.execute("INSERT INTO device_names (ip, name) VALUES (%s, %s) "
+                                 "ON CONFLICT (ip) DO UPDATE SET name = EXCLUDED.name, updated_at = now()", (ip, name))
+                    flash(f"{ip} is now called {name}.", "ok")
+                elif request.form.get("action") == "delete":
+                    conn.execute("DELETE FROM device_names WHERE ip = %s", (ip,))
+                    flash(f"Deleted the name of {ip}.", "ok")
+                else:
+                    abort(400)
+        except ValueError as exc:
+            flash(str(exc), "error")
+        except psycopg.Error as exc:
+            flash(f"Database error: {db_error(exc)}", "error")
+        return redirect(url_for("devices_page"))
+    with db(readonly=True) as conn:
+        rows = conn.execute("SELECT ip, name, updated_at AT TIME ZONE 'Europe/Warsaw' AS updated "
+                            "FROM device_names ORDER BY ip::inet").fetchall()
+    return render_template("devices.html", rows=rows)
+
+
 # ============================================================
 # Routes — scoring simulator (read-only)
 # ============================================================
@@ -2853,9 +2898,12 @@ def verdict_detail(result_id):
             review = conn.execute("SELECT * FROM cyber_sentinel_dw.verdict_review WHERE analysis_result_id = %s "
                                   "AND analyzed_at = %s::timestamp AT TIME ZONE 'UTC'",
                                   (result_id, v["analyzed_at"])).fetchone() or {}
+        devices = []
+        if conn.execute("SELECT to_regproc('cyber_sentinel_ai.verdict_devices') IS NOT NULL AS ok").fetchone()["ok"]:
+            devices = conn.execute("SELECT ip, queries FROM verdict_devices(%s)", (result_id,)).fetchall()
     pretty = lambda x: json.dumps(x, indent=2, ensure_ascii=False, default=str) if x is not None else ""
     evidence = {k: pretty(val) for k, val in (v["evidence"] or {}).items()} if isinstance(v["evidence"], dict) else {}
-    return render_template("verdict_detail.html", v=v, cited=cited, review=review, rule_trace=pretty(v["rule_trace"]),
+    return render_template("verdict_detail.html", v=v, cited=cited, review=review, devices=devices, rule_trace=pretty(v["rule_trace"]),
                            evidence=evidence)
 
 

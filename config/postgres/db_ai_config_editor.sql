@@ -24,6 +24,7 @@
 --   cyber_sentinel_ai.trusted_infrastructure   SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist_exclusions SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.excluded_clients         SELECT, INSERT, UPDATE, DELETE
+--   cyber_sentinel_ai.device_names             SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist         SELECT only (Tranco rows are
 --                                              owned by the weekly sync)
 --   cyber_sentinel_ai.v_manual_allowlist       SELECT, INSERT, UPDATE, DELETE
@@ -250,6 +251,7 @@ BEGIN
             ('cyber_sentinel_ai', 'domain_allowlist',            'domain'),
             ('cyber_sentinel_ai', 'domain_allowlist_exclusions', 'domain'),
             ('cyber_sentinel_ai', 'excluded_clients',            'ip'),
+            ('cyber_sentinel_ai', 'device_names',                'ip'),
             ('cyber_sentinel_ai', 'egress_rules',                'host'),
             ('cyber_sentinel',    'dic_threat_levels',           'score')
         ) AS v(schema_name, table_name, pk)
@@ -756,6 +758,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.trusted_infrastructure
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.domain_allowlist_exclusions TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.v_manual_allowlist          TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.excluded_clients            TO "{{ ai_config_db_user }}";
+GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.device_names                TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.verdict_devices(INT)                      TO "{{ ai_config_db_user }}";
 
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist          TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist_sync_log TO "{{ ai_config_db_user }}";

@@ -1070,6 +1070,33 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.excluded_clients (
 GRANT SELECT ON cyber_sentinel_ai.excluded_clients TO "{{ postgres_user }}";
 
 -- ============================================
+-- SECTION 7f: DEVICE NAMES (#230)
+-- ============================================
+-- "Laptop" next to an address in the AI Config UI and in the alert e-mail.
+-- The names stay here: no evidence, prompt or request to another service
+-- contains them. Edited in the AI Config UI (Device names). Empty by default.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.device_names (
+    ip         TEXT PRIMARY KEY CHECK (ip = host(ip::inet)),
+    name       TEXT        NOT NULL CHECK (name = btrim(name) AND length(name) BETWEEN 1 AND 40),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+GRANT SELECT ON cyber_sentinel_ai.device_names TO "{{ postgres_user }}";
+
+-- Devices that asked for the domain of a verdict in the 30 days before it. The
+-- AI Config UI may run this but still cannot read dns_queries itself.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.verdict_devices(p_analysis_result_id INT)
+RETURNS TABLE (ip TEXT, queries BIGINT)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+SELECT q.source_ip::text, count(*)
+FROM cyber_sentinel_ai.verdict_audit v
+JOIN cyber_sentinel.dns_queries q ON q.domain = v.fqdn
+ AND q."timestamp" BETWEEN v.analyzed_at - interval '30 days' AND v.analyzed_at
+WHERE v.analysis_result_id = p_analysis_result_id AND q.source_ip IS NOT NULL
+GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 50;
+$$;
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.verdict_devices(INT) FROM PUBLIC;
+
+-- ============================================
 -- SECTION 8: WORK QUEUE
 -- ============================================
 -- Distinct domain + IP pairs seen in DNS traffic that have not been

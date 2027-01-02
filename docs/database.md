@@ -97,6 +97,7 @@ erDiagram
 | `domain_allowlist` | Domains never sent for analysis: Tranco top list (weekly) plus manual entries. |
 | `domain_allowlist_exclusions` | Platforms where anyone can publish under a subdomain (`github.io`, `ngrok.io`, …). They override Tranco entries. |
 | `excluded_clients` | Devices, by IP address, whose DNS queries are never sent to external services, for example a work laptop. Domains that another device asks for too are still analysed, and so is everything after the device gets a new address: a known company domain belongs in the manual allow-list. |
+| `device_names` | Names of devices by IP address, shown next to the address in the AI Config UI and in the alert e-mail. They are not part of the evidence, so no other service gets them. Reserve the address in the router, or the name ends up on another device. |
 | `v_manual_allowlist` | The only way to edit the allow-list from the UI — manual rows only. |
 | `blocklist_name_patterns` | Name fragments (`telemetry`, `track`, …) that make a domain a candidate for AI classification. |
 | `blocklist_prompt_templates` | Versioned system prompt for the blocklist classifier. Exactly one version is active. |
