@@ -52,7 +52,7 @@ out = []
 post(action="save", name="Old"); out.append(shown())
 post(action="save", name="Lap<b>"); out.append(shown())
 post(action="save", ip="192.0.2.0/24", name="Net"); out.append(str("192.0.2.0/24" in c.get("/devices").get_data(as_text=True).split("<tbody>")[-1]))
-pages = [c.get(u).get_data(as_text=True) for u in ("/allowlist", "/retro", f"/verdicts/{os.environ['VID']}")]
+pages = [c.get(u).get_data(as_text=True) for u in ("/allowlist", "/retro-hunt", f"/verdicts/{os.environ['VID']}")]
 pages = "".join("1" if re.search(r"192\.0\.2\.230\s*<strong>Lap&lt;b&gt;</strong>", p) else "0" for p in pages)
 post(action="delete"); out.append(shown())
 post(action="save", name="Lap<b>")
