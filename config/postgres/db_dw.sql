@@ -390,7 +390,7 @@ CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.host_status (
     reported_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE cyber_sentinel_ai.host_status ADD COLUMN IF NOT EXISTS restart_since TIMESTAMPTZ;
--- Values of the machine (config/restart/cs_health.py): disk, mem, temp, ssd, wear, backup.
+-- Values of the machine (config/restart/cs_health.py): disk, mem, temp, ssd, wear, backup, updates.
 ALTER TABLE cyber_sentinel_ai.host_status ADD COLUMN IF NOT EXISTS health JSONB;
 
 INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
@@ -398,6 +398,7 @@ INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VA
     ('health_memory_max_pct',   95, 'pipeline', 'Health of the machines: e-mail when more than N % of the memory is in use'),
     ('health_temp_max_c',       80, 'pipeline', 'Health of the machines: e-mail when the host is hotter than N degrees Celsius'),
     ('health_wear_max_pct',     80, 'pipeline', 'Health of the machines: e-mail when more than N % of the life of the SSD is used up'),
+    ('health_update_max_days',  14, 'pipeline', 'Health of the machines: e-mail when a newer Docker, Tailscale or Vault has been waiting for more than N days'),
     ('health_backup_max_hours', 30, 'pipeline', 'Health of the machines: e-mail when the last good backup of the VMs is older than N hours')
 ON CONFLICT (key) DO NOTHING;
 
@@ -418,6 +419,8 @@ FROM cyber_sentinel_ai.host_status h,
         ('ssd',    (h.health->>'ssd')::int < 100, 'The SSD reports that it is failing. Check the backup and replace it.'),
         ('wear',   (h.health->>'wear')::int > cyber_sentinel_ai.setting('health_wear_max_pct'),
                    format('%s%% of the life of the SSD is used up.', h.health->>'wear')),
+        ('updates', (h.health->>'updates')::int > cyber_sentinel_ai.setting('health_update_max_days'),
+                   format('A newer version of Docker, Tailscale or Vault has been waiting for %s days.', h.health->>'updates')),
         ('backup', to_timestamp((h.health->>'backup')::bigint) < p_now - make_interval(hours => cyber_sentinel_ai.setting('health_backup_max_hours')::int),
                    format('Last good backup of the VMs: %s.', CASE WHEN h.health->>'backup' = '0' THEN 'never'
                           ELSE to_char(to_timestamp((h.health->>'backup')::bigint) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' END))

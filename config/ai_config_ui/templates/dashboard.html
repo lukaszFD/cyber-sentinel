@@ -72,7 +72,7 @@
 <section class="card" aria-label="Machines">
   <h2>Machines</h2>
   <table class="list">
-    <thead><tr><th>Machine</th><th>Disk</th><th>Memory</th><th>Temperature</th><th>SSD</th><th>Last VM backup</th><th>Restart</th></tr></thead>
+    <thead><tr><th>Machine</th><th>Disk</th><th>Memory</th><th>Temperature</th><th>SSD</th><th>Last VM backup</th><th>Updates</th><th>Restart</th></tr></thead>
     <tbody>
     {% for m in ov.machines %}
       <tr data-machine="{{ m.name }}" data-bad="{{ m.bad|sort|join(' ') }}">
@@ -83,6 +83,7 @@
         {{ cell('temperature', m.h.temp ~ ' °C' if m.h.temp is defined else none) }}
         {{ cell('ssd' if 'ssd' in m.bad else 'wear', ('good' if m.h.ssd == 100 else 'failing') ~ (', ' ~ m.h.wear ~ '% used up' if m.h.wear is defined else '') if m.h.ssd is defined else none) }}
         {{ cell('backup', m.backup) }}
+        {{ cell('updates', none if m.h.updates is not defined else ('current' if m.h.updates == 0 and 'updates' not in m.bad else 'waiting ' ~ m.h.updates ~ ' d')) }}
         <td>{% if m.restart %}<span class="tag warn">pending</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       </tr>
     {% endfor %}

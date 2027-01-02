@@ -35,3 +35,17 @@ def test_backup(tmp_path):
     assert h.backup(status, timer) == 0         # never succeeded
     status.write_text("last_ok=1798900000\nset=a\n")
     assert h.backup(status, timer) == 1798900000
+
+
+def test_updates(tmp_path):
+    state, day = tmp_path / "x/updates.json", 86400
+
+    def policy(installed, candidate):
+        text = f"docker-ce:\n  Installed: {installed}\n  Candidate: {candidate}\n  Version table:\n     {candidate} 500\nvault:\n  Installed: (none)\n  Candidate: 2\n"
+        return lambda *a, **k: SimpleNamespace(stdout=text)
+    assert h.updates(state, 100 * day, policy("1", "1")) == 0
+    assert h.updates(state, 100 * day, policy("1", "2")) == 0
+    assert h.updates(state, 110 * day, policy("1", "3")) == 10    # a newer one does not start again
+    assert h.updates(state, 111 * day, policy("3", "3")) == 0
+    assert h.updates(state, 112 * day, policy("3", "4")) == 0
+    assert h.updates(state, 112 * day, policy("(none)", "4")) is None

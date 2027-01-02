@@ -674,6 +674,13 @@ SETTING_HELP = {
         "raise": "Less time to replace it.",
         "lower": "More time to replace it.",
     },
+    "health_update_max_days": {
+        "min": 1, "max": 365, "integer": True, "stage": 9,
+        "label": "Warn when an update of Docker, Tailscale or Vault waits longer than (days)",
+        "what": "These packages are updated by hand, on dev first. Every machine reports when a newer version is available.",
+        "raise": "More time before the e-mail.",
+        "lower": "Reported sooner.",
+    },
     "health_backup_max_hours": {
         "min": 25, "max": 720, "integer": True, "stage": 9,
         "label": "Warn when the last VM backup is older than (hours)",

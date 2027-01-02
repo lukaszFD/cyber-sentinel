@@ -90,7 +90,7 @@ class SampleDb:
             ("FROM host_status", [
                 {"name": n, "health": h, "restart_since": None, "age": timedelta(minutes=20),
                  "backup_age": timedelta(hours=9) if n == "host" else None}
-                for n, h in (("app", {"disk": 21, "mem": 64}), ("dns", {"disk": 18, "mem": 41}),
+                for n, h in (("app", {"disk": 21, "mem": 64, "updates": 0}), ("dns", {"disk": 18, "mem": 41, "updates": 3}),
                              ("host", {"disk": 15, "mem": 58, "temp": 47, "ssd": 100, "wear": 2}))]),
             ("WITH s AS", [{"in": 34, "gate": 9, "ai": 9, "changed": 2, "mail": 7, "blocked": 4}]),
             ("FROM ai_settings", settings_rows()),

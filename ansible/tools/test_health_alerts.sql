@@ -12,7 +12,7 @@
 --   A6  a job without a success for 4 days alerts, 2 days does not
 --   A7  the n8n role can run it
 --   A9  a machine that has waited 8 days for a restart alerts, 6 days does not
---   A10 a machine with six bad values alerts once for each, a good one and one
+--   A10 a machine with seven bad values alerts once for each, a good one and one
 --       that answered 4 hours ago do not (#229)
 --   A11 asked again the same day: nothing
 -- ============================================================
@@ -76,11 +76,11 @@ BEGIN
 
     DELETE FROM cyber_sentinel_ai.host_status;
     INSERT INTO cyber_sentinel_ai.host_status (name, ok_at, health) VALUES
-        ('restart:bad',  t, jsonb_build_object('disk', 86, 'mem', 96, 'temp', 81, 'ssd', 0, 'wear', 81, 'backup', extract(epoch FROM t - interval '31 hours')::bigint)),
-        ('restart:good', t, jsonb_build_object('disk', 85, 'mem', 95, 'temp', 80, 'ssd', 100, 'wear', 80, 'backup', extract(epoch FROM t - interval '29 hours')::bigint)),
+        ('restart:bad',  t, jsonb_build_object('disk', 86, 'mem', 96, 'temp', 81, 'ssd', 0, 'wear', 81, 'updates', 15, 'backup', extract(epoch FROM t - interval '31 hours')::bigint)),
+        ('restart:good', t, jsonb_build_object('disk', 85, 'mem', 95, 'temp', 80, 'ssd', 100, 'wear', 80, 'updates', 14, 'backup', extract(epoch FROM t - interval '29 hours')::bigint)),
         ('restart:old',  t - interval '4 hours', '{"disk": 99}');
     EXECUTE due INTO got USING t;
-    INSERT INTO r (line) VALUES (CASE WHEN got = 'health:bad:backup,health:bad:disk,health:bad:memory,health:bad:ssd,health:bad:temperature,health:bad:wear'
+    INSERT INTO r (line) VALUES (CASE WHEN got = 'health:bad:backup,health:bad:disk,health:bad:memory,health:bad:ssd,health:bad:temperature,health:bad:updates,health:bad:wear'
         THEN 'A10 PASS' ELSE 'A10 FAIL' END || '  values over the limit: ' || got);
     EXECUTE due INTO got USING t + interval '1 hour';
     INSERT INTO r (line) VALUES (CASE WHEN got = 'none' THEN 'A11 PASS' ELSE 'A11 FAIL' END || '  asked again: ' || got);

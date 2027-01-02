@@ -168,6 +168,15 @@
         state: present
         update_cache: yes
 
+    # Docker restarts every container, on the DNS VM also Pi-hole: only when
+    # asked for, on dev first (#240).
+    - name: "[03.2.4a] Update Docker (-e docker_upgrade=true)"
+      when: docker_upgrade | default(false) | bool
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        state: latest
+        update_cache: yes
+
     # The deployment user must be in the docker group to run docker
     # commands without sudo — required by playbook 04.2 and others
     # that use `community.docker.docker_*` modules.
