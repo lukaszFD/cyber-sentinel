@@ -65,6 +65,12 @@
         state: present
         update_cache: yes
 
+    # Kernel settings, the same list as on the Incus host and its other VMs (#225)
+    - name: "[03.1.2] Kernel settings"
+      ansible.builtin.include_tasks: tasks/kernel_settings.yml
+      vars:
+        kernel_modules_off: "{{ ansible_facts.virtualization_role | default('') == 'guest' }}"
+
     # ============================================================
     # SECTION 1b — Free port 53 for Pi-hole (systemd-resolved hosts)
     # ------------------------------------------------------------
