@@ -5,7 +5,7 @@
 # The LAN resolves through prod's Pi-hole, so its Local DNS records
 # name every environment: <hostname>.<suffix> → ansible_host of each host
 # in all_servers (loopback hosts such as local_vm are skipped). Only
-# records whose label is a known service (+ legacy and retired names)
+# records whose label is a known service (+ legacy names)
 # and whose suffix belongs to the inventory are managed; anything else
 # in dns.hosts is left alone. pihole_extra_records of any host (its
 # gitignored host vars: "<ip> <name>", for machines that run no service)
@@ -23,7 +23,6 @@
     dns_extra_records: >-
       {{ groups['all_servers'] | map('extract', hostvars) | selectattr('pihole_extra_records', 'defined')
          | map(attribute='pihole_extra_records') | flatten | unique }}
-    dns_retired_labels: ["firefox", "grafana", "portainer", "sandbox", "sandbox-dns", "sandbox_dns"]
 
   tasks:
     - name: "[06.5.1.1] Service labels: public name + legacy names"
@@ -74,7 +73,7 @@
                  | reject('match', dns_extra_re) | list + dns_desired + dns_extra_records }}
           vars:
             dns_managed_re: >-
-              ^\S+\s+({{ (dns_public_labels + dns_retired_labels) | map('regex_escape') | join('|') }})\.({{ dns_suffixes | map('regex_escape') | join('|') }})\s*$
+              ^\S+\s+({{ dns_public_labels | map('regex_escape') | join('|') }})\.({{ dns_suffixes | map('regex_escape') | join('|') }})\s*$
             dns_extra_re: >-
               ^\S+\s+({{ (dns_extra_records | map('split') | map('last') | map('regex_escape') | list + ['(?!)']) | join('|') }})\s*$
 

@@ -1,6 +1,6 @@
 -- ============================================
 -- Cyber Intelligence Database Deployment — POSTGRES
--- Version: 1.2 (Grafana views v_grafana_* dropped; Grafana removed in v2.5.1)
+-- Version: 1.3 (no clean-up of views from before v3.1.0)
 -- ============================================
 -- Runs against: postgres_db (pgvector/pgvector:pg16 + pg_cron, see
 -- Dockerfile.postgres). Executed by playbook 04_3_db_postgres.yml as the
@@ -272,54 +272,8 @@ CREATE INDEX IF NOT EXISTS idx_dns_query_ne ON cyber_sentinel.network_events (dn
 CREATE INDEX IF NOT EXISTS idx_threat_indicator ON cyber_sentinel.network_events (threat_indicator_id);
 
 -- ============================================
--- SECTION 5: VIEWS FOR ANALYSIS & REPORTING
+-- SECTION 5: VIEWS
 -- ============================================
-
-CREATE OR REPLACE VIEW cyber_sentinel.v_pending_analysis AS
-SELECT
-    dq.id AS dns_query_id,
-    dq.source_ip,
-    dq.domain AS fqdn,
-    STRING_AGG(DISTINCT dq.response_ip, ', ' ORDER BY dq.response_ip) AS observable_ip,
-    MIN(dq.timestamp) AS first_seen,
-    COUNT(DISTINCT dq.id) AS query_count
-FROM cyber_sentinel.dns_queries dq
-         LEFT JOIN cyber_sentinel.threat_indicators ti ON dq.id = ti.dns_query_id
-WHERE ti.id IS NULL
-  AND dq.response_ip ~ '^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$'
-GROUP BY dq.id, dq.source_ip, dq.domain;
-
-CREATE OR REPLACE VIEW cyber_sentinel.v_latest_threat_reports AS
-SELECT
-    ti.id,
-    ti.dns_query_id,
-    ti.type_id,
-    ti.analysis_result_id,
-    ti.last_scan,
-    ti.scan_count,
-    ar.threat_score,
-    ar.threat_label,
-    ar.verdict_summary_en,
-    ar.analysis_pl,
-    ar.confidence_score
-FROM cyber_sentinel.threat_indicators ti
-         JOIN cyber_sentinel.ai_analysis_results ar ON ti.analysis_result_id = ar.id
-         INNER JOIN (
-    SELECT dns_query_id, MAX(last_scan) AS max_scan
-    FROM cyber_sentinel.threat_indicators
-    GROUP BY dns_query_id
-) latest ON ti.dns_query_id = latest.dns_query_id AND ti.last_scan = latest.max_scan;
-
--- ============================================
--- SECTION 6: VIEWS
--- ============================================
--- Grafana was removed in v2.5.1; its views go with it (idempotent).
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_malicious_stats;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_daily_trends;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_dns_hourly_traffic;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_threat_explorer;
-DROP VIEW IF EXISTS cyber_sentinel.v_grafana_threat_alerts;
-
 CREATE OR REPLACE VIEW cyber_sentinel.v_threat_scale_for_agent AS
 SELECT
     score,

@@ -76,6 +76,6 @@ All other services have no published ports.
 | `egress_ca`, `egress_public` | certificate authority of `egress`; its certificate for n8n. Made again when missing (then restart n8n) |
 | `./config/vault/data` | Vault storage (bind mount) |
 
-No container mounts the Docker socket since Portainer was removed (v2.7.0).
+No container mounts the Docker socket.
 
 Removing a volume deletes its data. Vault data cannot be recovered without the unseal keys.

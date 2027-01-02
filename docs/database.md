@@ -65,8 +65,6 @@ Links to and from `dns_queries`, `threat_indicators` and `network_events` are ke
 | Object | Used by |
 |---|---|
 | `v_threat_scale_for_agent` | The threat scale as text, injected into the AI agent prompt. |
-| `v_latest_threat_reports` | Latest verdict per DNS query. |
-| `v_pending_analysis` | Previous work queue, still read by the DNS Traffic dashboard. |
 | `v_partition_info` | Rows and size per partition. |
 
 ## Schema `cyber_sentinel_ai`

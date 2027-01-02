@@ -1,4 +1,0 @@
----
-# Address of dev_vm: copy to local.yml (git-ignored) in this folder and
-# set the real one. The repository is public.
-ansible_host: 192.0.2.10

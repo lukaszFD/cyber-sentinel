@@ -19,7 +19,6 @@
 #   F3  Nginx (TLS) answers for every proxied service: Pi-hole admin,
 #       n8n (/healthz 200, /rest/login 401), Vault, AI Config
 #   F4  Vault is unsealed and active (/v1/sys/health = 200 through Nginx)
-#   (F5 checked Prometheus, removed in v2.7.0, #168)
 #   F6  n8n: Failure Guard is imported (dev keeps its workflows unpublished)
 #
 # Baseline (old pins): P1 FAIL (running images differ from the new pins).

@@ -132,15 +132,6 @@
         owner: "{{ deployment_user }}"
         mode: '0644'
 
-    # The old container that unsealed Vault with keys in its environment.
-    - name: "[04.1.2.7] Remove leftovers of the old Vault unsealer"
-      ansible.builtin.file:
-        path: "{{ remote_deploy_base }}/{{ item }}"
-        state: absent
-      loop:
-        - "Dockerfile.unsealer"
-        - "unsealer.py"
-
     - name: "[04.1.2.7a] Stage the build context of the egress proxy"
       ansible.builtin.copy:
         src: "{{ main_repo_source_dir }}/config/egress/{{ item }}"

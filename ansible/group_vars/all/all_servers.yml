@@ -146,14 +146,6 @@ n8n_admin_user: "n8n_manager"
 n8n_admin_email: "hunter@cyber-sentinel.local"
 
 # ------------------------------------------------------------
-# [VARS.VAULT_REFS]
-# ------------------------------------------------------------
-# Vault server's IP on the Docker internal_network. Consumed by
-# playbook 06.2 (URL of n8n's "HashiCorp Vault account" credential).
-# Playbook 06.1 talks to Vault from the host via 127.0.0.1:8200.
-vault_address: "10.10.10.12"
-
-# ------------------------------------------------------------
 # [VARS.AI_CONFIG] AI config editor (ai-config-ui, playbook 04.5)
 # ------------------------------------------------------------
 # Dedicated least-privilege Postgres role for the web UI — must differ

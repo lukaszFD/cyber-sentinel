@@ -24,23 +24,14 @@
 # ============================================================
 
 # ------------------------------------------------------------
-# [00.0] Stage 0 — Pre-deployment (old one-host VM on Proxmox only)
+# [00.0] Stage 0 — Checks before the deployment
 # ------------------------------------------------------------
-# 00_1_restore_proxmox.yml has an internal gate that skips the play
-# unless --limit includes vm-prox-dev (or no --limit is given).
-# Safe to keep here unconditionally — it self-skips for dev
-# (vm-zima) and prod.
-#
 # Access: dev (vm-zima) and prod (rpi5-prod) need the user's YubiKey.
 # Prod is deployed by the user; Claude may deploy and test on dev.
 #
-# Placed BEFORE foundation tasks so that VM is freshly restored
-# before anything touches it. The playbook itself waits for SSH.
-# ------------------------------------------------------------
 # 00_0 comes first: it scans the pinned images and runs the unit tests on the
 # control machine, and stops the deploy before anything is changed.
 - import_playbook: 00_0_preflight.yml                # [00.0.0] Vulnerability scan + unit tests (nothing on the hosts)
-- import_playbook: 00_1_restore_proxmox.yml          # [00.0.1] vm-prox-dev only — restore VM from latest backup
 
 # ------------------------------------------------------------
 # [00.1] Stage 1 — Foundation (secrets + security + system)

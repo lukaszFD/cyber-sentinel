@@ -13,7 +13,7 @@ Every host has **one** complete ansible-vault file, `ansible/host_vars/<host>/va
 
 There is no `group_vars/all/vault.yml`. A new key goes into **every** host's file (`ansible/tools/vault_add_password.sh` does that for generated passwords).
 
-Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Templates with every key: `ansible/host_vars/rpi5/vault.yml.example` and `ansible/host_vars/dev_vm/vault.yml.example` (the second one adds the Proxmox keys); a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
+Dev (`zima_app`) and prod (`rpi5_app`) use separate Vault instances, so their root tokens and unseal keys are different. Template with every key: `ansible/host_vars/rpi5/vault.yml.example`; a split environment needs [a few more](platforms.md#deploying-the-split-layout). All `vault.yml` files are git-ignored.
 
 ??? note "Every key: `ansible/host_vars/rpi5/vault.yml.example`"
     ```yaml
@@ -44,7 +44,7 @@ Every host's HashiCorp Vault is the CA for its own Nginx (playbook 06.4):
 | Leaf certificates | role `pki_int/roles/nginx`: `<hostname>.<suffix>` only, EC P-256, 90 days, not stored in Vault |
 | Renewal | `/usr/local/sbin/cs-pki-renew` (`config/hcv/cs_pki_renew.py`), daily from `/etc/cron.d/cs-pki-renew`. Renews a certificate with less than 30 days left, one not issued by this Vault (e.g. the temporary self-signed pair written by 05 on a first deploy), or one whose name does not match. Writes the files atomically, runs `nginx -t` (puts the old files back if it fails) and reloads Nginx. Log: `journalctl -t cs-pki-renew`. |
 | Credentials | AppRole `nginx-pki`, policy `nginx-pki` (only `pki_int/issue/nginx` and revoking its own token), 15-minute token, revoked at the end of each run. `role_id` + `secret_id` in `/etc/cyber-sentinel/pki-renew.json` (root, 0600). Both are bound to the Docker gateway address, i.e. they work only from the host through `127.0.0.1:8200` — not through `vault.<suffix>`. In the split layout they are bound to the application host's internal address, and Nginx refuses the AppRole login (`refuse_paths`). |
-| Metrics | `/opt/cyber-sentinel/monitoring/textfile_collector/cs_tls.prom` (Prometheus text format; nothing scrapes it since v2.7.0): `cs_tls_cert_expiry_timestamp{service,common_name}`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` |
+| Metrics | `/opt/cyber-sentinel/monitoring/textfile_collector/cs_tls.prom` (Prometheus text format): `cs_tls_cert_expiry_timestamp{service,common_name}`, `cs_tls_renew_last_success_timestamp`, `cs_tls_renew_last_run_success` |
 
 The renewal also writes the expiry dates and its last success to the database (`cyber_sentinel_ai.host_status`), and the *API Usage Monitor* workflow [sends an e-mail](ai-pipeline.md#health-alerts) when a certificate has less than 20 days left or the renewal has not worked for 3 days.
 
