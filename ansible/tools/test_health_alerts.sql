@@ -11,6 +11,7 @@
 --   A5  certificate with 19 days left alerts, one with 21 days does not
 --   A6  a job without a success for 4 days alerts, 2 days does not
 --   A7  the n8n role can run it
+--   A9  a machine that has waited 8 days for a restart alerts, 6 days does not
 -- ============================================================
 \set ON_ERROR_STOP 1
 BEGIN;
@@ -62,6 +63,13 @@ BEGIN
         WHERE table_schema = 'cyber_sentinel_ai' AND table_name = 'api_alert_log' AND privilege_type = 'INSERT' AND grantee <> 'postgres' LIMIT 1));
     EXECUTE due INTO got USING t;
     INSERT INTO r (line) VALUES (CASE WHEN got = 'pg_backup' THEN 'A7 PASS' ELSE 'A7 FAIL' END || '  as ' || current_user || ': ' || got);
+
+    RESET ROLE;
+    DELETE FROM cyber_sentinel_ai.host_status;
+    INSERT INTO cyber_sentinel_ai.host_status (name, ok_at, restart_since) VALUES
+        ('restart:six', t, t - interval '6 days'), ('restart:eight', t, t - interval '8 days'), ('restart:none', t, NULL);
+    EXECUTE due INTO got USING t;
+    INSERT INTO r (line) VALUES (CASE WHEN got = 'restart:eight' THEN 'A9 PASS' ELSE 'A9 FAIL' END || '  waiting for a restart: ' || got);
 END $$;
 RESET ROLE;
 SELECT line FROM r ORDER BY n;

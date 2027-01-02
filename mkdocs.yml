@@ -81,6 +81,7 @@ nav:
           - adr/0002-queue-in-the-database.md
           - adr/0003-no-langfuse-for-now.md
           - adr/0004-separate-vms-on-incus.md
+          - adr/0005-engram-hands-in-its-findings.md
       - Roadmap: future-roadmap.md
       - Security: security.md
       - License: license.md

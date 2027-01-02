@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="demo.css">
   <meta name="robots" content="noindex">
-  <script type="application/json" id="demo-data">{"help": {"allowlist_enabled": {"label": "Skip popular and trusted domains", "min": 0, "max": 1, "integer": true, "stage": 1}, "cache_ttl_days": {"label": "Re-check a domain after (days)", "min": 1, "max": 365, "integer": true, "stage": 1}, "vt_daily_limit": {"label": "Antivirus checks per day", "min": 1, "max": 100000, "integer": true, "stage": 2}, "vt_per_minute_limit": {"label": "Antivirus checks per minute", "min": 1, "max": 1000, "integer": true, "stage": 2}, "vt_reserve_per_hour": {"label": "Keep for later (checks per remaining hour)", "min": 0, "max": 100, "integer": true, "stage": 2}, "vt_gate_min_malicious": {"label": "Deep analysis from (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 2}, "vt_domain_lookup_enabled": {"label": "Ask the antivirus engines about the domain too", "min": 0, "max": 1, "integer": true, "stage": 2}, "shodan_internetdb_enabled": {"label": "Check what runs on the server (Shodan)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_enabled": {"label": "Look up earlier page scans (urlscan.io)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_days": {"label": "Use page scans not older than (days)", "min": 1, "max": 365, "integer": true, "stage": 2}, "vt_low_max": {"label": "Low-risk ceiling (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_medium_max": {"label": "Malicious from (antivirus detections, above this number)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_big_player_noise_max": {"label": "Tolerated detections for trusted providers", "min": 0, "max": 100, "integer": true, "stage": 3}, "eval_daily_limit": {"label": "Prompt tests: questions in 24 hours", "min": 0, "max": 500, "integer": true, "stage": 4}, "shared_ip_min_sites": {"label": "A server counts as shared from (other sites)", "min": 2, "max": 100, "integer": true, "stage": 3}, "tf_active_days": {"label": "Threat report counts as current for (days)", "min": 1, "max": 3650, "integer": true, "stage": 3}, "tf_active_vt_min": {"label": "Critical alert needs (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "ai_enabled": {"label": "Use the AI for suspicious domains", "min": 0, "max": 1, "integer": true, "stage": 4}, "ai_model": {"label": "AI model (Google Gemini)", "stage": 4, "text": true, "pattern": "^gemini-[a-z0-9][a-z0-9.\\-]{0,58}$"}, "ai_max_deviation": {"label": "How far the AI may change the score (points)", "min": 0, "max": 4, "integer": true, "stage": 4}, "email_min_score": {"label": "E-mail alerts from score", "min": 1, "max": 5, "integer": true, "stage": 5}, "pihole_block_enabled": {"label": "Block malicious domains automatically", "min": 0, "max": 1, "integer": true, "stage": 6}, "pihole_block_min_vt_malicious": {"label": "Block from (antivirus detections)", "min": 1, "max": 100, "integer": true, "stage": 6}, "pihole_block_min_score": {"label": "Block only from (final score)", "min": 1, "max": 5, "integer": true, "stage": 6}, "unblock_review_enabled": {"label": "Propose domains to unblock", "min": 0, "max": 1, "integer": true, "stage": 6}, "unblock_daily_limit": {"label": "Blocked domains checked again per day", "min": 1, "max": 50, "integer": true, "stage": 6}, "unblock_min_age_days": {"label": "Check again after (days blocked)", "min": 1, "max": 365, "integer": true, "stage": 6}, "unblock_keep_days": {"label": "Do not ask again for (days)", "min": 7, "max": 365, "integer": true, "stage": 6}, "recon_enabled": {"label": "Take a second look at high-scored domains", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_min_score": {"label": "Second look from score", "min": 1, "max": 5, "integer": true, "stage": 7}, "recon_max_deviation": {"label": "How far the second look may move the score (points)", "min": 0, "max": 4, "integer": true, "stage": 7}, "recon_email_enabled": {"label": "E-mail when the second look changes the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_email_on_downgrade": {"label": "Also e-mail when the second look lowers the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_lookback_days": {"label": "Only verdicts from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 7}, "recon_reuse_days": {"label": "Reuse an existing page scan for (days)", "min": 0, "max": 90, "integer": true, "stage": 7}, "recon_daily_limit": {"label": "New page scans per day (at most)", "min": 0, "max": 1000, "integer": true, "stage": 7}, "recon_private_scans": {"label": "Private page scans", "min": 0, "max": 1, "integer": true, "stage": 7}, "blocklist_publish_enabled": {"label": "Publish the lists to GitHub", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_malicious_ttl_days": {"label": "Keep malicious domains on the list for (days)", "min": 1, "max": 3650, "integer": true, "stage": 8}, "blocklist_ai_enabled": {"label": "Look for telemetry and tracking with AI", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_ai_daily_limit": {"label": "Domains checked by AI per day (at most)", "min": 1, "max": 2000, "integer": true, "stage": 8}, "blocklist_ai_batch_size": {"label": "Domains per AI request", "min": 1, "max": 100, "integer": true, "stage": 8}, "blocklist_lookback_days": {"label": "Consider domains from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 8}, "blocklist_min_queries": {"label": "Queried at least (times)", "min": 1, "max": 100000, "integer": true, "stage": 8}, "blocklist_ai_min_confidence": {"label": "Propose from AI confidence (1 low · 2 medium · 3 high)", "min": 1, "max": 3, "integer": true, "stage": 8}, "api_alert_threshold_pct": {"label": "E-mail when a daily limit is used up to (%)", "min": 0, "max": 100, "integer": true, "stage": 9}, "api_daily_limit_gemini": {"label": "Gemini requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_urlscan": {"label": "urlscan.io requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_shodan": {"label": "Shodan requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_abusech": {"label": "abuse.ch requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "failure_guard_threshold": {"label": "Stop a workflow after this many failed runs in a row", "min": 2, "max": 100, "integer": true, "stage": 9}, "sandbox_scan_enabled": {"label": "Check what the sandbox saw", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_scan_batch_size": {"label": "Sandbox items checked per run", "min": 1, "max": 200, "integer": true, "stage": 10}, "sandbox_recheck_days": {"label": "Check a sandbox item again after (days)", "min": 1, "max": 365, "integer": true, "stage": 10}, "sandbox_session_gap_minutes": {"label": "New sandbox session after a pause of (minutes)", "min": 1, "max": 1440, "integer": true, "stage": 10}, "sandbox_urlscan_enabled": {"label": "Look up sandbox pages on urlscan.io", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_urlscan_daily_limit": {"label": "Private urlscan.io scans per day (sandbox)", "min": 0, "max": 50, "integer": true, "stage": 10}, "sandbox_alert_enabled": {"label": "E-mail on a sandbox hit", "min": 0, "max": 1, "integer": true, "stage": 10}, "retro_hunt_enabled": {"label": "Search old DNS queries for new threats", "min": 0, "max": 1, "integer": true, "stage": 10}, "retro_hunt_days": {"label": "Search back (days)", "min": 1, "max": 120, "integer": true, "stage": 10}, "retro_hunt_min_confidence": {"label": "Only entries with confidence from (0-100)", "min": 0, "max": 100, "integer": true, "stage": 10}, "adhoc_scan_enabled": {"label": "Check links pasted on the Sandbox page", "min": 0, "max": 1, "integer": true, "stage": 10}, "adhoc_scan_daily_limit": {"label": "Link checks per day", "min": 1, "max": 50, "integer": true, "stage": 10}, "adhoc_vt_hit_min": {"label": "Link is a hit from (VirusTotal engines)", "min": 1, "max": 50, "integer": true, "stage": 10}}, "pihole_gate_keys": ["pihole_block_enabled", "pihole_block_min_vt_malicious", "vt_gate_min_malicious"], "step_master": {"4": "ai_enabled", "6": "pihole_block_enabled", "7": "recon_enabled", "8": "blocklist_publish_enabled", "10": "sandbox_scan_enabled"}, "steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}</script>
+  <script type="application/json" id="demo-data">{"help": {"allowlist_enabled": {"label": "Skip popular and trusted domains", "min": 0, "max": 1, "integer": true, "stage": 1}, "cache_ttl_days": {"label": "Re-check a domain after (days)", "min": 1, "max": 365, "integer": true, "stage": 1}, "vt_daily_limit": {"label": "Antivirus checks per day", "min": 1, "max": 100000, "integer": true, "stage": 2}, "vt_per_minute_limit": {"label": "Antivirus checks per minute", "min": 1, "max": 1000, "integer": true, "stage": 2}, "vt_reserve_per_hour": {"label": "Keep for later (checks per remaining hour)", "min": 0, "max": 100, "integer": true, "stage": 2}, "vt_gate_min_malicious": {"label": "Deep analysis from (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 2}, "vt_domain_lookup_enabled": {"label": "Ask the antivirus engines about the domain too", "min": 0, "max": 1, "integer": true, "stage": 2}, "shodan_internetdb_enabled": {"label": "Check what runs on the server (Shodan)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_enabled": {"label": "Look up earlier page scans (urlscan.io)", "min": 0, "max": 1, "integer": true, "stage": 2}, "urlscan_search_days": {"label": "Use page scans not older than (days)", "min": 1, "max": 365, "integer": true, "stage": 2}, "vt_low_max": {"label": "Low-risk ceiling (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_medium_max": {"label": "Malicious from (antivirus detections, above this number)", "min": 0, "max": 100, "integer": true, "stage": 3}, "vt_big_player_noise_max": {"label": "Tolerated detections for trusted providers", "min": 0, "max": 100, "integer": true, "stage": 3}, "eval_daily_limit": {"label": "Prompt tests: questions in 24 hours", "min": 0, "max": 500, "integer": true, "stage": 4}, "shared_ip_min_sites": {"label": "A server counts as shared from (other sites)", "min": 2, "max": 100, "integer": true, "stage": 3}, "tf_active_days": {"label": "Threat report counts as current for (days)", "min": 1, "max": 3650, "integer": true, "stage": 3}, "tf_active_vt_min": {"label": "Critical alert needs (antivirus detections)", "min": 0, "max": 100, "integer": true, "stage": 3}, "ai_enabled": {"label": "Use the AI for suspicious domains", "min": 0, "max": 1, "integer": true, "stage": 4}, "ai_model": {"label": "AI model (Google Gemini)", "stage": 4, "text": true, "pattern": "^gemini-[a-z0-9][a-z0-9.\\-]{0,58}$"}, "ai_max_deviation": {"label": "How far the AI may change the score (points)", "min": 0, "max": 4, "integer": true, "stage": 4}, "email_min_score": {"label": "E-mail alerts from score", "min": 1, "max": 5, "integer": true, "stage": 5}, "pihole_block_enabled": {"label": "Block malicious domains automatically", "min": 0, "max": 1, "integer": true, "stage": 6}, "pihole_block_min_vt_malicious": {"label": "Block from (antivirus detections)", "min": 1, "max": 100, "integer": true, "stage": 6}, "pihole_block_min_score": {"label": "Block only from (final score)", "min": 1, "max": 5, "integer": true, "stage": 6}, "unblock_review_enabled": {"label": "Propose domains to unblock", "min": 0, "max": 1, "integer": true, "stage": 6}, "unblock_daily_limit": {"label": "Blocked domains checked again per day", "min": 1, "max": 50, "integer": true, "stage": 6}, "unblock_min_age_days": {"label": "Check again after (days blocked)", "min": 1, "max": 365, "integer": true, "stage": 6}, "unblock_keep_days": {"label": "Do not ask again for (days)", "min": 7, "max": 365, "integer": true, "stage": 6}, "recon_enabled": {"label": "Take a second look at high-scored domains", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_min_score": {"label": "Second look from score", "min": 1, "max": 5, "integer": true, "stage": 7}, "recon_max_deviation": {"label": "How far the second look may move the score (points)", "min": 0, "max": 4, "integer": true, "stage": 7}, "recon_email_enabled": {"label": "E-mail when the second look changes the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_email_on_downgrade": {"label": "Also e-mail when the second look lowers the score", "min": 0, "max": 1, "integer": true, "stage": 7}, "recon_lookback_days": {"label": "Only verdicts from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 7}, "recon_reuse_days": {"label": "Reuse an existing page scan for (days)", "min": 0, "max": 90, "integer": true, "stage": 7}, "recon_daily_limit": {"label": "New page scans per day (at most)", "min": 0, "max": 1000, "integer": true, "stage": 7}, "recon_private_scans": {"label": "Private page scans", "min": 0, "max": 1, "integer": true, "stage": 7}, "blocklist_publish_enabled": {"label": "Publish the lists to GitHub", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_malicious_ttl_days": {"label": "Keep malicious domains on the list for (days)", "min": 1, "max": 3650, "integer": true, "stage": 8}, "blocklist_ai_enabled": {"label": "Look for telemetry and tracking with AI", "min": 0, "max": 1, "integer": true, "stage": 8}, "blocklist_ai_daily_limit": {"label": "Domains checked by AI per day (at most)", "min": 1, "max": 2000, "integer": true, "stage": 8}, "blocklist_ai_batch_size": {"label": "Domains per AI request", "min": 1, "max": 100, "integer": true, "stage": 8}, "blocklist_lookback_days": {"label": "Consider domains from the last (days)", "min": 1, "max": 90, "integer": true, "stage": 8}, "blocklist_min_queries": {"label": "Queried at least (times)", "min": 1, "max": 100000, "integer": true, "stage": 8}, "blocklist_ai_min_confidence": {"label": "Propose from AI confidence (1 low · 2 medium · 3 high)", "min": 1, "max": 3, "integer": true, "stage": 8}, "api_alert_threshold_pct": {"label": "E-mail when a daily limit is used up to (%)", "min": 0, "max": 100, "integer": true, "stage": 9}, "api_daily_limit_gemini": {"label": "Gemini requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_urlscan": {"label": "urlscan.io requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_shodan": {"label": "Shodan requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "api_daily_limit_abusech": {"label": "abuse.ch requests per day (limit for the warning)", "min": 0, "max": 100000, "integer": true, "stage": 9}, "failure_guard_threshold": {"label": "Stop a workflow after this many failed runs in a row", "min": 2, "max": 100, "integer": true, "stage": 9}, "sandbox_scan_enabled": {"label": "Check what the sandbox saw", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_scan_batch_size": {"label": "Sandbox items checked per run", "min": 1, "max": 200, "integer": true, "stage": 10}, "sandbox_recheck_days": {"label": "Check a sandbox item again after (days)", "min": 1, "max": 365, "integer": true, "stage": 10}, "sandbox_session_gap_minutes": {"label": "New sandbox session after a pause of (minutes)", "min": 1, "max": 1440, "integer": true, "stage": 10}, "sandbox_urlscan_enabled": {"label": "Look up sandbox pages on urlscan.io", "min": 0, "max": 1, "integer": true, "stage": 10}, "sandbox_urlscan_daily_limit": {"label": "Private urlscan.io scans per day (sandbox)", "min": 0, "max": 50, "integer": true, "stage": 10}, "sandbox_alert_enabled": {"label": "E-mail on a sandbox hit", "min": 0, "max": 1, "integer": true, "stage": 10}, "domain_lists_enabled": {"label": "Look the domain up in lists of bad domains first", "min": 0, "max": 1, "integer": true, "stage": 1}, "domain_list_min_confidence": {"label": "Blocking from confidence (0-100)", "min": 0, "max": 100, "integer": true, "stage": 1}, "retro_hunt_enabled": {"label": "Search old DNS queries for new threats", "min": 0, "max": 1, "integer": true, "stage": 10}, "retro_hunt_days": {"label": "Search back (days)", "min": 1, "max": 120, "integer": true, "stage": 10}, "retro_hunt_min_confidence": {"label": "Only entries with confidence from (0-100)", "min": 0, "max": 100, "integer": true, "stage": 10}, "engram_report_enabled": {"label": "Report of Sentinel Engram", "min": 0, "max": 1, "integer": true, "stage": 10}, "engram_ai_enabled": {"label": "Let the AI explain the Engram findings", "min": 0, "max": 1, "integer": true, "stage": 10}, "engram_report_min_days": {"label": "Days between two Engram reports", "min": 1, "max": 60, "integer": true, "stage": 10}, "adhoc_scan_enabled": {"label": "Check links pasted on the Sandbox page", "min": 0, "max": 1, "integer": true, "stage": 10}, "adhoc_scan_daily_limit": {"label": "Link checks per day", "min": 1, "max": 50, "integer": true, "stage": 10}, "adhoc_vt_hit_min": {"label": "Link is a hit from (VirusTotal engines)", "min": 1, "max": 50, "integer": true, "stage": 10}}, "pihole_gate_keys": ["pihole_block_enabled", "pihole_block_min_vt_malicious", "vt_gate_min_malicious"], "step_master": {"4": "ai_enabled", "6": "pihole_block_enabled", "7": "recon_enabled", "8": "blocklist_publish_enabled", "10": "sandbox_scan_enabled"}, "steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}</script>
   <script src="demo.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -21,27 +21,22 @@
         <div class="nav-group-title">Monitor</div>
           <a class="nav-item" href="overview.html">Overview</a>
           <a class="nav-item" href="#" data-not-in-demo>Verdicts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Review verdicts</a>
           <a class="nav-item" href="#" data-not-in-demo>Deep recon</a>
-          <a class="nav-item" href="#" data-not-in-demo>Retro hunt</a>
-          <a class="nav-item" href="#" data-not-in-demo>API usage</a>
+          <a class="nav-item" href="#" data-not-in-demo>Retro hunt, Engram</a>
+          <a class="nav-item" href="#" data-not-in-demo>API and internet</a>
           <a class="nav-item" href="#" data-not-in-demo>Change log</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Configure</div>
           <a class="nav-item active" href="index.html" aria-current="page">Pipeline settings</a>
-          <a class="nav-item" href="#" data-not-in-demo>Saved settings</a>
           <a class="nav-item" href="#" data-not-in-demo>Prompts</a>
-          <a class="nav-item" href="#" data-not-in-demo>Prompt tests</a>
           <a class="nav-item" href="#" data-not-in-demo>Threat scale</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Lists</div>
           <a class="nav-item" href="#" data-not-in-demo>Allow-list</a>
-          <a class="nav-item" href="#" data-not-in-demo>Trusted infra</a>
           <a class="nav-item" href="#" data-not-in-demo>Blocklists</a>
           <a class="nav-item" href="#" data-not-in-demo>Unblock proposals</a>
-          <a class="nav-item" href="#" data-not-in-demo>Internet access</a>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">Tools</div>
@@ -51,6 +46,9 @@
     </div>
   </nav>
   <main class="content page">
+    <nav class="tabs" aria-label="Pipeline settings">
+      <a class="tab active" href="index.html" aria-current="page">Settings</a><a class="tab" href="#" data-not-in-demo>Saved settings</a>
+    </nav>
 <header class="page-head">
   <div>
     <h1>Pipeline settings</h1>
@@ -181,6 +179,44 @@
         <div class="effects">
           <div><span class="tag">Higher value</span> Fewer repeat checks and a smaller share of the daily lookup budget — but a site that turns malicious after a clean verdict is noticed later.</div>
           <div><span class="tag">Lower value</span> Verdicts stay fresher, at the cost of more lookups. Very short periods can use up the daily budget on a busy network.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="domain_lists_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Look the domain up in lists of bad domains first</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__domain_lists_enabled" value="1">
+              <select name="v__domain_lists_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Once a day the lists of ThreatFox and URLhaus are loaded into the database. Every domain is looked up there before VirusTotal is asked about its server.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — a listed domain gets the deep analysis and a higher score even when its server looks clean.</div>
+          <div><span class="tag">Off</span> Off — a domain is judged by its server first.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="domain_list_min_confidence" data-depends-on="domain_lists_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Blocking from confidence (0-100)</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__domain_list_min_confidence" value="75">
+              <input class="num" name="v__domain_list_min_confidence" value="75" inputmode="numeric"
+                     type="number" min="0" max="100" step="1">
+            <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>ThreatFox gives each entry a confidence. From this number an entry for the whole domain scores 4 and may block the domain without detections at VirusTotal. Below it the domain scores 3.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer domains are blocked because of a list alone.</div>
+          <div><span class="tag">Lower value</span> Uncertain entries block as well.</div>
         </div>
       </div>
       </div>
@@ -448,7 +484,7 @@
             <div class="muted small">range 0–100 · changed 2026-01-12 18:00</div>
           </div>
         </div>
-        <p>Large providers listed on the Trusted infra page (Google, Microsoft, Cloudflare, ...) always collect a few false detections because millions of sites share their servers. Up to this many detections are ignored for them.</p>
+        <p>Large providers listed under Allow-list → Trusted infrastructure (Google, Microsoft, Cloudflare, ...) always collect a few false detections because millions of sites share their servers. Up to this many detections are ignored for them.</p>
         <div class="effects">
           <div><span class="tag">Higher value</span> Trusted providers stay clean even with more detections.</div>
           <div><span class="tag">Lower value</span> Even one or two detections on a trusted provider count. Their score still stays at 2 (Monitor) unless a known malware family is identified.</div>
@@ -1429,6 +1465,62 @@
         <div class="effects">
           <div><span class="tag">Higher value</span> Fewer false alarms; uncertain entries are missed.</div>
           <div><span class="tag">Lower value</span> More matches, also from uncertain entries.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="engram_report_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Report of Sentinel Engram</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__engram_report_enabled" value="1">
+              <select name="v__engram_report_enabled">
+                <option value="1" selected>On</option>
+                <option value="0" >Off</option>
+              </select>
+            <div class="muted small">changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>Sentinel Engram, the long-term memory, runs only when you start its machine. What its rules find then becomes one report, by e-mail and on the page Engram. Nothing is blocked or changed.</p>
+        <div class="effects">
+          <div><span class="tag">On</span> On — about one report for each start of Engram.</div>
+          <div><span class="tag">Off</span> Off — findings are stored, no report is made.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="engram_ai_enabled" data-depends-on="engram_report_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Let the AI explain the Engram findings</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__engram_ai_enabled" value="1">
+              <input class="num" name="v__engram_ai_enabled" value="1" inputmode="numeric"
+                     type="number" min="0" max="1" step="1">
+            <div class="muted small">range 0–1 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>The AI gets at most 30 findings in one question, explains them and proposes what to do. It sees the name of a domain only when the domain has an AI verdict or is on a public malware list; other domains are sent without a name.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> 1 — the report has explanations and proposals.</div>
+          <div><span class="tag">Lower value</span> 0 — the report only lists the findings; nothing is sent to the AI.</div>
+        </div>
+      </div>
+      <div class="setting" data-key="engram_report_min_days" data-depends-on="engram_report_enabled">
+        <div class="setting-head">
+          <div>
+            <div class="setting-key">Days between two Engram reports</div>
+          </div>
+          <div class="setting-input">
+            <input type="hidden" name="o__engram_report_min_days" value="6">
+              <input class="num" name="v__engram_report_min_days" value="6" inputmode="numeric"
+                     type="number" min="1" max="60" step="1">
+            <div class="muted small">range 1–60 · changed 2026-01-12 18:00</div>
+          </div>
+        </div>
+        <p>At most one report in this many days. What is found in between waits for the next report.</p>
+        <div class="effects">
+          <div><span class="tag">Higher value</span> Fewer e-mails.</div>
+          <div><span class="tag">Lower value</span> You hear sooner about a new finding.</div>
         </div>
       </div>
       <div class="setting" data-key="adhoc_scan_enabled">
