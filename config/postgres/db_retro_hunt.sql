@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_retro_hits_found ON cyber_sentinel_ai.retro_hits 
 --           "threat_type", "confidence", "first_seen"}]. whole_host = false:
 -- the entry is one page of the host. On a shared platform (the list of
 -- allow-list exclusions, e.g. githubusercontent.com) that says nothing about
--- the host, so such an entry is left out. Returns what is new. A domain found
+-- the host, so such an entry is left out, like one for the platform itself. Returns what is new. A domain found
 -- before gets fresh numbers and is not returned again.
 CREATE OR REPLACE FUNCTION cyber_sentinel_ai.retro_hunt(p_iocs JSONB)
 RETURNS TABLE (domain TEXT, malware TEXT, queries INT)
@@ -57,6 +57,7 @@ WITH ioc AS MATERIALIZED (
     WHERE host LIKE '%.%' AND confidence >= cyber_sentinel_ai.setting('retro_hunt_min_confidence')
       AND (whole_host OR NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.domain_allowlist_exclusions e
                                      WHERE e.domain = ANY (cyber_sentinel_ai.domain_suffixes(host))))
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.domain_allowlist_exclusions e WHERE e.domain = host)
     ORDER BY host, (type = 'domain') DESC, first_seen
 ), asked AS MATERIALIZED (
     SELECT q.domain, q.source_ip, min(q."timestamp") AS first_query, max(q."timestamp") AS last_query,
