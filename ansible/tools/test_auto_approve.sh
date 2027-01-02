@@ -69,16 +69,21 @@ is P4 "$(get P4)" "none none" "ads, functional"
 is P5 "$(get P5)" "rejected/me" "taken back, classified again"
 is P6 "$(get switch) $(get P6)" "1 candidate" "switch exists; off"
 grep -m1 ERROR <<<"$out"
+db() { docker exec -i postgres_db psql -U postgres -d cyber_intelligence -XqAt; }
+# The page needs two stored rows; they are gone at the end.
+trap "echo \"DELETE FROM cyber_sentinel_ai.blocklist_entries WHERE fqdn LIKE '%.p7.t242.example'\" | db" EXIT
+db <<<"INSERT INTO cyber_sentinel_ai.blocklist_entries (fqdn, list_name, status, source, reviewed_by) VALUES ('auto.p7.t242.example', 'telemetry', 'approved', 'ai', 'auto-approve'), ('hand.p7.t242.example', 'telemetry', 'approved', 'ai', 'me')"
 ui=$(docker exec -i ai-config-ui python - 2>&1 <<'PY' | tail -1
 import app as m
 c = m.app.test_client()
 with c.session_transaction() as s:
-    s["user"] = "test"
-r = c.get("/blocklists?status=approved&by=auto")
-print(r.status_code, "by: auto" in r.text, all("auto-approve" in row for row in r.text.split('name="id"')[1:]))
+    s["user"] = next(iter(m.USERS))
+r, every = c.get("/blocklists?status=approved&by=auto"), c.get("/blocklists?status=approved")
+has = lambda t: "".join(str(int(f"{n}.p7.t242.example" in t.text)) for n in ("auto", "hand"))
+print(r.status_code, "automatic only:", has(r), "all:", has(every))
 PY
 )
-is P7 "$ui" "200 True True" "page, filter, only automatic entries"
+is P7 "$ui" "200 automatic only: 10 all: 11" "the page shows the automatic ones alone"
 [ "$failed" = 0 ] && echo "PASS: 0 failed check(s)" || echo "FAIL: $failed failed check(s)"
 exit "$failed"
 REMOTE
