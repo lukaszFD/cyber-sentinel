@@ -79,7 +79,7 @@ An entry for a shared platform (`domain_allowlist_exclusions`), or for one page 
 | Source | What is loaded | Kept |
 |---|---|---|
 | ThreatFox | domains and links added in the last 7 days | 180 days, as at ThreatFox |
-| URLhaus | links added in the last 30 days that are online, always as single pages | until the next load |
+| URLhaus | the newest 1000 links, if online, always as single pages | 7 days |
 
 Both belong to abuse.ch and are free for non-commercial use under its [terms](https://abuse.ch/terms-of-use/); commercial use may need a subscription.
 
