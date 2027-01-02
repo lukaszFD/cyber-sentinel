@@ -86,7 +86,7 @@
     <tbody>
     {% for r in clients %}
     <tr class="{{ 'row-off' if not r.is_active }}">
-      <td class="mono">{{ r.ip }}</td><td>{{ r.note or '' }}</td>
+      <td class="mono">{{ r.ip }}{% if r.ip|device_name %} <strong>{{ r.ip|device_name }}</strong>{% endif %}</td><td>{{ r.note or '' }}</td>
       <td>{% if r.is_active %}<span class="tag ok">excluded</span>{% else %}<span class="tag">disabled</span>{% endif %}</td>
       <td class="muted small nowrap">{{ r.created_at|dt }}</td>
       <td class="row-actions">

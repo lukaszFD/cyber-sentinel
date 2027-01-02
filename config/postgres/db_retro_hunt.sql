@@ -1,6 +1,6 @@
 -- ============================================
--- Cyber Sentinel — search of old DNS queries — POSTGRES
--- Version: 3.1.0 (#210)
+-- Cyber Sentinel — search of old DNS queries, lists of bad domains — POSTGRES
+-- Version: 3.2.0 (#210, #238)
 -- ============================================
 -- Runs after db_blocklists.sql and before db_dw.sql in playbook 04.3, as the
 -- `postgres` superuser. Rendered by Ansible — {{ postgres_user }} is the n8n
@@ -10,6 +10,9 @@
 -- once a day. retro_hunt() looks for them in the DNS queries that are already
 -- stored: who asked for a domain before it was known to be malicious.
 -- Nothing is blocked and no verdict changes.
+--
+-- The same workflow fills domain_list_entries (Section 2): the main workflow
+-- looks a domain up there before it asks VirusTotal.
 -- ============================================
 
 INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
@@ -94,3 +97,97 @@ $$;
 GRANT SELECT ON cyber_sentinel_ai.retro_hits TO "{{ postgres_user }}";
 REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.retro_hunt(JSONB) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.retro_hunt(JSONB) TO "{{ postgres_user }}";
+
+-- ============================================
+-- SECTION 2: LISTS OF BAD DOMAINS (#238)
+-- ============================================
+-- What is known about the name itself counts from the first step of a check,
+-- next to the reputation of the IP address. One table for all sources.
+
+INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VALUES
+    ('domain_lists_enabled',       1,  'pipeline', 'Lists of bad domains (ThreatFox, URLhaus): 1 = loaded once a day and looked up at the start of every check, 0 = off'),
+    ('domain_list_min_confidence', 75, 'pipeline', 'Lists of bad domains: from this confidence (0-100) an entry for a whole domain scores 4 and may block it')
+ON CONFLICT (key) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.domain_list_entries (
+    source      TEXT        NOT NULL,            -- threatfox, urlhaus
+    host        TEXT        NOT NULL,
+    whole_host  BOOLEAN     NOT NULL,            -- false: only a page of the host is listed
+    malware     TEXT,
+    threat_type TEXT,
+    confidence  INT,                             -- NULL: the source gives none
+    listed_at   TIMESTAMPTZ,
+    loaded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (source, host)
+);
+CREATE INDEX IF NOT EXISTS idx_domain_list_host ON cyber_sentinel_ai.domain_list_entries (host);
+
+-- p_entries: like p_iocs of retro_hunt(). p_keep_days = 0: the answer is the
+-- whole list, what is not in it goes away. Otherwise an entry stays that many
+-- days after it was last seen. An empty answer changes nothing.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.domain_list_load(p_source TEXT, p_entries JSONB, p_keep_days INT)
+RETURNS INT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    n INT;
+BEGIN
+    IF p_source NOT IN ('threatfox', 'urlhaus') THEN
+        RAISE EXCEPTION 'domain_list_load: unknown source %', p_source;
+    END IF;
+    INSERT INTO cyber_sentinel_ai.domain_list_entries AS e
+        (source, host, whole_host, malware, threat_type, confidence, listed_at)
+    SELECT DISTINCT ON (x.host) p_source, x.host, x.whole_host, x.malware, x.threat_type, x.confidence, x.listed_at
+    FROM (SELECT lower(rtrim(i->>'host', '.')) AS host, COALESCE((i->>'whole_host')::boolean, false) AS whole_host,
+                 left(i->>'malware', 100) AS malware, left(i->>'threat_type', 100) AS threat_type,
+                 (i->>'confidence')::int AS confidence, (i->>'first_seen')::timestamptz AS listed_at
+          FROM jsonb_array_elements(p_entries) i) x
+    WHERE x.host LIKE '%.%' AND length(x.host) <= 253
+    ORDER BY x.host, x.whole_host DESC, x.confidence DESC NULLS LAST, x.listed_at
+    ON CONFLICT (source, host) DO UPDATE
+        SET whole_host = EXCLUDED.whole_host, malware = EXCLUDED.malware, threat_type = EXCLUDED.threat_type,
+            confidence = EXCLUDED.confidence, listed_at = EXCLUDED.listed_at, loaded_at = now();
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n > 0 THEN
+        DELETE FROM cyber_sentinel_ai.domain_list_entries
+        WHERE source = p_source AND loaded_at < now() - make_interval(days => p_keep_days);
+    END IF;
+    RETURN n;
+END
+$$;
+
+-- What the lists say about a domain:
+--   high    the domain or a parent of it is listed, with enough confidence
+--   medium  the same with less confidence
+--   low     only a page on exactly this host is listed
+--   none    nothing
+-- An entry for a shared platform (domain_allowlist_exclusions) or for one page
+-- of it says nothing about the hosts there and is left out.
+CREATE OR REPLACE FUNCTION cyber_sentinel_ai.domain_list_lookup(p_fqdn TEXT)
+RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+WITH found AS (
+    SELECT e.*, CASE WHEN NOT e.whole_host THEN 1
+                     WHEN COALESCE(e.confidence, 0) >= cyber_sentinel_ai.setting('domain_list_min_confidence') THEN 3
+                     ELSE 2 END AS level
+    FROM cyber_sentinel_ai.domain_list_entries e
+    WHERE cyber_sentinel_ai.setting('domain_lists_enabled') = 1
+      AND e.host = ANY (cyber_sentinel_ai.domain_suffixes(lower(p_fqdn)))
+      AND (e.whole_host OR e.host = lower(p_fqdn))
+      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.domain_allowlist_exclusions x
+                      WHERE x.domain = e.host
+                         OR (NOT e.whole_host AND x.domain = ANY (cyber_sentinel_ai.domain_suffixes(e.host))))
+)
+SELECT jsonb_build_object(
+    'status', CASE WHEN cyber_sentinel_ai.setting('domain_lists_enabled') <> 1 THEN 'disabled' WHEN count(*) = 0 THEN 'no_data' ELSE 'ok' END,
+    'level', (ARRAY['none', 'low', 'medium', 'high'])[COALESCE(max(level), 0) + 1],
+    'entries', COALESCE(jsonb_agg(jsonb_build_object('source', source, 'listed', host, 'whole_domain', whole_host, 'malware', malware,
+                                                     'threat_type', threat_type, 'confidence', confidence, 'listed_at', listed_at)
+                                  ORDER BY level DESC, source), '[]'::jsonb))
+FROM found;
+$$;
+
+-- The app role reads and loads the lists through the functions only.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON cyber_sentinel_ai.domain_list_entries FROM "{{ postgres_user }}";
+GRANT SELECT ON cyber_sentinel_ai.domain_list_entries TO "{{ postgres_user }}";
+REVOKE EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_lookup(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.domain_list_load(TEXT, JSONB, INT), cyber_sentinel_ai.domain_list_lookup(TEXT) TO "{{ postgres_user }}";

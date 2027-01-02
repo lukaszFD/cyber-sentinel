@@ -1,0 +1,496 @@
+{
+  "name": "Engram Review",
+  "nodes": [
+    {
+      "parameters": {
+        "width": 900,
+        "height": 380,
+        "content": "# Cyber Sentinel — Engram Review (#236)\n\nSentinel Engram runs about once a week, when its VM is started. After its sync it leaves what its rules found in the database and can be switched off again. n8n never connects to it.\n\nEvery 10 minutes, two independent jobs:\n\n1. **Write a report** when there is something new, at most one in `engram_report_min_days` days. One question to the AI, 30 findings at most. Names go to the AI only for domains that have an AI verdict or are on a public list; the database decides that and builds the question.\n2. **E-mail a finished report**, once.\n\nThe AI explains and proposes. It changes nothing: a person decides on the page *Engram*. Switches: `engram_report_enabled`, `engram_ai_enabled`."
+      },
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -440
+      ],
+      "id": "72c6f482-7bdf-53b4-bb74-29501f897798"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -420,
+        100
+      ],
+      "id": "3f036e72-5c5e-5c0c-95c2-1280a3852d4a"
+    },
+    {
+      "parameters": {},
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        300
+      ],
+      "id": "21eb5841-03ca-5bf2-abfb-d97b38f80af0"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- The next report to write, with the finished question. No row (nothing new,\n-- last report too fresh, switched off) = this branch ends.\nSELECT review FROM cyber_sentinel_ai.engram_claim();",
+        "options": {}
+      },
+      "name": "Claim a report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -160,
+        0
+      ],
+      "id": "f3a459fb-8d90-5f47-954c-7e67515b72c3",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "087bb322-6ddb-5ffb-a117-cbb48e8038e4",
+              "leftValue": "={{ $json.review.ask === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Ask the AI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        0
+      ],
+      "id": "6d09b602-6756-5a86-9297-0a786f4cb58c"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json.review.input, null, 2) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "={{ $json.review.prompt }}"
+            }
+          ]
+        }
+      },
+      "name": "Engram analyst",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        320,
+        0
+      ],
+      "id": "8f6a97ba-7607-562c-b0fe-8bb1927404b1",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "={{ 'models/' + $('Claim a report').first().json.review.ai_model }}",
+        "options": {
+          "maxOutputTokens": 4096,
+          "temperature": 0.2
+        }
+      },
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        280,
+        220
+      ],
+      "id": "603eeb17-209f-5dd2-a3ad-d80914c3e45a",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JJXaAGWm6Kg1DmUJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"summary\": {\n      \"type\": \"string\",\n      \"description\": \"Two or three plain English sentences\"\n    },\n    \"groups\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"title\": {\n            \"type\": \"string\"\n          },\n          \"explanation\": {\n            \"type\": \"string\"\n          },\n          \"findings\": {\n            \"type\": \"array\",\n            \"items\": {\n              \"type\": \"string\",\n              \"description\": \"id of a finding, such as f1\"\n            }\n          }\n        },\n        \"required\": [\n          \"title\",\n          \"explanation\",\n          \"findings\"\n        ]\n      }\n    },\n    \"actions\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"action\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"check_domain\",\n              \"review_verdict\",\n              \"consider_list_removal\",\n              \"ignore\"\n            ]\n          },\n          \"finding\": {\n            \"type\": \"string\",\n            \"description\": \"id of one finding\"\n          },\n          \"reason\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"action\",\n          \"finding\",\n          \"reason\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"summary\",\n    \"groups\",\n    \"actions\"\n  ]\n}"
+      },
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        220
+      ],
+      "id": "96402297-30cd-53ef-928d-0d0f57a08688"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read answer\n// Only takes the answer apart. engram_answer() checks it: an answer that is\n// not complete or names an unknown finding is not used.\n// Mode: Run Once for All Items.\n\nconst review = $('Claim a report').first().json.review;\nconst ai = $input.first().json; // { output: {...} } | { text: '...' } | { error: ... }\nlet answer = null, error = null;\ntry {\n  if (ai.error) throw new Error(typeof ai.error === 'string' ? ai.error : ai.error.message || JSON.stringify(ai.error));\n  let out = ai.output ?? ai.text;\n  if (typeof out === 'string') out = JSON.parse(out.replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n  if (out?.output && typeof out.output === 'object') out = out.output;\n  if (!out || typeof out !== 'object') throw new Error('the AI gave no usable answer');\n  answer = out;\n} catch (e) {\n  error = String(e.message || e).slice(0, 300);\n}\nreturn [{ json: { id: review.id, answer, error,\n  calls: [{ provider: 'gemini', caller: 'engram_review', endpoint: 'analyst', http_status: error ? null : 200, message: error,\n            execution_id: $execution.id, prompt_version: review.prompt_version, ai_model: review.ai_model }] } }];\n"
+      },
+      "name": "Read answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "id": "3610d06b-7bed-5a22-947d-620581db2446"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- done, or waiting: tried again in an hour, three times at most.\nSELECT cyber_sentinel_ai.engram_answer($1::bigint, $2::jsonb, $3) AS status;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, JSON.stringify($json.answer), $json.error ] }}"
+        }
+      },
+      "name": "Store answer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        0
+      ],
+      "id": "5602161a-1f2e-5408-80a0-aa3651faf9d1",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($('Read answer').first().json.calls) ] }}"
+        }
+      },
+      "name": "Log AI call",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "1b2fd32c-4580-5575-b611-3f17cd89e04d",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- A finished report that was not e-mailed yet. No row = this branch ends.\nSELECT * FROM cyber_sentinel_ai.engram_mail_due();",
+        "options": {}
+      },
+      "name": "Report to send",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -160,
+        460
+      ],
+      "id": "d0a50cf5-015c-5662-8b61-0e23ebb40ca8",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "secretPath": "cyber-sentinel/credentials/gmail",
+        "additionalFields": {}
+      },
+      "name": "Get Email Pass",
+      "type": "n8n-nodes-hashi-vault.hashiCorpVault",
+      "typeVersion": 1,
+      "position": [
+        80,
+        460
+      ],
+      "id": "eeb4d609-bb91-5da5-82f2-338e702cd73f",
+      "credentials": {
+        "hashiCorpVaultApi": {
+          "id": "1QU8HZJWvrIPg75B",
+          "name": "HashiCorp Vault account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build e-mail\n// Names and the texts of the AI are untrusted: everything is escaped, and a\n// domain is not a link.\n// Mode: Run Once for All Items.\n\nconst r = $('Report to send').first().json;\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\n// A dot that mail programs do not turn into a link.\nconst name = (s) => esc(s).replace(/\\./g, '<span>.</span>');\nconst rules = { neighbour: 'Shares an address with a malicious domain', listed_later: 'Put on a malware list after it was asked for',\n                verdict_gap: 'Verdict harmless, but on malware lists', idle_list: 'Blocklist that adds nothing' };\nconst actions = { check_domain: 'Check the domain', review_verdict: 'Review the verdict', consider_list_removal: 'Consider removing the list', ignore: 'Nothing to do' };\nconst findings = r.findings || [], groups = r.groups || [], proposals = r.proposals || [];\nconst byId = Object.fromEntries(findings.map((f) => [f.id, f]));\nconst list = (fs) => `<ul>${fs.map((f) => `<li>${name(f.subject)} <span style=\"color:#777\">(${esc(rules[f.rule] ?? f.rule)})</span></li>`).join('')}</ul>`;\n\nlet html = '<h2>Report of Sentinel Engram</h2>';\nif (r.summary) html += `<p>${name(r.summary)}</p>`;\nif (r.message) html += `<p>${esc(r.message)}</p>`;\nif (proposals.length) html += `<h3>Proposed by the AI</h3><ol>${proposals.map((p) => `<li><b>${esc(actions[p.action] ?? p.action)}</b>: ${name(p.subject)}<br>${name(p.reason)}</li>`).join('')}</ol>`;\nconst shown = new Set();\nfor (const g of groups) {\n  const fs = (g.findings || []).map((id) => byId[id]).filter(Boolean);\n  fs.forEach((f) => shown.add(f.id));\n  html += `<h3>${name(g.title)}</h3><p>${name(g.explanation)}</p>${list(fs)}`;\n}\nconst rest = findings.filter((f) => !shown.has(f.id));\nif (rest.length) html += `<h3>${groups.length ? 'Other findings' : 'Findings'}</h3>${list(rest.slice(0, 50))}${rest.length > 50 ? `<p>and ${rest.length - 50} more</p>` : ''}`;\nhtml += '<p style=\"color:#777\">Nothing was changed. Accept or dismiss the proposals in the AI Config UI, page <i>Engram</i>.</p>';\nreturn [{ json: { subject: `Cyber Sentinel: Engram report, ${findings.length} finding${findings.length === 1 ? '' : 's'}`, html } }];\n"
+      },
+      "name": "Build e-mail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        460
+      ],
+      "id": "f41d4b51-81b1-5049-8a9d-0b7c3ac4a644"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Get Email Pass').first().json.data.user }}",
+        "toEmail": "={{ $('Get Email Pass').first().json.data.to }}",
+        "subject": "={{ $json.subject }}",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "name": "Send an Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        560,
+        460
+      ],
+      "id": "f33c8b51-56fe-5a56-8b0c-4ad594712e98",
+      "credentials": {
+        "smtp": {
+          "id": "adTLsyZpBC1gVJK2",
+          "name": "SMTP account"
+        }
+      },
+      "webhookId": "4d666388-2c15-51ef-8492-051edbec23c0"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT cyber_sentinel_ai.engram_mailed($1::bigint);",
+        "options": {
+          "queryReplacement": "={{ [ $('Report to send').first().json.id ] }}"
+        }
+      },
+      "name": "Mark as sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        800,
+        460
+      ],
+      "id": "7781fc40-48bd-500b-b610-c6b77e25b8aa",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Claim a report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Report to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Claim a report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Report to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim a report": {
+      "main": [
+        [
+          {
+            "node": "Ask the AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the AI?": {
+      "main": [
+        [
+          {
+            "node": "Engram analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Engram analyst": {
+      "main": [
+        [
+          {
+            "node": "Read answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read answer": {
+      "main": [
+        [
+          {
+            "node": "Store answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store answer": {
+      "main": [
+        [
+          {
+            "node": "Log AI call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Engram analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Engram analyst",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report to send": {
+      "main": [
+        [
+          {
+            "node": "Get Email Pass",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email Pass": {
+      "main": [
+        [
+          {
+            "node": "Build e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build e-mail": {
+      "main": [
+        [
+          {
+            "node": "Send an Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send an Email": {
+      "main": [
+        [
+          {
+            "node": "Mark as sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "FailureGuard0001"
+  },
+  "versionId": "bbd037f0-7510-5875-8a6f-db0369f46f17",
+  "meta": {
+    "instanceId": "4efa9d51e8a3979b61633a85e297802c7247ebfbaaec1d5e3e34069621598208"
+  },
+  "id": "EngramReview0001",
+  "tags": []
+}

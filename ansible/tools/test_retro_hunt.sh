@@ -54,8 +54,11 @@ ok R3 "$([ "$(line again)" = 0 ] && echo 1)" "new in the second search: $(line a
 ok R4 "$([[ "$(line mail)" == "1 domain(s)"*"www[.]t210[.]example (Test)"* ]] && [ "$(line mail2)" = 0 ] && echo 1)" "$(line mail) second time: $(line mail2)"
 
 on=$(sql "SELECT value FROM cyber_sentinel_ai.ai_settings WHERE key = 'retro_hunt_enabled'")
+# The lists of bad domains (#238) use the same workflow; off for this test.
+lists=$(sql "SELECT value FROM cyber_sentinel_ai.ai_settings WHERE key = 'domain_lists_enabled'")
+sql "UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key = 'domain_lists_enabled'" >/dev/null
 cleanup() {
-  sql "UPDATE cyber_sentinel_ai.ai_settings SET value = $on WHERE key = 'retro_hunt_enabled'; DELETE FROM cyber_sentinel_ai.retro_hits WHERE domain = 'page.t210.example'" >/dev/null
+  sql "UPDATE cyber_sentinel_ai.ai_settings SET value = $on WHERE key = 'retro_hunt_enabled'; UPDATE cyber_sentinel_ai.ai_settings SET value = ${lists:-1} WHERE key = 'domain_lists_enabled'; DELETE FROM cyber_sentinel_ai.retro_hits WHERE domain = 'page.t210.example'" >/dev/null
   app 'docker exec n8n-server node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/home/node/.n8n/database.sqlite\");d.exec(\"PRAGMA foreign_keys=ON\");d.prepare(\"DELETE FROM workflow_entity WHERE id=?\").run(\"RetroTest0000001\")"' </dev/null 2>/dev/null
 }
 trap cleanup EXIT

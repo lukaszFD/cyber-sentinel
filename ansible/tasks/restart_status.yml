@@ -1,0 +1,80 @@
+---
+# ============================================================
+# Cyber Sentinel — tell the application VM how this machine is (#227, #229)
+# ============================================================
+# Used by ansible/03 (DNS VM) and by the infrastructure playbooks 00_1 (Incus
+# host) and 03 (Tailscale and Vault VM). A connection to the port gets one
+# line, "restart" or "ok" and a few numbers (config/restart/cs_health.py), and
+# nothing it sends is read. systemd and the firewall let only the application
+# VM in. cs-restart-check (04.8) asks.
+#
+#   restart_status_listen   own address the application VM can reach
+#   restart_status_from     address of the application VM on that network
+# ============================================================
+
+- name: "Health: script and timer"
+  ansible.builtin.include_tasks: health_report.yml
+
+- name: "Restart status: units"
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: '0644'
+    content: "{{ item.content }}"
+  loop:
+    - name: cs-restart-status.socket
+      content: |
+        # Managed by cyber-sentinel (tasks/restart_status.yml)
+        [Unit]
+        Description=Does this machine wait for a restart? (port for the application VM)
+
+        [Socket]
+        ListenStream={{ restart_status_listen }}:{{ restart_status_port | default(9199) }}
+        FreeBind=yes
+        Accept=yes
+        MaxConnections=4
+        IPAddressDeny=any
+        IPAddressAllow={{ restart_status_from }}
+
+        [Install]
+        WantedBy=sockets.target
+    - name: cs-restart-status@.service
+      content: |
+        # Managed by cyber-sentinel (tasks/restart_status.yml)
+        [Unit]
+        Description=Does this machine wait for a restart?
+        CollectMode=inactive-or-failed
+
+        [Service]
+        ExecStart=/bin/sh -c 'if [ -e /run/reboot-required ]; then s=restart; else s=ok; fi; echo "$$s $$(cat /run/cs-health/status 2>/dev/null)"'
+        StandardInput=null
+        StandardOutput=socket
+        RuntimeMaxSec=5
+        DynamicUser=yes
+        NoNewPrivileges=yes
+        CapabilityBoundingSet=
+        PrivateNetwork=yes
+        PrivateDevices=yes
+        ProtectSystem=strict
+        ProtectHome=yes
+        ProtectKernelTunables=yes
+        ProtectControlGroups=yes
+        RestrictAddressFamilies=AF_UNIX
+        MemoryMax=16M
+  loop_control:
+    label: "{{ item.name }}"
+  register: restart_units
+
+- name: "Restart status: only the application VM gets in"
+  community.general.ufw:
+    rule: allow
+    port: "{{ restart_status_port | default(9199) | string }}"
+    proto: tcp
+    from_ip: "{{ restart_status_from }}"
+    comment: "restart status"
+
+- name: "Restart status: port open"
+  ansible.builtin.systemd_service:
+    name: cs-restart-status.socket
+    state: "{{ 'restarted' if restart_units is changed else 'started' }}"
+    enabled: true
+    daemon_reload: "{{ restart_units is changed }}"

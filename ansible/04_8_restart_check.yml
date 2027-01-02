@@ -1,0 +1,73 @@
+---
+# ============================================================
+# Cyber Sentinel — Playbook 04.8 — Which machines wait for a restart, and how are they?
+# ============================================================
+# Purpose:    /usr/local/sbin/cs-restart-check and its hourly cron job on the
+#             application VM. Security updates are installed on their own, but
+#             a new kernel works only after a restart; the API Usage Monitor
+#             mails when a machine has waited longer than 7 days (#227) or a
+#             value such as the disk is over its limit (#229).
+#
+# Depends on: 04.3 (column host_status.restart_since). The machines answer
+#             through tasks/restart_status.yml: DNS VM (03), Incus host,
+#             Tailscale and Vault VM (infrastructure 00_1 and 03).
+#
+# Variable:   cs_restart_hosts (host_vars/<app>/local.yml): name -> address of
+#             the machines besides the DNS and Vault VM, whose addresses are
+#             known. Without it only the known ones are asked.
+#
+# Usage:      ansible-playbook -i hosts.ini 04_8_restart_check.yml --limit zima_app
+#             On the VM: sudo cs-restart-check show
+# ============================================================
+
+- name: 04.8 - Machines that wait for a restart
+  hosts: all_servers
+  become: true
+
+  tasks:
+    - name: "[04.8.1] Ask every hour"
+      when: "'app' in cs_roles"
+      vars:
+        known: >-
+          {{ ({'dns': cs_dns_upstream} if cs_dns_upstream | default('') else {})
+             | combine({'vault': cs_vault_upstream} if cs_vault_upstream | default('') else {}) }}
+      block:
+        - name: "[04.8.1.0] Health of this VM"
+          ansible.builtin.include_tasks: tasks/health_report.yml
+
+        - name: "[04.8.1.1] Folder"
+          ansible.builtin.file:
+            path: /etc/cyber-sentinel
+            state: directory
+            mode: '0755'
+
+        - name: "[04.8.1.2] Machines to ask"
+          ansible.builtin.copy:
+            dest: /etc/cyber-sentinel/restart-hosts
+            mode: '0644'
+            content: |
+              {% for name, address in (known | combine(cs_restart_hosts | default({}))) | dictsort %}
+              {{ name }} {{ address }} {{ restart_status_port | default(9199) }}
+              {% endfor %}
+
+        - name: "[04.8.1.3] Install cs-restart-check"
+          ansible.builtin.copy:
+            src: "{{ main_repo_source_dir }}/config/restart/cs_restart_check.sh"
+            dest: /usr/local/sbin/cs-restart-check
+            mode: '0755'
+          register: restart_check
+
+        - name: "[04.8.1.4] Hourly cron job (log: journalctl -t cs-restart-check)"
+          ansible.builtin.copy:
+            dest: /etc/cron.d/cs-restart-check
+            mode: '0644'
+            content: |
+              # Cyber Sentinel — machines that wait for a restart (playbook 04.8)
+              SHELL=/bin/sh
+              PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              50 * * * * root cs-restart-check 2>&1 | logger -t cs-restart-check
+
+        - name: "[04.8.1.5] First check"
+          when: restart_check is changed
+          ansible.builtin.command: /usr/local/sbin/cs-restart-check
+          changed_when: true

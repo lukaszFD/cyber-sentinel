@@ -64,6 +64,12 @@ code { background: var(--panel-2); padding: .05em .35em; border-radius: 4px; }
 .logout { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem .5rem 0; border-top: 1px solid var(--line); }
 .content { flex: 1 1 auto; min-width: 0; }
 
+/* Tabs of a menu item that holds several pages (#233) */
+.tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0 0 1.1rem; border-bottom: 1px solid var(--line); }
+.tab { color: var(--muted); padding: .45rem .8rem; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .92rem; }
+.tab:hover { color: var(--text); text-decoration: none; }
+.tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+
 .page { max-width: 1280px; margin: 0 auto; padding: 1.2rem 1.2rem 4rem; }
 .content.page { max-width: 1200px; margin: 0; padding: 1.6rem 2rem 4rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-bottom: 1rem; }

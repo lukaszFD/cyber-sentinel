@@ -65,6 +65,20 @@
         state: present
         update_cache: yes
 
+    # Kernel settings, the same list as on the Incus host and its other VMs (#225)
+    - name: "[03.1.2] Kernel settings"
+      ansible.builtin.include_tasks: tasks/kernel_settings.yml
+      vars:
+        kernel_modules_off: "{{ ansible_facts.virtualization_role | default('') == 'guest' }}"
+
+    # The application VM asks the DNS VM whether it waits for a restart (#227).
+    - name: "[03.1.3] Restart status for the application VM"
+      when: "'app' not in cs_roles and cs_int_ip | length > 0"
+      ansible.builtin.include_tasks: tasks/restart_status.yml
+      vars:
+        restart_status_listen: "{{ cs_int_ip }}"
+        restart_status_from: "{{ postgres_host }}"
+
     # ============================================================
     # SECTION 1b — Free port 53 for Pi-hole (systemd-resolved hosts)
     # ------------------------------------------------------------
@@ -152,6 +166,15 @@
           - containerd.io           # Container runtime under Docker
           - docker-compose-plugin   # `docker compose` subcommand (v2)
         state: present
+        update_cache: yes
+
+    # Docker restarts every container, on the DNS VM also Pi-hole: only when
+    # asked for, on dev first (#240).
+    - name: "[03.2.4a] Update Docker (-e docker_upgrade=true)"
+      when: docker_upgrade | default(false) | bool
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        state: latest
         update_cache: yes
 
     # The deployment user must be in the docker group to run docker

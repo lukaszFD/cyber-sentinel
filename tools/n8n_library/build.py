@@ -24,7 +24,7 @@ VAULT = "n8n-nodes-hashi-vault.hashiCorpVault"
 OVERVIEW = """### How it works
 This workflow helps people who run Pi-hole at home or in a small office find out which of the domains their devices ask for are dangerous.
 
-Every minute it takes one new domain and its IP address from PostgreSQL. VirusTotal and Shodan InternetDB check the address. Only when enough engines flag it are ThreatFox, URLhaus and urlscan.io asked. SQL rules compute a score from 1 to 5. Gemini then reviews the evidence, compares it with earlier verdicts in a vector store and writes a summary in English and Polish. The verdict is stored, a high score is sent by e-mail and the domain is blocked in Pi-hole.
+Every minute it takes one new domain and its IP address from PostgreSQL. VirusTotal and Shodan InternetDB check the address. Only when enough engines flag it, or a list of bad domains has the domain, are ThreatFox, URLhaus and urlscan.io asked. SQL rules compute a score from 1 to 5. Gemini then reviews the evidence, compares it with earlier verdicts in a vector store and writes a summary in English and Polish. The verdict is stored, a high score is sent by e-mail and the domain is blocked in Pi-hole.
 
 ### Setup
 1. Install the Cyber Sentinel database (PostgreSQL with pgvector): [instructions](https://lukaszfd.github.io/cyber-sentinel/). The workflow needs its tables and functions, and DNS queries in `dns_queries`.

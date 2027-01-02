@@ -7,10 +7,10 @@
 {% set t = ov.tiles %}
 <section class="tiles" aria-label="Status">
   {% if t.workflow %}
-  <div class="tile {{ 'warn' if t.workflow.state != 'ok' }}" data-tile="workflow" data-state="{{ t.workflow.state }}">
+  <div class="tile {{ {'off': 'bad', 'stale': 'warn'}.get(t.workflow.state, '') }}" data-tile="workflow" data-state="{{ t.workflow.state }}">
     <span class="tile-label">Main workflow</span>
-    <span class="tile-value">{{ 'Running' if t.workflow.state == 'ok' else 'No recent verdict' }}</span>
-    <span class="tile-sub">{% if t.workflow.age %}Last verdict {{ t.workflow.age }} ago{% else %}No verdict yet{% endif %}{% if t.workflow.state != 'ok' %} · normal when nothing new passed the gate{% endif %}</span>
+    <span class="tile-value">{{ {'ok': 'Running', 'off': 'Not running', 'stale': 'No recent verdict'}[t.workflow.state] }}</span>
+    <span class="tile-sub">{% if t.workflow.state == 'off' %}{% if t.workflow.run_age %}Last run {{ t.workflow.run_age }} ago{% else %}No run recorded yet{% endif %} · {% endif %}{% if t.workflow.age %}Last verdict {{ t.workflow.age }} ago{% else %}No verdict yet{% endif %}{% if t.workflow.state == 'stale' %}{% if t.workflow.run_age %} · it runs: nothing new to check, or its runs fail{% else %} · normal when nothing new passed the gate{% endif %}{% endif %}</span>
   </div>
   <!-- /tile -->
   {% endif %}
@@ -68,6 +68,31 @@
   {% endfor %}
 </section>
 
+{% if ov.machines %}
+<section class="card" aria-label="Machines">
+  <h2>Machines</h2>
+  <table class="list">
+    <thead><tr><th>Machine</th><th>Disk</th><th>Memory</th><th>Temperature</th><th>SSD</th><th>Last VM backup</th><th>Updates</th><th>Restart</th></tr></thead>
+    <tbody>
+    {% for m in ov.machines %}
+      <tr data-machine="{{ m.name }}" data-bad="{{ m.bad|sort|join(' ') }}">
+        <td><strong>{{ m.name }}</strong>{% if m.silent %} <span class="tag warn">no answer for {{ m.age }}</span>{% endif %}</td>
+        {% macro cell(key, text) %}<td class="nowrap">{% if text is none %}<span class="muted">—</span>{% elif key in m.bad %}<span class="tag bad">{{ text }}</span>{% else %}{{ text }}{% endif %}</td>{% endmacro %}
+        {{ cell('disk', m.h.disk ~ '%' if m.h.disk is defined else none) }}
+        {{ cell('memory', m.h.mem ~ '%' if m.h.mem is defined else none) }}
+        {{ cell('temperature', m.h.temp ~ ' °C' if m.h.temp is defined else none) }}
+        {{ cell('ssd' if 'ssd' in m.bad else 'wear', ('good' if m.h.ssd == 100 else 'failing') ~ (', ' ~ m.h.wear ~ '% used up' if m.h.wear is defined else '') if m.h.ssd is defined else none) }}
+        {{ cell('backup', m.backup) }}
+        {{ cell('updates', none if m.h.updates is not defined else ('current' if m.h.updates == 0 and 'updates' not in m.bad else 'waiting ' ~ m.h.updates ~ ' d')) }}
+        <td>{% if m.restart %}<span class="tag warn">pending</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Reported every hour. Limits for an e-mail are in <a href="{{ url_for('settings_page') }}">Pipeline settings</a>.</p>
+</section>
+{% endif %}
+
 <section class="card" aria-label="Latest verdicts">
   <div class="head-row"><h2>Latest verdicts</h2><a href="{{ url_for('verdicts_page') }}">All verdicts →</a></div>
   {% if ov.latest %}
@@ -89,7 +114,7 @@
 </section>
 
 <h2 class="section-title">Configuration</h2>
-<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
+<p class="muted small">Everything on these pages is data the n8n AI workflow reads on <strong>every run</strong>. A change is live from the next run — no restart, no redeploy. Thresholds and switches are in <a href="{{ url_for('settings_page') }}">Pipeline settings</a>. Every change is recorded in the <a href="{{ url_for('audit_page') }}">change log</a>.</p>
 <div class="grid">
   <section class="card">
     <h2>Active prompt</h2>
@@ -101,13 +126,6 @@
     {% else %}
       <p class="flash error">No active prompt — the n8n workflow will fail.</p>
     {% endif %}
-  </section>
-  <section class="card">
-    <h2>Pipeline settings</h2>
-    <table class="kv">
-      {% for s in settings %}<tr><th>{{ setting_label(s.key) }}</th><td class="mono">{{ s.text_value if s.text_value is not none else s.value|num }}</td></tr>{% endfor %}
-    </table>
-    <p><a href="{{ url_for('settings_page') }}">Edit settings →</a></p>
   </section>
   <section class="card">
     <h2>Domain allow-list</h2>
