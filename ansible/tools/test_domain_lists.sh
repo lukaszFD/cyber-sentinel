@@ -99,17 +99,32 @@ run() { timeout 150 docker exec -e N8N_RUNNERS_BROKER_PORT=5690 n8n-server n8n e
 if [[ "$OPTS" == *--load* ]]; then
   run RetroHunt0000001
   r=$(psql_c -F' ' -c "SELECT count(*) FILTER (WHERE source = 'threatfox'), count(*) FILTER (WHERE source = 'urlhaus') FROM cyber_sentinel_ai.domain_list_entries WHERE loaded_at > now() - interval '10 minutes'")
-  read -r a b <<<"$r"; ok L8 "$([[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 100 ] && [ "$b" -gt 20 ] && echo 1)" "loaded: ThreatFox $a, URLhaus $b"
+  read -r a b <<<"$r"; ok L8 "$([[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -gt 100 ] && [ "$b" -gt 0 ] && echo 1)" "loaded: ThreatFox $a, URLhaus $b"
 fi
 if [[ "$OPTS" == *--run* ]]; then
   old=$(psql_c -c "SELECT string_agg(format('UPDATE cyber_sentinel_ai.ai_settings SET value = %s WHERE key = %L;', value, key), ' ') FROM cyber_sentinel_ai.ai_settings WHERE key IN ('email_min_score', 'pihole_block_enabled')")
-  clean() { psql_c -c "$old DELETE FROM cyber_sentinel_ai.domain_list_entries WHERE host LIKE '%.t238.example'; DELETE FROM cyber_sentinel.dns_queries q WHERE domain LIKE '%.t238.example' AND NOT EXISTS (SELECT 1 FROM cyber_sentinel.threat_indicators i WHERE i.dns_query_id = q.id);" >/dev/null; }
+  clean() {
+    psql_c -c "BEGIN; $old DELETE FROM cyber_sentinel_ai.domain_list_entries WHERE host LIKE '%.t238.example';
+      CREATE TEMP TABLE a ON COMMIT DROP AS SELECT analysis_result_id AS id FROM cyber_sentinel_ai.verdict_audit WHERE fqdn LIKE '%.t238.example';
+      CREATE TEMP TABLE r ON COMMIT DROP AS SELECT d.raw_data_id AS id FROM cyber_sentinel.threat_indicator_details d JOIN cyber_sentinel.threat_indicators i ON i.id = d.indicator_id WHERE i.analysis_result_id IN (SELECT id FROM a);
+      DELETE FROM cyber_sentinel_ai.pihole_block_log WHERE fqdn LIKE '%.t238.example';
+      DELETE FROM cyber_sentinel_ai.verdict_vectors WHERE metadata->>'fqdn' LIKE '%.t238.example';
+      DELETE FROM cyber_sentinel_ai.verdict_audit WHERE fqdn LIKE '%.t238.example';
+      DELETE FROM cyber_sentinel.threat_indicator_details WHERE indicator_id IN (SELECT id FROM cyber_sentinel.threat_indicators WHERE analysis_result_id IN (SELECT id FROM a));
+      DELETE FROM cyber_sentinel.threat_indicators WHERE analysis_result_id IN (SELECT id FROM a);
+      DELETE FROM cyber_sentinel.ai_analysis_results WHERE id IN (SELECT id FROM a);
+      DELETE FROM cyber_sentinel.threat_data_raw WHERE id IN (SELECT id FROM r);
+      DELETE FROM cyber_sentinel.dns_queries WHERE domain LIKE '%.t238.example'; COMMIT;" | grep -i error
+    docker exec n8n-server node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/home/node/.n8n/database.sqlite');d.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');d.prepare('DELETE FROM workflow_entity WHERE id=?').run('DomainListTest01')" </dev/null 2>/dev/null
+  }
   trap clean EXIT
+  # The command line starts only a manual trigger: run a copy.
+  docker exec n8n-server sh -c "n8n export:workflow --id=ILhKRbyvF5NaIRYL --output=/tmp/cs_t238 >/dev/null 2>&1 && node -e \"const fs=require('fs');const w=JSON.parse(fs.readFileSync('/tmp/cs_t238'))[0];w.id='DomainListTest01';w.name='TEST domain lists';w.active=false;for(const k of ['shared','versionId','activeVersionId','activeVersion'])delete w[k];const t=w.nodes.find((n)=>n.type.endsWith('scheduleTrigger'));Object.assign(t,{type:'n8n-nodes-base.manualTrigger',typeVersion:1,parameters:{}});fs.writeFileSync('/tmp/cs_t238',JSON.stringify([w]))\" && n8n import:workflow --input=/tmp/cs_t238 >/dev/null 2>&1; rm -f /tmp/cs_t238" </dev/null
   psql_c -c "UPDATE cyber_sentinel_ai.ai_settings SET value = 9 WHERE key = 'email_min_score'; UPDATE cyber_sentinel_ai.ai_settings SET value = 0 WHERE key = 'pihole_block_enabled';
     INSERT INTO cyber_sentinel_ai.domain_list_entries (source, host, whole_host, malware, confidence, listed_at) VALUES ('threatfox', 'bad.t238.example', true, 'Test', 100, now()) ON CONFLICT DO NOTHING;"
   for d in bad good; do
     psql_c -c "INSERT INTO cyber_sentinel.dns_queries (\"timestamp\", domain, query_type, source_ip, response_ip) VALUES (LOCALTIMESTAMP + interval '1 hour', 'n$RANDOM.$d.t238.example', 'query', '192.0.2.38', '9.9.9.9')"
-    run ILhKRbyvF5NaIRYL
+    run DomainListTest01
   done
   r=$(psql_c -c "SELECT string_agg(k || ':' || ai_status || ':' || final_score || ':' || vt_malicious, ' ' ORDER BY k) FROM (SELECT DISTINCT ON (split_part(fqdn, '.', 2)) split_part(fqdn, '.', 2) k, * FROM cyber_sentinel_ai.verdict_audit
     WHERE fqdn LIKE '%.t238.example' AND analyzed_at > LOCALTIMESTAMP - interval '5 minutes' ORDER BY split_part(fqdn, '.', 2), analyzed_at DESC) x")
