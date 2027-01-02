@@ -14,12 +14,13 @@ The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel
 | # | File | Playbook | Creates |
 |---|---|---|---|
 | 1 | `db_deployment.sql` | 04.3 | `cyber_sentinel` schema, app role, tables, views |
-| 2 | `db_partitioning_retention.sql` | 04.3 | partitions, retention functions, pg_cron jobs |
-| 3 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
-| 4 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
-| 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views, ad-hoc link checks (`adhoc_scans`) |
-| 6 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
-| 7 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
+| 2 | `db_dns_log_role.sql` | 04.3 | login of `dns_log_processor` |
+| 3 | `db_partitioning_retention.sql` | 04.3 | partitions, retention functions, pg_cron jobs |
+| 4 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
+| 5 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
+| 6 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views, ad-hoc link checks (`adhoc_scans`) |
+| 7 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
+| 8 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
 
 **Tested on every pull request.** The *SQL migration test* job in CI (`.github/workflows/ci.yml`) builds the real `postgres_db` image (the pinned base from `images.yml`, with pg_cron preloaded) and renders the six files with test values, as Ansible does. It runs them in this order on a clean database and then a second time on the same database. It also runs the checks from 04.3 and 04.5, and prints the time per file. An SQL error or a statement that cannot run twice fails the pull request. Run it locally with `ansible/tools/test_sql_migration.py` (see its header).
 
@@ -199,7 +200,8 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | Role | Access |
 |---|---|
 | `postgres` | Superuser; runs the deployment scripts and pg_cron jobs. |
-| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`, and for link checks `claim_adhoc_scans()`, `record_adhoc_scan()`); read-only on `cyber_sentinel_dw`. |
+| `dns_log_writer` | `dns_log_processor` only: INSERT on `cyber_sentinel.dns_queries`. Reads no table. |
+| app role (`postgres_user`) | n8n: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`, and for link checks `claim_adhoc_scans()`, `record_adhoc_scan()`); read-only on `cyber_sentinel_dw`. |
 | `sandbox_ingest` (`sandbox_db_user`) | EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. `NOLOGIN` without a password since v2.7.0: `sandbox_log_processor`, its only user, left the stack (#168). |
 | `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`; a link check only through `adhoc_scan_request()`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
