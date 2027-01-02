@@ -12,6 +12,7 @@ flowchart TD
     P --> AI[Blocklist Candidates: Gemini in batches<br>telemetry / tracking / ads / functional / unknown]
     AI --> C[blocklist_entries 'candidate']
     C --> UI[AI Config UI: approve / reject]
+    AI -- sure and harmless,<br>when switched on --> R
     B[pihole_block_log] --> M[malicious, approved,<br>expires after blocklist_malicious_ttl_days]
     SB[sandbox hits<br>v_blocklist_hits] --> M
     UI --> R[blocklist_render: 3 files]
@@ -26,6 +27,7 @@ flowchart TD
     - **Lists** — `lists/malicious.txt`, `lists/tracking.txt`, `lists/telemetry.txt`: one domain per line, exact match, no IPs. Each file starts with a header (title, description, entry count) rendered by `blocklist_render()`; the malicious list's description names both sources, pipeline and browser sandbox.
     - **Candidates** — domains with a public IPv4 answer in the last `blocklist_lookback_days`, queried at least `blocklist_min_queries` times, whose name contains an active pattern (`blocklist_name_patterns`), not classified yet and not on any list. At most `blocklist_ai_daily_limit` per day, `blocklist_ai_batch_size` per request. No VirusTotal calls. Answers about domains that were not in the batch are dropped.
     - **Review** — telemetry and tracking at or above `blocklist_ai_min_confidence` wait for approval on the Blocklists page; an e-mail announces them. Rejected domains are kept and never proposed again. The page shows 200 rows per page (with a select-all box for the page). **Approve** on an expired or rejected entry whose expiry has passed gives it a new one of `blocklist_malicious_ttl_days` from now (on the expired tab the button is **Renew**); entries without an expiry keep none.
+    - **Automatic approval** — with `blocklist_auto_approve_enabled = 1` (default 0) a new telemetry or tracking candidate with high confidence and low breakage risk is approved at once, by `auto-approve`. Not when a manual allow-list entry covers it or a person rejected it on any list. The database applies the rule, not the model. *approved → by: auto* on the Blocklists page shows these entries; **Remove selected** takes one back, and it is not proposed again. The merge on GitHub stays manual. Candidates that already wait are not touched.
     - **Malicious** — every Pi-hole auto-block is copied as approved; a new block extends the expiry. A rejected malicious domain stays rejected.
     - **Sandbox hits** — a host, URL or payload hash with a CTI hit in the [former browser sandbox](#checks-of-stored-data) puts its full host (FQDN, not the registered domain) on the malicious list as approved, source `sandbox`, expiry from the latest hit. Allow-listed hosts (Tranco top N, manual), IP literals and shared platforms themselves (`storage.googleapis.com`) never; a host already listed by another source is left as is. It reaches the pull request on the next daily run.
     - **Protection** — a domain covered by a manual allow-list entry is never published. Tranco entries and trusted infrastructure do not protect: telemetry usually sits on popular vendor domains.

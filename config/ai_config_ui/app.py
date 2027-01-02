@@ -498,6 +498,15 @@ SETTING_HELP = {
         "raise": "On — new candidates appear on the Blocklists page and you get an e-mail about them.",
         "lower": "Off — only the malicious list and domains you add yourself are published.",
     },
+    "blocklist_auto_approve_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 8, "switch": True,
+        "label": "Approve obvious telemetry and tracking automatically",
+        "what": "New candidates with high confidence and low breakage risk go on the list without a click. Allow-listed "
+                "domains and domains you rejected before never do. The pull request on GitHub still waits for you.",
+        "raise": "On — you only see the candidates that need a decision. Automatic approvals are on the Blocklists page "
+                 "under approved, by: auto; Remove takes one back for good.",
+        "lower": "Off — every candidate waits for your approval.",
+    },
     "blocklist_ai_daily_limit": {
         "min": 1, "max": 2000, "integer": True, "stage": 8,
         "label": "Domains checked by AI per day (at most)",
@@ -1355,7 +1364,7 @@ DEPENDS_ON = {
     "recon_max_deviation": "recon_enabled", "recon_private_scans": "recon_enabled",
     "recon_email_enabled": "recon_enabled", "recon_email_on_downgrade": "recon_email_enabled",
     "blocklist_ai_batch_size": "blocklist_ai_enabled", "blocklist_ai_daily_limit": "blocklist_ai_enabled",
-    "blocklist_ai_min_confidence": "blocklist_ai_enabled",
+    "blocklist_ai_min_confidence": "blocklist_ai_enabled", "blocklist_auto_approve_enabled": "blocklist_ai_enabled",
     "sandbox_urlscan_enabled": "sandbox_scan_enabled", "sandbox_urlscan_daily_limit": "sandbox_urlscan_enabled",
     "sandbox_scan_batch_size": "sandbox_scan_enabled", "sandbox_recheck_days": "sandbox_scan_enabled",
     "sandbox_alert_enabled": "sandbox_scan_enabled",
@@ -3057,6 +3066,7 @@ def blocklists_page():
     status = request.args.get("status", "candidate")
     if status not in BLOCKLIST_STATUSES:
         status = "candidate"
+    auto = request.args.get("by") == "auto"      # approved by the rule (#242)
     page = request.args.get("page", "1")
     page = int(page) if page.isdigit() and 0 < int(page) < 100000 else 1
 
@@ -3110,13 +3120,13 @@ def blocklists_page():
         except psycopg.Error as exc:
             flash(f"Database error: {db_error(exc)}", "error")
         return redirect(url_for("blocklists_page", list=list_name or None, status=status,
-                                page=page if page > 1 else None))
+                                by="auto" if auto else None, page=page if page > 1 else None))
 
-    where = ("WHERE (%(list)s = '' OR e.list_name = %(list)s) AND CASE %(st)s "
+    where = ("WHERE (%(list)s = '' OR e.list_name = %(list)s) AND (NOT %(auto)s OR e.reviewed_by = 'auto-approve') AND CASE %(st)s "
              "  WHEN 'approved' THEN e.status = 'approved' AND (e.expires_at IS NULL OR e.expires_at > LOCALTIMESTAMP) "
              "  WHEN 'expired'  THEN e.status = 'approved' AND e.expires_at <= LOCALTIMESTAMP "
              "  ELSE e.status = %(st)s END ")
-    params = {"list": list_name, "st": status, "lim": BLOCKLIST_PAGE_SIZE,
+    params = {"list": list_name, "st": status, "auto": auto, "lim": BLOCKLIST_PAGE_SIZE,
               "off": (page - 1) * BLOCKLIST_PAGE_SIZE}
     with db(readonly=True) as conn:
         s = {r["key"]: r["value"] for r in conn.execute(
@@ -3149,7 +3159,7 @@ def blocklists_page():
     total = sum(counts.get(l, {}).get("candidate", 0) for l in BLOCKLISTS)
     return render_template("blocklists.html", settings=s, counts=counts, published=published, queue=queue,
                            today=today, prompt=prompt, runs=runs, rows=rows, files=files, lists=BLOCKLISTS,
-                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added,
+                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added, auto=auto,
                            pending_total=total, page_size=BLOCKLIST_PAGE_SIZE, page=page, matching=matching,
                            pages=max(1, -(-matching // BLOCKLIST_PAGE_SIZE)))
 
