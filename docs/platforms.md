@@ -119,6 +119,34 @@ The one-host layout needs only `ansible/`.
 
 The last two rows are handled by `infrastructure/`.
 
+## Kernel settings
+
+The Incus host and every VM use one list: `config/sysctl-hardening.conf`. Playbook `infrastructure/ansible/00_1` copies it to the host, `infrastructure/ansible/03` to the Tailscale and Vault VM, `ansible/03` to the DNS and application VM. Checks: `ansible/tools/test_kernel_settings.sh dev`, and K1 to K3 of the infrastructure test.
+
+- **Forwarding** is not in the list. Docker and Tailscale switch it on themselves and need it.
+- **The Tailscale VM** checks the way back of a packet less strictly (`rp_filter = 2`), because a subnet router passes on packets of other networks.
+- **In a VM** the modules for USB storage, FireWire, DCCP, SCTP, RDS and TIPC cannot be loaded. The host needs USB storage for the backup disk.
+
+[Lynis](https://cisofy.com/lynis/) also suggests the following. These are left out on purpose:
+
+| Suggestion | Why not |
+|---|---|
+| `kernel.modules_disabled` | Docker, UFW and Tailscale load modules while they run |
+| GRUB password, separate partitions for `/home` and `/var` | whoever reaches the console of a VM already controls the Incus host |
+| Password rules, password hashing rounds | SSH takes keys only |
+| Another SSH port | only the control machines get through the firewall |
+| Malware scanner, file integrity tool, process accounting, log server | more software and load on a small machine; can be added as its own change |
+
+## Restart after updates
+
+Security updates are installed on their own, but a new kernel works only after a restart. Every hour `cs-restart-check` on the application VM asks all machines. One that has waited longer than 7 days is named in the e-mail of the [health alerts](ai-pipeline.md#health-alerts), and so is one that has not answered for 3 days. Nothing restarts by itself.
+
+- **Ask now**, on the application VM: `sudo cs-restart-check show`.
+- **Restart a VM:** `sudo reboot` in the VM. The DNS VM takes the DNS of the home network down for about a minute. Vault opens itself.
+- **Restart the Incus host:** all VMs stop and start again with it.
+- **How a machine answers:** port 9199 says `restart` or `ok` and reads nothing. Firewall and systemd let only the application VM in.
+- **Setting:** `cs_restart_hosts` in `ansible/host_vars/<app>/local.yml` has the addresses of the Incus host (on the internal network) and the Tailscale VM. Those of the DNS and Vault VM are known.
+
 ## Backup of the VMs
 
 With a second disk on the Incus host, for example an SSD on USB or SATA, the host saves all its VMs and its own configuration every night at 01:30. The VMs keep running. The disk is encrypted and open only while a backup runs.

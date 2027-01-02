@@ -257,7 +257,7 @@ SETTING_HELP = {
     "vt_big_player_noise_max": {
         "min": 0, "max": 100, "integer": True, "stage": 3,
         "label": "Tolerated detections for trusted providers",
-        "what": "Large providers listed on the Trusted infra page (Google, Microsoft, Cloudflare, ...) always "
+        "what": "Large providers listed under Allow-list → Trusted infrastructure (Google, Microsoft, Cloudflare, ...) always "
                 "collect a few false detections because millions of sites share their servers. Up to this "
                 "many detections are ignored for them.",
         "raise": "Trusted providers stay clean even with more detections.",
@@ -498,6 +498,15 @@ SETTING_HELP = {
         "raise": "On — new candidates appear on the Blocklists page and you get an e-mail about them.",
         "lower": "Off — only the malicious list and domains you add yourself are published.",
     },
+    "blocklist_auto_approve_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 8, "switch": True,
+        "label": "Approve obvious telemetry and tracking automatically",
+        "what": "New candidates with high confidence and low breakage risk go on the list without a click. Allow-listed "
+                "domains and domains you rejected before never do. The pull request on GitHub still waits for you.",
+        "raise": "On — you only see the candidates that need a decision. Automatic approvals are on the Blocklists page "
+                 "under approved, by: auto; Remove takes one back for good.",
+        "lower": "Off — every candidate waits for your approval.",
+    },
     "blocklist_ai_daily_limit": {
         "min": 1, "max": 2000, "integer": True, "stage": 8,
         "label": "Domains checked by AI per day (at most)",
@@ -637,6 +646,22 @@ SETTING_HELP = {
         "raise": "1 — e-mail on.",
         "lower": "0 — hits only on the Sandbox page.",
     },
+    "domain_lists_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 1, "switch": True,
+        "label": "Look the domain up in lists of bad domains first",
+        "what": "Once a day the lists of ThreatFox and URLhaus are loaded into the database. Every domain is looked up "
+                "there before VirusTotal is asked about its server.",
+        "raise": "On — a listed domain gets the deep analysis and a higher score even when its server looks clean.",
+        "lower": "Off — a domain is judged by its server first.",
+    },
+    "domain_list_min_confidence": {
+        "min": 0, "max": 100, "integer": True, "stage": 1,
+        "label": "Blocking from confidence (0-100)",
+        "what": "ThreatFox gives each entry a confidence. From this number an entry for the whole domain scores 4 and "
+                "may block the domain without detections at VirusTotal. Below it the domain scores 3.",
+        "raise": "Fewer domains are blocked because of a list alone.",
+        "lower": "Uncertain entries block as well.",
+    },
     "retro_hunt_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10, "switch": True,
         "label": "Search old DNS queries for new threats",
@@ -659,6 +684,30 @@ SETTING_HELP = {
         "what": "ThreatFox gives each entry a confidence. Entries below this number are ignored.",
         "raise": "Fewer false alarms; uncertain entries are missed.",
         "lower": "More matches, also from uncertain entries.",
+    },
+    "engram_report_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10, "switch": True,
+        "label": "Report of Sentinel Engram",
+        "what": "Sentinel Engram, the long-term memory, runs only when you start its machine. What its rules find "
+                "then becomes one report, by e-mail and on the page Engram. Nothing is blocked or changed.",
+        "raise": "On — about one report for each start of Engram.",
+        "lower": "Off — findings are stored, no report is made.",
+    },
+    "engram_ai_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10,
+        "label": "Let the AI explain the Engram findings",
+        "what": "The AI gets at most 30 findings in one question, explains them and proposes what to do. It sees the "
+                "name of a domain only when the domain has an AI verdict or is on a public malware list; other "
+                "domains are sent without a name.",
+        "raise": "1 — the report has explanations and proposals.",
+        "lower": "0 — the report only lists the findings; nothing is sent to the AI.",
+    },
+    "engram_report_min_days": {
+        "min": 1, "max": 60, "integer": True, "stage": 10,
+        "label": "Days between two Engram reports",
+        "what": "At most one report in this many days. What is found in between waits for the next report.",
+        "raise": "Fewer e-mails.",
+        "lower": "You hear sooner about a new finding.",
     },
     "adhoc_scan_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10,
@@ -870,33 +919,40 @@ def csrf_token():
 
 app.jinja_env.globals["csrf_token"] = csrf_token
 
-# Side menu (#160): (group, [(endpoint, label, endpoint prefixes that mark it active)]).
+# Side menu (#160, #233): (group, [(label, [tab, ...])]), tab = (label, endpoint, other
+# endpoints that belong to it). The first tab is where the menu item leads; an item
+# with more than one tab shows them above the page.
 NAV_GROUPS = [
-    ("Monitor", [("dashboard", "Overview", ()),
-                 ("verdicts_page", "Verdicts", ("verdict",)),
-                 ("review_page", "Review verdicts", ()),
-                 ("recon_page", "Deep recon", ("recon_",)),
-                 ("retro_page", "Retro hunt", ()),
-                 ("api_usage_page", "API usage", ()),
-                 ("audit_page", "Change log", ())]),
-    ("Configure", [("settings_page", "Pipeline settings", ("settings_",)),
-                   ("sets_page", "Saved settings", ("sets_",)),
-                   ("prompts_page", "Prompts", ("prompt",)),
-                   ("eval_page", "Prompt tests", ("eval_",)),
-                   ("threat_levels_page", "Threat scale", ())]),
-    ("Lists", [("allowlist_page", "Allow-list", ()),
-               ("trusted_page", "Trusted infra", ()),
-               ("blocklists_page", "Blocklists", ("blocklist",)),
-               ("unblock_page", "Unblock proposals", ("unblock_",)),
-               ("egress_page", "Internet access", ())]),
-    ("Tools", [("simulator_page", "Simulator", ()),
-               ("sandbox_page", "Sandbox", ())]),
+    ("Monitor", [("Overview", [("Overview", "dashboard", ())]),
+                 ("Verdicts", [("All verdicts", "verdicts_page", ("verdict_detail",)),
+                               ("Review", "review_page", ())]),
+                 ("Deep recon", [("Deep recon", "recon_page", ())]),
+                 ("Retro hunt, Engram", [("Retro hunt", "retro_page", ()),
+                                         ("Engram", "engram_page", ())]),
+                 ("API and internet", [("API usage", "api_usage_page", ()),
+                                       ("Internet access", "egress_page", ())]),
+                 ("Change log", [("Change log", "audit_page", ())])]),
+    ("Configure", [("Pipeline settings", [("Settings", "settings_page", ()),
+                                          ("Saved settings", "sets_page", ())]),
+                   ("Prompts", [("AI analyst", "prompts_page", ("prompt_new", "prompt_edit", "prompt_diff")),
+                                ("Deep recon", "recon_prompt_page", ()),
+                                ("Blocklists", "blocklist_prompt_page", ()),
+                                ("Tests", "eval_page", ())]),
+                   ("Threat scale", [("Threat scale", "threat_levels_page", ())])]),
+    ("Lists", [("Allow-list", [("Domains and devices", "allowlist_page", ()),
+                               ("Trusted infrastructure", "trusted_page", ())]),
+               ("Blocklists", [("Domains", "blocklists_page", ()),
+                               ("Name patterns", "blocklist_patterns_page", ())]),
+               ("Unblock proposals", [("Unblock proposals", "unblock_page", ())])]),
+    ("Tools", [("Simulator", [("Simulator", "simulator_page", ())]),
+               ("Sandbox", [("Sandbox", "sandbox_page", ())])]),
 ]
 
 
-def nav_active(ep, prefixes):
-    cur = request.endpoint or ""
-    return cur == ep or any(cur.startswith(p) for p in prefixes)
+def nav_active(tabs):
+    """Endpoint of the tab that is open now, None when the page is not in this menu item."""
+    cur = request.endpoint
+    return next((ep for _, ep, more in tabs if cur == ep or cur in more), None)
 
 
 def settings_conflict_count():
@@ -1025,8 +1081,6 @@ def dashboard():
             "SELECT version, notes, created_at, length(system_prompt) AS chars "
             "FROM prompt_templates WHERE is_active").fetchone()
         prompt_count = conn.execute("SELECT count(*) AS n FROM prompt_templates").fetchone()["n"]
-        settings = conn.execute(
-            "SELECT key, value, text_value FROM ai_settings WHERE category = 'pipeline' ORDER BY key").fetchall()
         allow_stats = conn.execute(
             "SELECT source, is_active, count(*) AS n FROM domain_allowlist "
             "GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
@@ -1040,7 +1094,7 @@ def dashboard():
             "FROM config_change_log ORDER BY changed_at DESC, id DESC LIMIT 10").fetchall()
         ov = _overview(conn, active)
     return render_template("dashboard.html", active=active, prompt_count=prompt_count,
-                           settings=settings, allow_stats=allow_stats, last_sync=last_sync,
+                           allow_stats=allow_stats, last_sync=last_sync,
                            trusted=trusted, changes=changes, ov=ov)
 
 
@@ -1061,6 +1115,34 @@ def _ago(td):
     if mins < 48 * 60:
         return f"{mins // 60} h {mins % 60} min"
     return f"{mins // 1440} days"
+
+
+# The main workflow asks for work once a minute; after this long it does not run (#233).
+MAIN_SILENT_MINUTES = 15
+MAIN_WORKFLOW_ID = "ILhKRbyvF5NaIRYL"   # config/n8n/workflows/Automated Domain & IP Reputation Guard.json
+
+
+def _main_run(conn):
+    """(known, age of the last run of the main workflow); known is False on a database without the heartbeat."""
+    if not _readable(conn, "cyber_sentinel_ai.workflow_heartbeat"):
+        return False, None
+    return True, conn.execute("SELECT now() - max(last_run_at) AS run_age FROM workflow_heartbeat "
+                              "WHERE workflow = 'main'").fetchone()["run_age"]
+
+
+def _stopped_workflows(conn, main_run_age):
+    """Workflows the Failure Guard switched off in the last 7 days, the newest row of each.
+    The main workflow is left out once it has run again (2 minutes: a run that was
+    already under way when the guard stopped it does not count)."""
+    if not _readable(conn, "cyber_sentinel_ai.workflow_failure_alerts"):
+        return []
+    rows = conn.execute(
+        "SELECT DISTINCT ON (workflow_id) workflow_id, workflow_name, failures, now() - alerted_at AS since, "
+        "alerted_at AT TIME ZONE 'Europe/Warsaw' AS at FROM workflow_failure_alerts "
+        "WHERE deactivated AND alerted_at > now() - interval '7 days' "
+        "ORDER BY workflow_id, alerted_at DESC").fetchall()
+    return [r for r in rows if r["workflow_id"] != MAIN_WORKFLOW_ID or main_run_age is None
+            or r["since"] - main_run_age < timedelta(minutes=2)]
 
 
 # The path of a domain on the Overview (#82). Each step: id, label, SQL condition
@@ -1097,6 +1179,20 @@ def _overview(conn, active_prompt):
     vals = {r["key"]: (r["text_value"] if r["text_value"] is not None else r["value"])
             for r in conn.execute("SELECT key, value, text_value FROM ai_settings").fetchall()}
 
+    known, run_age = _main_run(conn)
+    main_off = known and (run_age is None or run_age.total_seconds() > MAIN_SILENT_MINUTES * 60)
+    stopped = _stopped_workflows(conn, run_age)
+    if main_off and MAIN_WORKFLOW_ID not in {g["workflow_id"] for g in stopped}:
+        ov["attention"].append({"id": "workflow", "title": "The main workflow is not running",
+                                "text": (f"last run {_ago(run_age)} ago" if run_age else "no run recorded yet")
+                                + "; new domains are not checked. Publish it in n8n, or look at its failed runs there.",
+                                "href": None, "link": None})
+    for g in stopped:
+        ov["attention"].append({"id": "guard", "title": f"Workflow stopped: {g['workflow_name'] or g['workflow_id']}",
+                                "text": f"{g['failures']} failed runs in a row, {g['at']:%Y-%m-%d %H:%M}. "
+                                        "Listed for 7 days; if it runs again, nothing is left to do.",
+                                "href": url_for("api_usage_page") + "#guard", "link": "See the error"})
+
     # Main workflow: age of the newest verdict (naive UTC in verdict_audit).
     if _readable(conn, "cyber_sentinel_ai.v_verdicts_ui"):
         ov["flow"] = _flow(conn)
@@ -1109,7 +1205,8 @@ def _overview(conn, active_prompt):
             "                 AND final_score >= %s) AS mail7 "
             "FROM v_verdicts_ui", (vals.get("email_min_score") or 99,)).fetchone()
         stale = r["age"] is None or r["age"].total_seconds() > 24 * 3600
-        t["workflow"] = {"state": "stale" if stale else "ok", "age": _ago(r["age"])}
+        t["workflow"] = {"state": "off" if main_off else ("stale" if stale else "ok"), "age": _ago(r["age"]),
+                         "run_age": _ago(run_age)}
         t["verdicts"] = {"n": r["n7"], "failed": r["failed7"], "mailed": r["mail7"],
                          "email_on": bool(vals.get("email_enabled", 1))}
         rows = conn.execute(
@@ -1176,6 +1273,25 @@ def _overview(conn, active_prompt):
             ov["attention"].append({"id": "blocklists", "title": "Domains to review for your blocklists",
                                     "text": f"{n} candidate{'s' if n != 1 else ''} waiting.",
                                     "href": url_for("blocklists_page", status="candidate"), "link": "Open Blocklists"})
+    if _readable(conn, "cyber_sentinel_ai.unblock_reviews"):
+        n = conn.execute("SELECT count(*) AS n FROM unblock_reviews WHERE status = 'proposed'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "unblock", "title": "Domains that could be unblocked",
+                                    "text": f"{n} proposal{'s' if n != 1 else ''} waiting.",
+                                    "href": url_for("unblock_page"), "link": "Open Unblock proposals"})
+    if _readable(conn, "cyber_sentinel_ai.engram_proposals"):
+        n = conn.execute("SELECT count(*) AS n FROM engram_proposals WHERE status = 'open'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "engram", "title": "Proposals from the Engram report",
+                                    "text": f"{n} proposal{'s' if n != 1 else ''} waiting.",
+                                    "href": url_for("engram_page"), "link": "Open Engram"})
+    if _readable(conn, "cyber_sentinel_ai.retro_hits"):
+        n = conn.execute("SELECT count(*) AS n FROM retro_hits WHERE queries > blocked "
+                         "AND found_at > now() - interval '7 days'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "retro", "title": "A device asked for a domain that is now listed as malicious",
+                                    "text": f"{n} domain{'s' if n != 1 else ''} in the last 7 days, not blocked at the time.",
+                                    "href": url_for("retro_page"), "link": "Open Retro hunt"})
     if _readable(conn, "cyber_sentinel_ai.deep_recon"):
         n = conn.execute("SELECT count(*) AS n FROM deep_recon WHERE score_changed "
                          "AND started_at >= LOCALTIMESTAMP - interval '7 days'").fetchone()["n"]
@@ -1238,6 +1354,8 @@ DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
     "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
     "retro_hunt_days": "retro_hunt_enabled", "retro_hunt_min_confidence": "retro_hunt_enabled",
+    "domain_list_min_confidence": "domain_lists_enabled",
+    "engram_ai_enabled": "engram_report_enabled", "engram_report_min_days": "engram_report_enabled",
     "unblock_daily_limit": "unblock_review_enabled", "unblock_min_age_days": "unblock_review_enabled",
     "unblock_keep_days": "unblock_review_enabled",
     "urlscan_search_days": "urlscan_search_enabled",
@@ -1246,7 +1364,7 @@ DEPENDS_ON = {
     "recon_max_deviation": "recon_enabled", "recon_private_scans": "recon_enabled",
     "recon_email_enabled": "recon_enabled", "recon_email_on_downgrade": "recon_email_enabled",
     "blocklist_ai_batch_size": "blocklist_ai_enabled", "blocklist_ai_daily_limit": "blocklist_ai_enabled",
-    "blocklist_ai_min_confidence": "blocklist_ai_enabled",
+    "blocklist_ai_min_confidence": "blocklist_ai_enabled", "blocklist_auto_approve_enabled": "blocklist_ai_enabled",
     "sandbox_urlscan_enabled": "sandbox_scan_enabled", "sandbox_urlscan_daily_limit": "sandbox_urlscan_enabled",
     "sandbox_scan_batch_size": "sandbox_scan_enabled", "sandbox_recheck_days": "sandbox_scan_enabled",
     "sandbox_alert_enabled": "sandbox_scan_enabled",
@@ -2429,6 +2547,63 @@ def retro_page():
     return render_template("retro.html", ready=True, settings=settings, rows=rows, last=last)
 
 
+ENGRAM_RULES = {
+    "neighbour": ("shares an address with a malicious domain", "warn"),
+    "listed_later": ("put on a malware list after it was asked for", "bad"),
+    "verdict_gap": ("verdict harmless, but on malware lists", "warn"),
+    "idle_list": ("blocklist that adds nothing", ""),
+}
+ENGRAM_ACTIONS = {"check_domain": "Check the domain", "review_verdict": "Review the verdict",
+                  "consider_list_removal": "Consider removing the list", "ignore": "Nothing to do"}
+
+
+@app.route("/engram", methods=["GET", "POST"])
+@login_required
+def engram_page():
+    """Reports about the findings of Sentinel Engram (#236). The AI proposes, a person decides."""
+    if request.method == "POST":
+        decision = request.form.get("decision")
+        if decision not in ("accept", "dismiss") or not (request.form.get("id") or "").isdigit():
+            abort(400)
+        try:
+            with db() as conn:
+                subject = conn.execute("SELECT engram_decide(%s, %s, %s) AS s",
+                                       (int(request.form["id"]), decision == "accept", session.get("user"))).fetchone()["s"]
+            flash(f"{subject}: {'accepted. Nothing was changed, the next step is yours' if decision == 'accept' else 'dismissed'}.", "ok")
+        except psycopg.Error as exc:
+            flash(f"Not saved: {db_error(exc)}", "error")
+        return redirect(url_for("engram_page", report=request.form.get("report") or None))
+
+    with db(readonly=True) as conn:
+        if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.engram_reports') IS NOT NULL AS ok").fetchone()["ok"]:
+            flash("Engram reports arrive with db_engram.sql — run playbooks 04.3 and 04.5.", "error")
+            return render_template("engram.html", ready=False)
+        settings = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'engram_')").fetchall()}
+        last = conn.execute("SELECT max(last_run_at) AT TIME ZONE 'Europe/Warsaw' AS at, "
+                            "max(last_run_at) < now() - interval '30 days' AS old "
+                            "FROM workflow_heartbeat WHERE workflow = 'engram'").fetchone()
+        reports = conn.execute("SELECT id, status, created_at AT TIME ZONE 'Europe/Warsaw' AS created, summary, message, groups, "
+                               "ai_model, (SELECT count(*) FROM engram_findings f WHERE f.report_id = r.id) AS n "
+                               "FROM engram_reports r ORDER BY id DESC LIMIT 60").fetchall()
+        wanted = request.args.get("report", type=int)
+        shown = next((r for r in reports if r["id"] == wanted), None) or next(
+            (r for r in reports if r["status"] == "done"), reports[0] if reports else None)
+        findings = conn.execute("SELECT id, rule, subject, facts, label, name_sent FROM engram_findings WHERE report_id = %s "
+                                "ORDER BY substr(label, 2)::int, id", (shown["id"],)).fetchall() if shown else []
+        proposals = conn.execute(
+            "SELECT p.id, p.action, p.reason, p.status, p.decided_by, p.decided_at AT TIME ZONE 'Europe/Warsaw' AS decided, "
+            "f.subject, f.rule FROM engram_proposals p JOIN engram_findings f ON f.id = p.finding_id "
+            "WHERE p.report_id = %s ORDER BY p.id", (shown["id"],)).fetchall() if shown else []
+        waiting = conn.execute("SELECT count(*)::int AS n FROM engram_findings WHERE report_id IS NULL").fetchone()["n"]
+    by_id = {f["id"]: f for f in findings}
+    groups = [{**g, "rows": [by_id[i] for i in g.get("findings") or [] if i in by_id]} for g in (shown or {}).get("groups") or []]
+    grouped = {f["id"] for g in groups for f in g["rows"]}
+    return render_template("engram.html", ready=True, settings=settings, last=last, reports=reports, shown=shown, groups=groups,
+                           rest=[f for f in findings if f["id"] not in grouped], proposals=proposals, waiting=waiting,
+                           rules=ENGRAM_RULES, actions=ENGRAM_ACTIONS)
+
+
 @app.route("/recon", methods=["GET", "POST"])
 @login_required
 def recon_page():
@@ -2891,6 +3066,7 @@ def blocklists_page():
     status = request.args.get("status", "candidate")
     if status not in BLOCKLIST_STATUSES:
         status = "candidate"
+    auto = request.args.get("by") == "auto"      # approved by the rule (#242)
     page = request.args.get("page", "1")
     page = int(page) if page.isdigit() and 0 < int(page) < 100000 else 1
 
@@ -2944,13 +3120,13 @@ def blocklists_page():
         except psycopg.Error as exc:
             flash(f"Database error: {db_error(exc)}", "error")
         return redirect(url_for("blocklists_page", list=list_name or None, status=status,
-                                page=page if page > 1 else None))
+                                by="auto" if auto else None, page=page if page > 1 else None))
 
-    where = ("WHERE (%(list)s = '' OR e.list_name = %(list)s) AND CASE %(st)s "
+    where = ("WHERE (%(list)s = '' OR e.list_name = %(list)s) AND (NOT %(auto)s OR e.reviewed_by = 'auto-approve') AND CASE %(st)s "
              "  WHEN 'approved' THEN e.status = 'approved' AND (e.expires_at IS NULL OR e.expires_at > LOCALTIMESTAMP) "
              "  WHEN 'expired'  THEN e.status = 'approved' AND e.expires_at <= LOCALTIMESTAMP "
              "  ELSE e.status = %(st)s END ")
-    params = {"list": list_name, "st": status, "lim": BLOCKLIST_PAGE_SIZE,
+    params = {"list": list_name, "st": status, "auto": auto, "lim": BLOCKLIST_PAGE_SIZE,
               "off": (page - 1) * BLOCKLIST_PAGE_SIZE}
     with db(readonly=True) as conn:
         s = {r["key"]: r["value"] for r in conn.execute(
@@ -2983,7 +3159,7 @@ def blocklists_page():
     total = sum(counts.get(l, {}).get("candidate", 0) for l in BLOCKLISTS)
     return render_template("blocklists.html", settings=s, counts=counts, published=published, queue=queue,
                            today=today, prompt=prompt, runs=runs, rows=rows, files=files, lists=BLOCKLISTS,
-                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added,
+                           statuses=BLOCKLIST_STATUSES, list_name=list_name, status=status, added=added, auto=auto,
                            pending_total=total, page_size=BLOCKLIST_PAGE_SIZE, page=page, matching=matching,
                            pages=max(1, -(-matching // BLOCKLIST_PAGE_SIZE)))
 

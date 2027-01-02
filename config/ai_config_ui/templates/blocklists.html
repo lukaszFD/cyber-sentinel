@@ -4,7 +4,6 @@
 <div class="head-row">
   <h1>Own blocklists</h1>
   <div class="row-actions">
-    <a class="btn ghost" href="{{ url_for('blocklist_patterns_page') }}">Name patterns →</a>
     <a class="btn ghost" href="{{ url_for('blocklist_prompt_page') }}">Classifier prompt →</a>
   </div>
 </div>
@@ -47,6 +46,7 @@
     <h2>{{ list_name or 'All lists' }} · {{ {'candidate': 'waiting for review', 'approved': 'published', 'expired': 'expired', 'rejected': 'rejected'}[status] }}</h2>
     <div class="row-actions">
       {% for st in statuses %}<a class="btn small {{ 'primary' if st == status else 'ghost' }}" href="{{ url_for('blocklists_page', list=list_name or None, status=st) }}">{{ st }}</a>{% endfor %}
+      {% if status in ('approved', 'rejected') %}<a class="btn small {{ 'primary' if auto else 'ghost' }}" href="{{ url_for('blocklists_page', list=list_name or None, status=status, by=None if auto else 'auto') }}">by: auto</a>{% endif %}
       <a class="btn small ghost" href="{{ url_for('blocklists_page', status=status) }}">all lists</a>
     </div>
   </div>
@@ -55,7 +55,7 @@
   {% if status == 'rejected' %}<p class="muted small">Rejected domains stay here so they are not proposed or synced again. Approve one to publish it after all; if its old expiry has passed, it gets a new one of <code>blocklist_malicious_ttl_days</code> ({{ settings.blocklist_malicious_ttl_days|num }}) days. A rejected malicious domain may still be on Pi-hole's own denylist — remove it there (Domains → Denylist) if it was a false positive.</p>{% endif %}
   {% if status == 'approved' %}<p class="muted small">A change reaches the pull request with the next daily run (05:20). If the lists then equal the published ones, the open pull request is closed. Removing a malicious domain here does not unblock it in your own Pi-hole: delete it there too (Domains → Denylist).</p>{% endif %}
   {% if status == 'expired' %}<p class="muted small">Approved entries whose expiry has passed; they are no longer published. Renew puts them back for <code>blocklist_malicious_ttl_days</code> ({{ settings.blocklist_malicious_ttl_days|num }}) days from now.</p>{% endif %}
-  <form method="post" action="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page if page > 1 else None) }}">
+  <form method="post" action="{{ url_for('blocklists_page', list=list_name or None, status=status, by='auto' if auto else None, page=page if page > 1 else None) }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <table class="list">
       <thead><tr><th>{% if rows %}<input type="checkbox" data-select-all="id" aria-label="select all on this page" title="Select all on this page">{% endif %}</th><th>Domain</th><th>List</th><th>AI says</th><th>Queries</th><th>Source</th><th>Expires</th><th>Reviewed</th></tr></thead>
@@ -86,8 +86,8 @@
     {% if pages > 1 %}
     <div class="row-actions pager">
       <span class="muted small">{{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows|length }} of {{ matching }} · page {{ page }} / {{ pages }}</span>
-      {% if page > 1 %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page - 1 if page > 2 else None) }}">← Previous</a>{% endif %}
-      {% if page < pages %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, page=page + 1) }}">Next →</a>{% endif %}
+      {% if page > 1 %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, by='auto' if auto else None, page=page - 1 if page > 2 else None) }}">← Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn small ghost" href="{{ url_for('blocklists_page', list=list_name or None, status=status, by='auto' if auto else None, page=page + 1) }}">Next →</a>{% endif %}
     </div>
     {% endif %}
     {% if rows %}

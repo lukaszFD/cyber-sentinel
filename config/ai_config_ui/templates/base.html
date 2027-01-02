@@ -26,8 +26,9 @@
     {% for group, items in NAV_GROUPS %}
       <div class="nav-group">
         <div class="nav-group-title">{{ group }}</div>
-        {% for ep, label, prefixes in items %}
-          {% set active = nav_active(ep, prefixes) %}
+        {% for label, tabs in items %}
+          {% set ep = tabs[0][1] %}
+          {% set active = nav_active(tabs) %}
           {% set conflicts = settings_conflict_count() if ep == 'settings_page' else 0 %}
           <a class="nav-item{{ ' active' if active }}" href="{{ url_for(ep) }}"{% if active %} aria-current="page"{% endif %}>{{ label }}{% if conflicts %} <span class="nav-badge" title="{{ conflicts }} setting conflict{{ 's' if conflicts > 1 }} — open Pipeline settings">{{ conflicts }}</span>{% endif %}</a>
         {% endfor %}
@@ -41,6 +42,11 @@
     </form>
   </nav>
   <main class="content {% block main_class %}page{% endblock %}">
+    {% for group, items in NAV_GROUPS %}{% for label, tabs in items if tabs|length > 1 and nav_active(tabs) %}
+    <nav class="tabs" aria-label="{{ label }}">
+      {% for tab, ep, more in tabs %}<a class="tab{{ ' active' if nav_active(tabs) == ep }}" href="{{ url_for(ep) }}"{% if nav_active(tabs) == ep %} aria-current="page"{% endif %}>{{ tab }}</a>{% endfor %}
+    </nav>
+    {% endfor %}{% endfor %}
     {{ flashes() }}
     {% block content %}{% endblock %}
   </main>

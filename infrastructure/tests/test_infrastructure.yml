@@ -15,6 +15,7 @@
 #   H6  that backup also has the configuration of the host itself
 #   V1  Vault open over TLS; V2 its own firewall; V3 opens itself;
 #       V4 its clock follows the host
+#   K1-K3  kernel settings of the host, Vault and ts as in config/sysctl-hardening.conf
 #   T1  tailscale: running, online, subnet route + exit node approved
 #   T2  from ts: the DNS server answers; ip_forward on
 # ============================================================
@@ -192,6 +193,23 @@
               and t_fwd.stdout | default('') | trim == '1',
           } }}
 
+- name: Test — kernel settings
+  hosts: "{{ incus_host }}:vault_vm:ts_vm"
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    # Prints every setting that differs. rp_filter may also be 2 (loose).
+    - name: Compare with config/sysctl-hardening.conf
+      ansible.builtin.shell: |
+        while IFS='= ' read -r k v; do
+          case "$k" in [a-z]*) c=$(sysctl -n "$k"); [ "$c" = "$v" ] || [ "${k##*.}$c" = rp_filter2 ] || echo "$k=$c" ;; esac
+        done <<'LIST'
+        {{ lookup('file', playbook_dir ~ '/../../config/sysctl-hardening.conf') | indent(4) }}
+        LIST
+      register: t_kernel
+      changed_when: false
+
 - name: Test — result
   hosts: localhost
   gather_facts: false
@@ -199,7 +217,10 @@
     all_results: >-
       {{ (hostvars[incus_host].t_host | default({'H* host unreachable': false}))
          | combine(hostvars['vault_vm'].t_vault_results | default({'V* vault unreachable': false}))
-         | combine(hostvars['ts_vm'].t_ts_results | default({'T* ts unreachable': false})) }}
+         | combine(hostvars['ts_vm'].t_ts_results | default({'T* ts unreachable': false}))
+         | combine({'K1 kernel settings of ' ~ incus_host: hostvars[incus_host].t_kernel.stdout | default('?') == '',
+                    'K2 kernel settings of vault': hostvars['vault_vm'].t_kernel.stdout | default('?') == '',
+                    'K3 kernel settings of ts': hostvars['ts_vm'].t_kernel.stdout | default('?') == ''}) }}
   tasks:
     - name: Report
       ansible.builtin.debug:

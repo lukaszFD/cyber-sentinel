@@ -28,8 +28,8 @@ flowchart TD
 
 1. **Load configuration** — one query reads all `ai_settings`, the threat scale and the active prompt. Every threshold below comes from there and is edited in the AI Config UI.
 2. **Pick observable** — `claim_next_observable()` returns the next row of `v_pending_observables`, or nothing when the VirusTotal budget is used up. Private IPs, allow-listed domains, domains only [excluded devices](database.md#schema-cyber_sentinel_ai) ask for and pairs analysed in the last `cache_ttl_days` are already filtered out.
-3. **VirusTotal** — VirusTotal checks the IP; the HTTP status goes into `api_call_log` right away. A failed lookup (quota, auth, server error) is never scored as clean: the run fails and the observable is retried later. The request is not retried inside the run, so one claim is exactly one VirusTotal call.
-4. **Shodan and the gate** — every IP is also looked up in Shodan InternetDB (switch `shodan_internetdb_enabled`): open ports, software, known CVEs, tags and the hostnames Shodan saw on the IP. Free, no API key, no quota; weekly snapshot, non-commercial use only. It is context for the AI agent and the e-mail and does not change the rule score. Below `vt_gate_min_malicious` detections the observable is then scored by rules only and stored as clean: no further API calls, no AI tokens, no email.
+3. **Lists and VirusTotal** — the domain is looked up in the [lists of bad domains](#lists-of-bad-domains), then VirusTotal checks the IP; the HTTP status goes into `api_call_log` right away. A failed lookup (quota, auth, server error) is never scored as clean: the run fails and the observable is retried later. The request is not retried inside the run, so one claim is exactly one VirusTotal call.
+4. **Shodan and the gate** — every IP is also looked up in Shodan InternetDB (switch `shodan_internetdb_enabled`): open ports, software, known CVEs, tags and the hostnames Shodan saw on the IP. Free, no API key, no quota; weekly snapshot, non-commercial use only. It is context for the AI agent and the e-mail and does not change the rule score. Below `vt_gate_min_malicious` detections, and when no list has the domain, the observable is then scored by rules only and stored as clean: no further API calls, no AI tokens, no email.
 5. **Enrich** — VirusTotal's report about the domain itself (switch `vt_domain_lookup_enabled`), ThreatFox (by IP), URLhaus (by domain) and two urlscan.io searches (switch `urlscan_search_enabled`, scans younger than `urlscan_search_days`): earlier scans of the domain's page (title, HTTP status, TLS issuer and certificate age, urlscan's verdict) and other sites urlscan saw on the same IP (malicious ones first). urlscan.io is only searched, nothing is submitted. From urlscan.io only the number of other sites on the IP matters for the score ([shared servers](#shared-servers)).
 6. **Rule score** — `compute_threat_score()` in PostgreSQL turns the results into a score 1–5 with a step-by-step trace.
 7. **AI agent** — reviews the evidence and the rule score (details below).
@@ -43,10 +43,10 @@ flowchart TD
 | Step | Rule |
 |---|---|
 | 1 | VirusTotal detections → CLEAN / LOW / MEDIUM / HIGH (`vt_low_max`, `vt_medium_max`); trusted infrastructure with ≤ `vt_big_player_noise_max` detections is CLEAN |
-| 2 | ThreatFox → CLEAN (not listed), MEDIUM (listed), HIGH (listed and seen in the last `tf_active_days`) |
+| 2 | ThreatFox → CLEAN (not listed), MEDIUM (listed), HIGH (listed and seen in the last `tf_active_days`). That is about the IP; a [list of bad domains](#lists-of-bad-domains) adds its own LOW / MEDIUM / HIGH for the domain |
 | 3 | Combine: active ThreatFox IOC with a malware family or ≥ `tf_active_vt_min` detections → 5; any HIGH or hits in both → 4; MEDIUM → 3; LOW → 2; else 1 |
 | 4 | URLhaus: +1 when the base is ≥ 3 and the domain has online malicious URLs |
-| 5 | Trusted infrastructure without a ThreatFox malware family is capped at 2 |
+| 5 | Trusted infrastructure without a ThreatFox malware family is capped at 2. When a list has the domain as MEDIUM or HIGH, only a trusted domain name counts, not the provider of the server |
 | 6 | A clean domain on a shared server is capped at 2 ([below](#shared-servers)) |
 
 In step 1 the detections are the higher of two numbers: engines that flag the IP and engines that flag the domain.
@@ -60,9 +60,28 @@ The score is capped at 2 when all of these hold:
 - VirusTotal knows the domain and no engine flags it;
 - the IP is shared: urlscan.io saw at least `shared_ip_min_sites` (10) other sites on it, or the domain belongs to a platform in `domain_allowlist_exclusions`;
 - the IP has at most `vt_medium_max` detections;
-- ThreatFox, URLhaus and urlscan.io have nothing against it.
+- ThreatFox, URLhaus, urlscan.io and the lists of bad domains have nothing against it.
 
 If the domain was not checked (no budget, an error, unknown to VirusTotal), the cap does not apply.
+
+### Lists of bad domains
+
+What is known about the name itself counts from the first step, even when the server looks clean. *Retro Hunt* loads two lists once a day into `cyber_sentinel_ai.domain_list_entries`, and `domain_list_lookup()` looks every domain up there before VirusTotal is asked. A listed domain always gets the full analysis.
+
+| Listed | Level | Score, if nothing else is found |
+|---|---|---|
+| the domain or a parent of it, confidence ≥ `domain_list_min_confidence` (75) | HIGH | 4, and the domain may be [blocked](#actions) |
+| the same with less confidence | MEDIUM | 3 |
+| only a page on exactly this host | LOW | 2 |
+
+An entry for a shared platform (`domain_allowlist_exclusions`), or for one page of it, is ignored: it says nothing about the other sites there. `domain_lists_enabled = 0` switches the lists off.
+
+| Source | What is loaded | Kept |
+|---|---|---|
+| ThreatFox | domains and links added in the last 7 days | 180 days, as at ThreatFox |
+| URLhaus | the newest 1000 links, if online, always as single pages | 7 days |
+
+Both belong to abuse.ch and are free for non-commercial use under its [terms](https://abuse.ch/terms-of-use/); commercial use may need a subscription.
 
 ## AI Agent
 
@@ -92,8 +111,7 @@ Every verdict is recorded in `verdict_audit`: rule score, final score, the model
 **Pi-hole auto-block** — the domain is added to Pi-hole's exact denylist when all of these hold:
 
 - `pihole_block_enabled = 1`,
-- VirusTotal answered and detections ≥ `pihole_block_min_vt_malicious`,
-- the IP is not trusted infrastructure,
+- VirusTotal answered, detections ≥ `pihole_block_min_vt_malicious`, and the IP is not trusted infrastructure; or a [list of bad domains](#lists-of-bad-domains) has the domain as HIGH and nobody has unblocked it before,
 - the final score, after the AI, is ≥ `pihole_block_min_score` (default 3; 1 = the detections alone decide).
 
 A domain that only the last rule kept off the denylist is written to `pihole_block_log` as `skipped_score` with its final score. It does not reach the public malicious list either.
@@ -124,11 +142,34 @@ A domain is often recognised as malicious only days after a device asked for it.
 - Left out: allow-listed domains, [excluded devices](database.md#schema-cyber_sentinel_ai), entries with a confidence below `retro_hunt_min_confidence` (75).
 - `retro_hunt_days` (90) limits how far back it looks. `retro_hunt_enabled = 0` switches it off.
 
-The page *Retro hunt* lists each match with the devices, the time of the queries and whether Pi-hole had blocked them. A new match is e-mailed once. Nothing is blocked and no verdict changes.
+The page *Retro hunt, Engram → Retro hunt* lists each match with the devices, the time of the queries and whether Pi-hole had blocked them. A new match is e-mailed once. Nothing is blocked and no verdict changes.
+
+## Engram report
+
+[Sentinel Engram](https://github.com/lukaszFD/sentinel-engram), a separate project, keeps the long history of domains, addresses and blocklists. Its VM is started by hand, about once a week. After its sync it hands in what fixed rules found there and can be switched off again. *Engram Review* makes one report of it:
+
+| Rule | Finds |
+|---|---|
+| `neighbour` | a domain asked for at home that shares an address with a malicious one; not counted at the big providers and for allow-listed domains |
+| `listed_later` | a domain that malware lists added after it was asked for |
+| `verdict_gap` | a domain with a harmless verdict that malware lists name |
+| `idle_list` | a list against ads or tracking that covers nothing at home that no other list covers |
+
+- One request to Gemini groups up to 30 findings and proposes up to 5 actions. Only names with an AI verdict or from a public list are sent, the others as `domain-7` ([data sent](ai-models.md#data-sent-to-gemini)).
+- The page *Retro hunt, Engram → Engram* and one e-mail show the report. **Accept and Dismiss only record the decision:** nothing is blocked, unblocked or changed.
+- A finding is reported once. Without a usable answer the question is asked again after an hour, three times at most; then the report only lists the findings.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `engram_report_enabled` | 1 | 0 = no reports |
+| `engram_ai_enabled` | 1 | 0 = a report without AI, nothing is sent to Gemini |
+| `engram_report_min_days` | 6 | at most one report in this many days |
+
+n8n has no connection to Engram. Engram may only call `engram_inbox.engram_submit()`; why: [ADR 0005](adr/0005-engram-hands-in-its-findings.md). To switch it on, add `vault_engram_db_password` to the `vault.yml` of the host (`ansible/tools/vault_add_secret.sh`), run 04.3 and give the same value to Sentinel Engram. Test: `ansible/tools/test_engram_review.sh dev`.
 
 ## Verdict review
 
-Whether a prompt is good cannot be read from its own verdicts. On the panel's *Review verdicts* page a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
+Whether a prompt is good cannot be read from its own verdicts. On the panel's page *Verdicts → Review* a person gives the score a domain should have got, says if the explanation is good and if it states facts that are not in the evidence. Cases where Deep Recon disagrees come first, then scores the AI changed, then a random sample.
 
 For each prompt version the page shows how often the score was exact, how far the AI and the rules alone were from the label, and how often the AI made the score better or worse. A label changes no verdict. It is kept in `cyber_sentinel_dw.verdict_review` and stays when the verdict is reset.
 
@@ -136,7 +177,7 @@ For each prompt version the page shows how often the score was exact, how far th
 
 ## Prompt tests
 
-Reviews need verdicts, and verdicts need time. A new prompt can be tested before that: the panel's *Prompt tests* page asks the AI about cases whose right answer is known, with one version of the main prompt or with two side by side.
+Reviews need verdicts, and verdicts need time. A new prompt can be tested before that: the panel's page *Prompts → Tests* asks the AI about cases whose right answer is known, with one version of the main prompt or with two side by side.
 
 | Cases | What they are |
 |---|---|
@@ -154,7 +195,7 @@ The cases are in `config/postgres/db_prompt_eval.sql`. `ansible/tools/test_ai_ev
 
 *Preview the effect* on the settings page scores the last 1000 checked domains again with the values in the form and shows both results: domains per score, how many would go to the AI, by e-mail or into Pi-hole, and an estimate of the VirusTotal calls a day. It asks no outside service and saves nothing. Domains that never had a deep analysis are counted separately, because ThreatFox and the others were not asked then.
 
-*Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
+*Pipeline settings → Saved settings* in the panel has three presets (VirusTotal budget saver, Balanced, Vigilant) and snapshots of all settings with a note. Both show first what would change, go through the same checks as a normal save and leave one line for each setting in the change log.
 
 ## Deep Recon
 
@@ -195,7 +236,7 @@ flowchart TD
 
 ## Workflows
 
-Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
+Twelve workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -207,7 +248,8 @@ Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
-| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later |
+| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later and loads the [lists of bad domains](#lists-of-bad-domains) |
+| Engram Review | every 10 minutes | [reports](#engram-report) what Sentinel Engram found, if it handed in anything |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -242,6 +284,7 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
     | `deep_recon` | RDAP, crt.sh, urlscan.io (search, scan, every poll of the result, DOM), Gemini |
     | `blocklist_candidates` | Gemini (one row per batch) |
     | `prompt_eval` | Gemini (one row per question) |
+    | `engram_review` | Gemini (one row per question) |
     | `simulator` | VirusTotal, abuse.ch |
     | `monitor` | VirusTotal quota (`virustotal_quota` — free, does not count against the quota) |
 
@@ -261,6 +304,7 @@ Failure Guard sees runs that fail. What simply stops produces no error, so the *
 | Statistics | the nightly load of that day is missing |
 | Certificate | less than 20 days left (the renewal starts at 30) |
 | Certificate renewal, Database backup | no success for 3 days |
+| Restart of machine | a machine has waited longer than 7 days for a restart after a security update, or has not answered for 3 days |
 | Refused requests of n8n | `egress` refused a request in the last 24 hours |
 | Requests not logged by n8n | clearly more requests left n8n in 24 hours than its workflows logged |
 | Malicious domain in old DNS queries | [Retro hunt](#retro-hunt) found a new match |

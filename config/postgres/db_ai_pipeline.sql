@@ -57,6 +57,7 @@
 --   recon_prompt_templates  versioned system prompt of the Deep Recon analyst
 --   v_pending_recon         work queue read by the Deep Recon workflow
 --   ops_settings / workflow_failure_alerts   Failure Guard (Section 10)
+--   workflow_heartbeat      last start of the main workflow (#233)
 --
 -- PROMPT PLACEHOLDERS use [[NAME]] on purpose: Jinja2 (Ansible) would
 -- consume double curly braces.
@@ -401,6 +402,7 @@ RETURNS JSONB
 LANGUAGE sql STABLE AS $$
 SELECT jsonb_build_object(
     'fqdn',                    p_fqdn,
+    'list_level',              COALESCE(p_evidence#>>'{lists,level}', 'none'),
     'vt_status',               p_evidence#>>'{virustotal,status}',
     'vt_malicious',            COALESCE((p_evidence#>>'{virustotal,malicious}')::int, 0),
     'vt_as_owner',             p_evidence#>>'{virustotal,as_owner}',
@@ -454,6 +456,10 @@ c_low_max    INT := cyber_sentinel_ai.setting('vt_low_max');
     v_uh_status  TEXT    := COALESCE(p->>'uh_status', 'not_checked');
     v_uh_active  BOOLEAN := COALESCE((p->>'uh_urls_online')::int, 0) > 0;
 
+    -- Lists of bad domains (#238): none, low, medium, high.
+    v_list       TEXT    := COALESCE(p->>'list_level', 'none');
+    v_big_name   BOOLEAN := cyber_sentinel_ai.is_trusted_infrastructure(NULL, p->>'fqdn');
+
     v_vt_level   TEXT;
     v_tf_level   TEXT;
     v_base       INT;
@@ -504,20 +510,24 @@ ELSE
         v_trace := v_trace || 'Step 2: ThreatFox listed, not active -> MEDIUM'::text;
 END IF;
 
+    IF v_list <> 'none' THEN
+        v_trace := v_trace || format('Step 2: a list of bad domains has the domain -> %s', upper(v_list));
+    END IF;
+
     -- Step 3: combine (highest rule first)
     IF v_tf_active AND (v_mal >= c_tf_vt_min OR v_tf_family) THEN
         v_base := 5;
         v_trace := v_trace || format('Step 3: ThreatFox active and (VirusTotal >= %s or malware family identified) -> base 5', c_tf_vt_min);
-    ELSIF v_vt_level = 'HIGH' OR v_tf_level = 'HIGH' THEN
+    ELSIF v_vt_level = 'HIGH' OR v_tf_level = 'HIGH' OR v_list = 'high' THEN
         v_base := 4;
         v_trace := v_trace || 'Step 3: a source is HIGH -> base 4'::text;
     ELSIF v_vt_level <> 'CLEAN' AND v_tf_level <> 'CLEAN' THEN
         v_base := 4;
         v_trace := v_trace || 'Step 3: both sources have hits -> base 4'::text;
-    ELSIF 'MEDIUM' IN (v_vt_level, v_tf_level) THEN
+    ELSIF 'MEDIUM' IN (v_vt_level, v_tf_level, upper(v_list)) THEN
         v_base := 3;
         v_trace := v_trace || 'Step 3: one MEDIUM, other CLEAN -> base 3'::text;
-    ELSIF 'LOW' IN (v_vt_level, v_tf_level) THEN
+    ELSIF 'LOW' IN (v_vt_level, v_tf_level, upper(v_list)) THEN
         v_base := 2;
         v_trace := v_trace || 'Step 3: one LOW, other CLEAN -> base 2'::text;
 ELSE
@@ -541,8 +551,9 @@ ELSE
             END);
 END IF;
 
-    -- Step 5: trusted-infrastructure cap
-    IF v_big AND NOT v_tf_family AND v_score > 2 THEN
+    -- Step 5: trusted-infrastructure cap. It is about the server; a list entry
+    -- is about the domain, so then only a trusted domain name counts.
+    IF v_big AND NOT v_tf_family AND v_score > 2 AND (v_big_name OR v_list NOT IN ('medium', 'high')) THEN
         v_score := 2;
         v_cap := TRUE;
         v_trace := v_trace || 'Step 5: trusted infrastructure without a ThreatFox malware family -> capped at 2'::text;
@@ -554,7 +565,7 @@ END IF;
     -- share the IP: the detections are about a neighbour. Only up to the MEDIUM
     -- level, and only when no other source has anything against the domain.
     IF v_score > 2 AND v_shared AND v_dom_known AND v_dom_mal = 0 AND v_ip_mal <= c_medium_max
-       AND NOT v_tf_listed AND NOT v_uh_active
+       AND NOT v_tf_listed AND NOT v_uh_active AND v_list = 'none'
        AND COALESCE((p->>'urlscan_malicious_scans')::int, 0) = 0 THEN
         v_score := 2;
         v_shared_cap := TRUE;
@@ -574,6 +585,8 @@ RETURN jsonb_build_object(
         'urlhaus_bonus_applied',  v_uh_bonus,
         'trusted_cap_applied',    v_cap,
         'shared_ip_cap_applied',  v_shared_cap,
+        -- The name alone is reason enough to block (with pihole_block_min_score).
+        'list_block',             v_list = 'high' AND NOT v_big_name,
         'trace',                  to_jsonb(v_trace)
        );
 END
@@ -1292,6 +1305,15 @@ SELECT GREATEST(u.local_today, COALESCE(vt.used_today, 0))::int                 
        vt.checked_at                                                                    AS provider_checked_at
 FROM t CROSS JOIN used u LEFT JOIN vt ON TRUE;
 
+-- When the main workflow last asked for work (#233). It asks once a minute,
+-- also when the queue is empty or the budget is used up, so an old time means
+-- that the workflow is switched off or fails before this step.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.workflow_heartbeat (
+    workflow    VARCHAR(20) PRIMARY KEY,
+    last_run_at TIMESTAMPTZ NOT NULL
+);
+GRANT SELECT, INSERT, UPDATE ON cyber_sentinel_ai.workflow_heartbeat TO "{{ postgres_user }}";
+
 -- Returns 0 or 1 row with the columns of v_pending_observables. The
 -- advisory lock serialises overlapping runs (and api_claim()), so the
 -- budget check and the claim are atomic.
@@ -1304,6 +1326,9 @@ DECLARE
     obs cyber_sentinel_ai.v_pending_observables;
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('cyber_sentinel_ai.claim_next_observable'));
+
+    INSERT INTO cyber_sentinel_ai.workflow_heartbeat (workflow, last_run_at) VALUES ('main', now())
+    ON CONFLICT (workflow) DO UPDATE SET last_run_at = EXCLUDED.last_run_at;
 
     SELECT * INTO b FROM cyber_sentinel_ai.v_vt_budget;
     IF b.used_last_minute >= b.per_minute_limit OR b.remaining_today <= b.reserve THEN
@@ -2025,7 +2050,7 @@ WITH seed (host, methods, paths, purpose) AS (VALUES
     -- egress_rules: begin
     ('www.virustotal.com',                '{GET}',            '{/api/v3/}',                         'VirusTotal: reputation of domains and addresses'),
     ('threatfox-api.abuse.ch',            '{POST}',           '{/api/v1/}',                         'ThreatFox: known malware addresses'),
-    ('urlhaus-api.abuse.ch',              '{POST}',           '{/v1/}',                             'URLhaus: malware links'),
+    ('urlhaus-api.abuse.ch',              '{GET,POST}',       '{/v1/}',                             'URLhaus: malware links'),
     ('mb-api.abuse.ch',                   '{POST}',           '{/api/v1/}',                         'MalwareBazaar: malware files'),
     ('internetdb.shodan.io',              '{GET}',            '{/}',                                'Shodan InternetDB: open ports of an address'),
     ('urlscan.io',                        '{GET,POST}',       '{/api/v1/,/dom/}',                   'urlscan.io: scans of web pages'),
