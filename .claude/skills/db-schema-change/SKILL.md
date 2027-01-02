@@ -11,7 +11,7 @@ Rendered by Ansible (Jinja2: `{{ postgres_user }}`, `{{ ai_config_db_user }}`, `
 
 Playbook `04_3_db_postgres.yml`, in this order:
 
-1. `db_deployment.sql` — schema `cyber_sentinel` (CTI tables, dictionaries, views).
+1. `db_deployment.sql` — schema `cyber_sentinel` (CTI tables, dictionaries, views). Then `db_dns_log_role.sql` — the login of `dns_log_processor`.
 2. `db_partitioning_retention.sql` — partitions + pg_cron retention; every partitioned table is listed in `partitioned_tables()`.
 3. `db_ai_pipeline.sql` — schema `cyber_sentinel_ai` (settings, prompts, queue, budget, Deep Recon).
 4. `db_blocklists.sql` — own blocklists (entries, AI queue, render, publish log).

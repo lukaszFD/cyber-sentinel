@@ -4,7 +4,7 @@
 # ============================================================
 #   ansible/tools/test_health_alerts.sh dev
 #
-#   A1–A7  the rules (test_health_alerts.sql, rolled back)
+#   A1–A7, A9–A11  the rules (test_health_alerts.sql, rolled back)
 #   A8     the host jobs report to host_status: a row per certificate and
 #          one for the renewal, all less than 2 days old
 #   B1     the deployed workflow builds the e-mail for a job that stopped:
@@ -18,7 +18,7 @@ set -uo pipefail
 . "$(dirname "$0")/_dev_env.sh"
 db() { ssh -o BatchMode=yes "$DEV_APP" 'docker exec -i postgres_db psql -U postgres -d cyber_intelligence -XAtq' 2>&1; }
 out=$(db < "$(dirname "$0")/test_health_alerts.sql"); echo "$out"
-passed=$(grep -c '^A[1-7] PASS' <<<"$out")
+passed=$(grep -cE '^A([1-79]|10|11) PASS' <<<"$out")
 r=$(db <<<"SELECT count(*) FILTER (WHERE name LIKE 'tls:%' AND expires_at > now()) || ' certificates, renewal ' || COALESCE(bool_or(name = 'tls_renew' AND ok_at > now() - interval '2 days'), false) FROM cyber_sentinel_ai.host_status WHERE reported_at > now() - interval '2 days';")
 if [ "$r" = "4 certificates, renewal true" ]; then echo "A8 PASS  host_status: $r"; passed=$((passed+1)); else echo "A8 FAIL  host_status: $r"; fi
 
@@ -70,5 +70,5 @@ line=$(grep '^RUN1' <<<"$runs")
 if grep -q 'rc=0 "subject": "Cyber Sentinel: check .*test_job.*rows= test_job .*Last success' <<<"$line"; then echo "B1 PASS  $line"; passed=$((passed+1)); else echo "B1 FAIL  $line"; fi
 line=$(grep '^RUN2' <<<"$runs")
 if [ "$line" = "RUN2 rc=0  rows=" ]; then echo "B2 PASS  no e-mail"; passed=$((passed+1)); else echo "B2 FAIL  $line"; fi
-echo "$([ "$passed" = 10 ] && echo PASS || echo FAIL): $((10-passed)) failed check(s)"
-exit $((10-passed))
+echo "$([ "$passed" = 13 ] && echo PASS || echo FAIL): $((13-passed)) failed check(s)"
+exit $((13-passed))

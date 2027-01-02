@@ -8,12 +8,12 @@
       "id": "a1feef9e-3212-5e56-aaac-ebe640ad3596",
       "position": [
         -300,
-        -340
+        -420
       ],
       "parameters": {
         "width": 760,
-        "height": 260,
-        "content": "# Cyber Sentinel — Retro Hunt (#210)\n\nOnce a day (04:40): the ThreatFox entries of the last 7 days are looked up in the DNS queries that are already stored. It finds devices that asked for a domain **before** it was known to be malicious.\n\nOne request, no AI, no VirusTotal, nothing is blocked. New matches go into the e-mail of *API Usage Monitor* and to the page *Retro hunt*. Switch: `retro_hunt_enabled`."
+        "height": 340,
+        "content": "# Cyber Sentinel — Retro Hunt (#210)\n\nOnce a day (04:40): the ThreatFox entries of the last 7 days are looked up in the DNS queries that are already stored. It finds devices that asked for a domain **before** it was known to be malicious.\n\nThe same entries and the URLhaus list go into `domain_list_entries` (#238), where the main workflow looks every domain up first. Switch: `domain_lists_enabled`.\n\nTwo requests, no AI, no VirusTotal, nothing is blocked. New matches go into the e-mail of *API Usage Monitor* and to the page *Retro hunt*. Switch: `retro_hunt_enabled`."
       }
     },
     {
@@ -50,7 +50,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "-- No row (switch off) = the run ends.\nSELECT 1 AS go WHERE cyber_sentinel_ai.setting('retro_hunt_enabled') = 1;",
+        "query": "-- No row (both switches off) = the run ends.\nSELECT 1 AS go WHERE cyber_sentinel_ai.setting('retro_hunt_enabled') = 1 OR cyber_sentinel_ai.setting('domain_lists_enabled') = 1;",
         "options": {}
       },
       "name": "Switched on?",
@@ -177,7 +177,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "-- New matches only; retro_hits keeps them all.\nSELECT * FROM cyber_sentinel_ai.retro_hunt($1::jsonb);",
+        "query": "-- New matches only; retro_hits keeps them all.\nSELECT * FROM cyber_sentinel_ai.retro_hunt(CASE WHEN cyber_sentinel_ai.setting('retro_hunt_enabled') = 1 THEN $1::jsonb ELSE '[]'::jsonb END);",
         "options": {
           "queryReplacement": "={{ [ JSON.stringify($json.iocs) ] }}"
         }
@@ -196,6 +196,134 @@
         }
       },
       "id": "f3954010-e289-57b4-a27a-0111f925042d"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ThreatFox drops an entry after 6 months, so it stays that long here.\nSELECT cyber_sentinel_ai.domain_list_load('threatfox', $1::jsonb, 180) AS stored WHERE cyber_sentinel_ai.setting('domain_lists_enabled') = 1;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.iocs) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1380,
+        240
+      ],
+      "id": "a1ae2bb6-afc0-5925-b579-5588c70cf191",
+      "name": "Store ThreatFox list",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Auth-Key",
+              "value": "={{ $('Abuse API TOKEN').first().json.data?.token ?? '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Newest links at URLhaus",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        240
+      ],
+      "id": "f156d9ed-c27c-5514-95b3-6ea5cd306be7",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hosts of online links\n// The newest 1000 links; the full export (10 MB) is too much for n8n's memory.\n// Only links that are online count. They are single pages, so an entry never\n// stands for the whole domain. IP addresses are left out.\n// Mode: Run Once for All Items.\n\nconst res = $input.first().json;\nlet body = res.body;\nif (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }\nconst calls = [{ provider: 'abusech', caller: 'retro_hunt', endpoint: 'urlhaus_recent', http_status: res.statusCode ?? null }];\nconst usable = res.statusCode === 200 && body?.query_status === 'ok' && Array.isArray(body.urls);\nconst hosts = new Map();\nfor (const u of usable ? body.urls : []) {\n  const host = String(u.host ?? '').toLowerCase();\n  if (u.url_status !== 'online' || !/[a-z]/.test(host) || !host.includes('.') || host.includes(':') || hosts.has(host)) continue;\n  hosts.set(host, { host, whole_host: false, malware: Array.isArray(u.tags) ? u.tags.slice(0, 3).join(', ') || null : null,\n                    threat_type: u.threat ?? null, confidence: null, first_seen: u.date_added ?? null });\n}\nreturn [{ json: { entries: [...hosts.values()], calls, problem: usable ? null : `URLhaus gave no usable answer (HTTP ${res.statusCode ?? 'none'}, ${body?.query_status ?? 'no status'})` } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        240
+      ],
+      "id": "1ba3d6c5-f75a-5233-a652-84c25e5f0e76",
+      "name": "Hosts of online links"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Usage counters (API usage page, alerts). Never stops the run.\nSELECT cyber_sentinel_ai.api_calls_record($1::jsonb) AS logged;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.calls) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2100,
+        240
+      ],
+      "id": "81d30757-9f1a-5c4b-9efc-13ba93afc5d4",
+      "name": "Log URLhaus call",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Usable URLhaus answer?\n// Mode: Run Once for All Items.\nconst r = $('Hosts of online links').first().json;\nif (r.problem) throw new Error(r.problem);\nreturn [{ json: { entries: r.entries } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        240
+      ],
+      "id": "84f30b3e-8b8c-55b9-af60-cf9e35d45179",
+      "name": "Usable URLhaus answer?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Past the gate URLhaus is asked again, so an entry that went offline does no harm.\nSELECT cyber_sentinel_ai.domain_list_load('urlhaus', $1::jsonb, 7) AS stored;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.entries) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2580,
+        240
+      ],
+      "id": "d11987b5-72d7-51bd-a144-0c03d3a1635b",
+      "name": "Store URLhaus list",
+      "credentials": {
+        "postgres": {
+          "id": "kin1B7xj2oBNB0Mj",
+          "name": "Postgres account"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -262,6 +390,11 @@
             "node": "Search old queries",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Store ThreatFox list",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -282,6 +415,61 @@
         [
           {
             "node": "Switched on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store ThreatFox list": {
+      "main": [
+        [
+          {
+            "node": "Newest links at URLhaus",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hosts of online links": {
+      "main": [
+        [
+          {
+            "node": "Log URLhaus call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log URLhaus call": {
+      "main": [
+        [
+          {
+            "node": "Usable URLhaus answer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usable URLhaus answer?": {
+      "main": [
+        [
+          {
+            "node": "Store URLhaus list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newest links at URLhaus": {
+      "main": [
+        [
+          {
+            "node": "Hosts of online links",
             "type": "main",
             "index": 0
           }

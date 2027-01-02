@@ -124,7 +124,7 @@ deployment_user: "{{ ansible_user }}"
 # ------------------------------------------------------------
 # [VARS.DATABASES] Postgres connection identity
 # ------------------------------------------------------------
-# App role used by n8n and dns_log_processor (created by 04.3,
+# App role used by n8n (created by 04.3,
 # password: vault_postgres_password).
 postgres_user: "hunter"
 
