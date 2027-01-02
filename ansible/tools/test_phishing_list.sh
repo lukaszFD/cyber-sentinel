@@ -70,15 +70,16 @@ code() { docker exec -e NODE_USE_ENV_PROXY=1 n8n-server node -e "fetch('$1').the
 w=$(psql_c -c "SELECT count(*) FROM information_schema.role_table_grants g JOIN pg_roles r ON r.rolname = g.grantee WHERE g.table_name = 'domain_list_entries' AND NOT r.rolsuper AND g.privilege_type IN ('INSERT', 'UPDATE', 'DELETE')")
 is F6 "$(code https://hole.cert.pl/domains/v2/domains.txt) $(code https://hole.cert.pl/domains/v2/domains.json) $w" "200-list 403 0" "list, other address there, roles that may write"
 if [[ "$OPTS" == *--load* ]]; then
-  t=(); for _ in 1 2; do
+  kills() { awk '$1 == "oom_kill" {print $2}' "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' n8n-server).scope/memory.events"; }
+  k=$(kills); start=$(psql_c -c "SELECT now()"); t=(); for _ in 1 2; do
     s=$SECONDS; timeout 240 docker exec -e N8N_RUNNERS_BROKER_PORT=5690 n8n-server n8n execute --id=RetroHunt0000001 >/tmp/t231.log 2>&1 </dev/null; t+=("$((SECONDS - s))s")
   done
   r=$(psql_c -F' ' -c "SELECT count(*), count(*) FILTER (WHERE listed_at > now() - interval '5 minutes') FROM cyber_sentinel_ai.domain_list_entries WHERE source = 'certpl'")
-  c=$(psql_c -c "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE provider = 'certpl' AND outcome = 'ok' AND called_at > now() - interval '10 minutes'")
-  h=$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' n8n-server)
+  c=$(psql_c -c "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE provider = 'certpl' AND outcome = 'ok' AND called_at > '$start'")
+  h="$(docker inspect -f '{{.State.Running}}' n8n-server) $(($(kills) - k))"
   m=$(psql_c -c "SELECT count(*) || ' (not blocked: ' || count(*) FILTER (WHERE queries > blocked) || ')' FROM cyber_sentinel_ai.retro_hits WHERE threat_type = 'warning list of CERT Polska'")
   read -r n late <<<"$r"
-  ok F7 "$([[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 50000 ] && [ "$late" -lt 500 ] && [ "$c" = 2 ] && [ "$h" = 'true false' ] && echo 1)" "stored $n, new in the second run $late, good answers $c, n8n running, out of memory: $h, runs ${t[*]}, matches $m"
+  ok F7 "$([[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 50000 ] && [ "$late" -lt 500 ] && [ "$c" = 2 ] && [ "$h" = "true 0" ] && echo 1)" "stored $n, new in the second run $late, good answers $c, n8n running, processes killed for memory: $h, runs ${t[*]}, matches $m"
   rm -f /tmp/t231.log
 fi
 [ "$failed" = 0 ] && echo "PASS: 0 failed check(s)" || echo "FAIL: $failed failed check(s)"
