@@ -155,6 +155,10 @@
         image: "{{ cs_images.nginx }}"
         state: started
         restart_policy: always
+        log_driver: json-file
+        log_options:            # as in the compose file (#224)
+          max-size: 10m
+          max-file: "3"
         networks:
           - name: cyber-sentinel_internal_network
             ipv4_address: 10.10.10.100

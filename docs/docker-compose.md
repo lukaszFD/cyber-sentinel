@@ -28,7 +28,7 @@ n8n holds the API keys, works with text from strangers and runs code from its wo
 
 Everything else goes through `egress`:
 
-- **Allow-list.** The table `egress_rules` names each host with its methods and the beginning of the path. You see and change it in the AI Config UI on the page *Internet access*; `egress` reads it every 5 seconds. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
+- **Allow-list.** The table `egress_rules` names each host with its methods and the beginning of the path. You see and change it in the AI Config UI on the page *API and internet → Internet access*; `egress` reads it every 5 seconds. Anything else gets HTTP 403 `egress denied` and is never sent. `rdap.org` redirects to the registry of a domain, so the target of such a redirect is allowed for two minutes.
 - **Log.** Each request is a row in `egress_log`: time, method, host, path, status, size. No query string, header or body.
 - **HTTPS is opened.** Path and method are visible only inside TLS, so `egress` has a certificate authority of its own. Its key never leaves the volume `egress_ca`; n8n gets only the certificate (`NODE_EXTRA_CA_CERTS`).
 - **Keys are added here.** n8n does not have the keys of VirusTotal, abuse.ch, urlscan.io, Gemini and GitHub. It sends the text `injected-by-egress`, and `egress` puts the key in its place, each only for its own provider. The keys come from `vault.yml` through `.env`, like those of the AI Config UI. A stolen copy of n8n's data holds no such key; a hijacked workflow can still *use* a provider while it runs.
@@ -58,6 +58,10 @@ Only DNS is published on the host network. Everything with a web UI is reached t
 | `127.0.0.1:8200` | `vault` | Loopback only — used by playbook 06.1 |
 
 All other services have no published ports.
+
+## Logs
+
+`docker logs <container>` keeps at most 30 MB per container (three files of 10 MB); then the oldest lines go. The busiest containers write about 0.3 MB a day in a small home network, so that is several weeks. Recreating a container starts an empty log. Every container has the limit: the compose file sets it with `logging: *logging`, playbook 05 for `nginx-proxy`.
 
 ## Hardening
 

@@ -57,6 +57,7 @@
 --   recon_prompt_templates  versioned system prompt of the Deep Recon analyst
 --   v_pending_recon         work queue read by the Deep Recon workflow
 --   ops_settings / workflow_failure_alerts   Failure Guard (Section 10)
+--   workflow_heartbeat      last start of the main workflow (#233)
 --
 -- PROMPT PLACEHOLDERS use [[NAME]] on purpose: Jinja2 (Ansible) would
 -- consume double curly braces.
@@ -1292,6 +1293,15 @@ SELECT GREATEST(u.local_today, COALESCE(vt.used_today, 0))::int                 
        vt.checked_at                                                                    AS provider_checked_at
 FROM t CROSS JOIN used u LEFT JOIN vt ON TRUE;
 
+-- When the main workflow last asked for work (#233). It asks once a minute,
+-- also when the queue is empty or the budget is used up, so an old time means
+-- that the workflow is switched off or fails before this step.
+CREATE TABLE IF NOT EXISTS cyber_sentinel_ai.workflow_heartbeat (
+    workflow    VARCHAR(20) PRIMARY KEY,
+    last_run_at TIMESTAMPTZ NOT NULL
+);
+GRANT SELECT, INSERT, UPDATE ON cyber_sentinel_ai.workflow_heartbeat TO "{{ postgres_user }}";
+
 -- Returns 0 or 1 row with the columns of v_pending_observables. The
 -- advisory lock serialises overlapping runs (and api_claim()), so the
 -- budget check and the claim are atomic.
@@ -1304,6 +1314,9 @@ DECLARE
     obs cyber_sentinel_ai.v_pending_observables;
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('cyber_sentinel_ai.claim_next_observable'));
+
+    INSERT INTO cyber_sentinel_ai.workflow_heartbeat (workflow, last_run_at) VALUES ('main', now())
+    ON CONFLICT (workflow) DO UPDATE SET last_run_at = EXCLUDED.last_run_at;
 
     SELECT * INTO b FROM cyber_sentinel_ai.v_vt_budget;
     IF b.used_last_minute >= b.per_minute_limit OR b.remaining_today <= b.reserve THEN

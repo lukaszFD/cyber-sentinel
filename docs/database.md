@@ -14,12 +14,13 @@ The SQL lives in [`config/postgres/`](https://github.com/lukaszFD/cyber-sentinel
 | # | File | Playbook | Creates |
 |---|---|---|---|
 | 1 | `db_deployment.sql` | 04.3 | `cyber_sentinel` schema, app role, tables, views |
-| 2 | `db_partitioning_retention.sql` | 04.3 | partitions, retention functions, pg_cron jobs |
-| 3 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
-| 4 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
-| 5 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views, ad-hoc link checks (`adhoc_scans`) |
-| 6 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
-| 7 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
+| 2 | `db_dns_log_role.sql` | 04.3 | login of `dns_log_processor` |
+| 3 | `db_partitioning_retention.sql` | 04.3 | partitions, retention functions, pg_cron jobs |
+| 4 | `db_ai_pipeline.sql` | 04.3 | `cyber_sentinel_ai` schema, scoring, allow-list, work queue, API call log and VirusTotal budget, Deep Recon, Failure Guard |
+| 5 | `db_blocklists.sql` | 04.3 | own blocklists: entries, AI classifications, name patterns, classifier prompt, publish log |
+| 6 | `db_sandbox.sql` | 04.3 | `cyber_sentinel_sandbox` schema, ingest role (no login), check queue, session views, ad-hoc link checks (`adhoc_scans`) |
+| 7 | `db_dw.sql` | 04.3 | `cyber_sentinel_dw` schema, load functions, pg_cron job `dw_load_recent`, one-time 95-day backfill ([04.3.1.9]) |
+| 8 | `db_ai_config_editor.sql` | 04.5 | AI Config UI role, audit log, guard triggers |
 
 **Tested on every pull request.** The *SQL migration test* job in CI (`.github/workflows/ci.yml`) builds the real `postgres_db` image (the pinned base from `images.yml`, with pg_cron preloaded) and renders the six files with test values, as Ansible does. It runs them in this order on a clean database and then a second time on the same database. It also runs the checks from 04.3 and 04.5, and prints the time per file. An SQL error or a statement that cannot run twice fails the pull request. Run it locally with `ansible/tools/test_sql_migration.py` (see its header).
 
@@ -108,7 +109,7 @@ erDiagram
 | `v_pending_observables` | Work queue: new domain + IP pairs, without private IPs, allow-listed domains, queries of excluded devices and pairs analysed in the last `cache_ttl_days`. |
 | `api_call_log` | One row per outgoing CTI / AI request: provider, caller, endpoint, HTTP status, outcome; for Gemini also execution, prompt version, model, requests, tokens and time. Partitioned by month, kept 3 months. VirusTotal claims of the main workflow also stop overlapping runs from taking the same pair. |
 | `egress_log` | One row per request that left n8n or was refused: method, host, path without the query, status, size, reason. Written only by the container `egress`; n8n can read it. Partitioned by month, kept 3 months. |
-| `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on the page *Internet access*; n8n can only read it. |
+| `egress_rules` | What n8n may reach on the internet: host, methods, beginnings of the path, on/off. Edited on *API and internet → Internet access*; n8n can only read it. |
 | `v_egress_compare` | Per hour and provider: requests in `api_call_log` next to those in `egress_log`. |
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `retro_hits` | Domains ThreatFox listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |
@@ -119,6 +120,7 @@ erDiagram
 | `api_alert_log` | Providers e-mailed for crossing `api_alert_threshold_pct`, one row per UTC day. |
 | `ops_settings` | Text settings Failure Guard needs while Vault may be down (e-mail sender and recipient). Written by playbook 04.3. |
 | `workflow_failure_alerts` | Workflows Failure Guard stopped: failures, first failure, failed node, error. |
+| `workflow_heartbeat` | When the main workflow last asked for work, once a minute. After 15 minutes without it the panel's *Overview* says *Not running*. |
 | `verdict_audit` | Per verdict: rule score, final score, the model's `proposed_score` before the clamp, what the agent changed and why, model, prompt version and `prompt_sha256` (hash of the template text), evidence. Also the "already analysed" cache. |
 | `v_verdicts_ui` | One row per verdict for the AI Config UI's Verdicts page: audit, stored verdict text and the latest Deep Recon. The UI role reads verdicts only through this view (#76). |
 | `verdict_vectors` | Vector memory of past verdicts (3072-dim Gemini embeddings) searched by the agent's `historical_verdicts` tool. |
@@ -149,7 +151,7 @@ erDiagram
 | `setting()` | Reads one value from `ai_settings`; fails on a missing key. |
 | `setting_text()` | Reads one text value (`ai_model`) from `ai_settings`; fails on a missing key. |
 | `sp_sync_domain_allowlist()` | Applies the weekly Tranco list as a delta; aborts if the list is suspiciously short. |
-| `claim_next_observable()` | Returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
+| `claim_next_observable()` | Notes the time in `workflow_heartbeat`, returns the next pending observable and logs the claim, or nothing when the queue is empty or the VirusTotal budget is used up. |
 | `api_call_result()` | Fills in the HTTP status of the main workflow's VirusTotal claim. |
 | `claim_domain_report()` | Claims a VirusTotal call for the report about a domain, within the budget. |
 | `llm_usage_open()` / `llm_usage_record()` | Gemini calls without token counts, and their result (*API Usage Monitor*). |
@@ -174,7 +176,7 @@ Long-term facts for prompt evaluation and trends ([#74](https://github.com/lukas
 | `fact_llm_daily` | Gemini per day, step, prompt version and model: calls, requests, errors, tokens, average time. |
 | `eval_cases`, `eval_batches`, `eval_runs` | [Prompt tests](ai-pipeline.md#prompt-tests): the known cases, the tests started in the panel, and each answer. Views `v_eval_results` and `v_eval_summary`. |
 | `dim_prompt` | Every text of the main, recon and blocklist prompts by `(family, version, sha256)`: an in-place edit of a version shows up as a second hash. |
-| `verdict_review` | Labels from the panel's *Review verdicts* page: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
+| `verdict_review` | Labels from the panel's page *Verdicts → Review*: the score a person expected, with a copy of the verdict. No foreign key, so a label survives a reset. |
 | `etl_log` | One row per loaded day (`ok` / `error`, row counts, error text) and per prompt snapshot. |
 | `load_day(date)` | Reloads one day: verdict facts are upserted (never deleted), DNS and API facts replaced. |
 | `load_recent(n)` | The last *n* completed days, each in its own sub-transaction — a failing day is logged and the others still load. Also takes a prompt snapshot. |
@@ -197,7 +199,8 @@ SELECT * FROM cyber_sentinel_dw.load_recent(8);            -- manual reload (as 
 | Role | Access |
 |---|---|
 | `postgres` | Superuser; runs the deployment scripts and pg_cron jobs. |
-| app role (`postgres_user`) | n8n and `dns_log_processor`: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`, and for link checks `claim_adhoc_scans()`, `record_adhoc_scan()`); read-only on `cyber_sentinel_dw`. |
+| `dns_log_writer` | `dns_log_processor` only: INSERT on `cyber_sentinel.dns_queries`. Reads no table. |
+| app role (`postgres_user`) | n8n: read/write in `cyber_sentinel` and `cyber_sentinel_ai`, read-only on the audit log; in `cyber_sentinel_sandbox` read, plus the check results (`claim_checks()`, `record_checks()`, and for link checks `claim_adhoc_scans()`, `record_adhoc_scan()`); read-only on `cyber_sentinel_dw`. |
 | `sandbox_ingest` (`sandbox_db_user`) | EXECUTE on the ingest functions of `cyber_sentinel_sandbox`, no table privileges. `NOLOGIN` without a password since v2.7.0: `sandbox_log_processor`, its only user, left the stack (#168). |
 | `ai_config_editor` | AI Config UI only: the configuration objects above, nothing from the data tables (read-only on `cyber_sentinel_sandbox` for the Sandbox page and on `cyber_sentinel_dw`; a link check only through `adhoc_scan_request()`). Reads `deep_recon`, the recon queue, the VirusTotal budget, the API call log and Failure Guard alerts; logs simulator calls through `api_claim()` / `api_call_finish()` only. Guard triggers stop it from breaking the pipeline (active prompts and prompt versions used by verdicts are read-only — `prompt_use_count()` gives the UI the count —, one prompt of each kind always active, malicious levels stay a contiguous top range). |
 
