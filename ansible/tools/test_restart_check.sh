@@ -43,7 +43,7 @@ r=$(sql "BEGIN; SELECT detail FROM cyber_sentinel_ai.health_alerts_due(now() + i
 ok R4 "$([[ "$r" == "Waits for a restart since "* ]] && echo 1)" "${r:0:80}"
 ssh -o BatchMode=yes "$DEV_DNS" 'sudo -n rm -f /run/reboot-required' </dev/null
 three=$(since); ok R5 "$([ "$three" = none ] && echo 1)" "after the restart: ${three:0:60}"
-open=""; for h in $(app "awk '{print \$2}' /etc/cyber-sentinel/restart-hosts") "${DEV_APP#*@}"; do nc -z -w 2 "$h" 9199 2>/dev/null && open+="$h "; done
+open=""; for h in $(app "awk '{print \$2}' /etc/cyber-sentinel/restart-hosts") "${DEV_APP#*@}"; do nc -z -G 2 -w 2 "$h" 9199 2>/dev/null && open+="$h "; done
 ok R6 "$([ -z "$open" ] && echo 1)" "machines that answer this computer: $(wc -w <<<"$open" | tr -d ' ')"
 [ "$failed" = 0 ] && echo "PASS: 0 failed check(s)" || echo "FAIL: $failed failed check(s)"
 exit "$failed"
