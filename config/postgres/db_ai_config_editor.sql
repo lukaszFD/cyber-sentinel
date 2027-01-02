@@ -40,7 +40,7 @@
 --   cyber_sentinel_ai.api_call_log             SELECT (written by n8n and the
 --                                              functions below)
 --   cyber_sentinel_ai.v_api_usage_today / v_api_usage_daily / api_provider_quota /
---   api_alert_log / workflow_failure_alerts    SELECT
+--   api_alert_log / workflow_failure_alerts / workflow_heartbeat   SELECT
 --   cyber_sentinel_ai.api_claim(), api_call_finish()  EXECUTE (simulator: the
 --                                              only way the UI writes the log)
 --   cyber_sentinel_ai.blocklist_entries        SELECT, INSERT, UPDATE(status,
@@ -73,6 +73,7 @@
 --   cyber_sentinel_ai.retro_hits               SELECT (#210)
 --   cyber_sentinel_ai.egress_rules             SELECT, INSERT (own entries), UPDATE(enabled), DELETE (own entries) (#220)
 --   cyber_sentinel_ai.unblock_reviews          SELECT; a proposal is decided with unblock_decide() (#197)
+--   cyber_sentinel_ai.engram_*                 SELECT; a proposal is decided with engram_decide() (#236)
 --   cyber_sentinel_dw.eval_*, v_eval_*         SELECT; a test is started with eval_request() (#81)
 --   cyber_sentinel_ai.settings_snapshots       SELECT, INSERT (#141)
 --   cyber_sentinel_ai.settings_presets         SELECT (#140)
@@ -777,6 +778,7 @@ GRANT SELECT ON cyber_sentinel_ai.v_api_usage_daily       TO "{{ ai_config_db_us
 GRANT SELECT ON cyber_sentinel_ai.api_provider_quota      TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.api_alert_log           TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.workflow_failure_alerts TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.workflow_heartbeat      TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_claim(TEXT, TEXT, TEXT) TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_call_finish(BIGINT, TEXT, TEXT, TEXT, INT, TEXT, TEXT, TEXT)
     TO "{{ ai_config_db_user }}";
@@ -831,6 +833,8 @@ GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
 GRANT SELECT ON cyber_sentinel_ai.retro_hits TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.unblock_reviews TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.unblock_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.engram_findings, cyber_sentinel_ai.engram_reports, cyber_sentinel_ai.engram_proposals TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.engram_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ ai_config_db_user }}";
 -- What n8n may reach (#220): add own entries, switch any entry, delete own ones
 -- (trg_egress_rules_guard). built_in cannot be set, a rule cannot be changed.

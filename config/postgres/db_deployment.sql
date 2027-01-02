@@ -17,7 +17,7 @@
 --   `public`, because this Postgres instance may later host unrelated
 --   applications and `public` is shared by every database user.
 --   `ALTER ROLE ... SET search_path = cyber_sentinel, public` (Section 1)
---   keeps unqualified queries from the app role (log_processor.py, n8n,
+--   keeps unqualified queries from the app role (n8n,
 --   ad-hoc pgAdmin) working. All DDL below is fully schema-qualified.
 --
 -- SCHEMA VERSIONING:
@@ -48,7 +48,7 @@
 --
 -- CREDENTIALS:
 --   {{ postgres_user }} / {{ vault_postgres_password }} are the app role
---   used by n8n and dns_log_processor (all_servers.yml / encrypted
+--   used by n8n (all_servers.yml / encrypted
 --   vault.yml), rendered by Ansible's template module.
 -- ============================================
 
@@ -81,7 +81,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA cyber_sentinel TO "
 ALTER DEFAULT PRIVILEGES IN SCHEMA cyber_sentinel GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "{{ postgres_user }}";
 
 -- Convenience, not a correctness requirement: lets already-shipped
--- unqualified queries (log_processor.py, ad-hoc pgAdmin queries) keep
+-- unqualified queries (ad-hoc pgAdmin queries) keep
 -- working without prefixing every table with `cyber_sentinel.`.
 ALTER ROLE "{{ postgres_user }}" SET search_path = cyber_sentinel, public;
 
