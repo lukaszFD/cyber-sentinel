@@ -637,6 +637,22 @@ SETTING_HELP = {
         "raise": "1 — e-mail on.",
         "lower": "0 — hits only on the Sandbox page.",
     },
+    "domain_lists_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 1, "switch": True,
+        "label": "Look the domain up in lists of bad domains first",
+        "what": "Once a day the lists of ThreatFox and URLhaus are loaded into the database. Every domain is looked up "
+                "there before VirusTotal is asked about its server.",
+        "raise": "On — a listed domain gets the deep analysis and a higher score even when its server looks clean.",
+        "lower": "Off — a domain is judged by its server first.",
+    },
+    "domain_list_min_confidence": {
+        "min": 0, "max": 100, "integer": True, "stage": 1,
+        "label": "Blocking from confidence (0-100)",
+        "what": "ThreatFox gives each entry a confidence. From this number an entry for the whole domain scores 4 and "
+                "may block the domain without detections at VirusTotal. Below it the domain scores 3.",
+        "raise": "Fewer domains are blocked because of a list alone.",
+        "lower": "Uncertain entries block as well.",
+    },
     "retro_hunt_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10, "switch": True,
         "label": "Search old DNS queries for new threats",
@@ -1329,6 +1345,7 @@ DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
     "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
     "retro_hunt_days": "retro_hunt_enabled", "retro_hunt_min_confidence": "retro_hunt_enabled",
+    "domain_list_min_confidence": "domain_lists_enabled",
     "engram_ai_enabled": "engram_report_enabled", "engram_report_min_days": "engram_report_enabled",
     "unblock_daily_limit": "unblock_review_enabled", "unblock_min_age_days": "unblock_review_enabled",
     "unblock_keep_days": "unblock_review_enabled",

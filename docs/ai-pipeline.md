@@ -28,8 +28,8 @@ flowchart TD
 
 1. **Load configuration** — one query reads all `ai_settings`, the threat scale and the active prompt. Every threshold below comes from there and is edited in the AI Config UI.
 2. **Pick observable** — `claim_next_observable()` returns the next row of `v_pending_observables`, or nothing when the VirusTotal budget is used up. Private IPs, allow-listed domains, domains only [excluded devices](database.md#schema-cyber_sentinel_ai) ask for and pairs analysed in the last `cache_ttl_days` are already filtered out.
-3. **VirusTotal** — VirusTotal checks the IP; the HTTP status goes into `api_call_log` right away. A failed lookup (quota, auth, server error) is never scored as clean: the run fails and the observable is retried later. The request is not retried inside the run, so one claim is exactly one VirusTotal call.
-4. **Shodan and the gate** — every IP is also looked up in Shodan InternetDB (switch `shodan_internetdb_enabled`): open ports, software, known CVEs, tags and the hostnames Shodan saw on the IP. Free, no API key, no quota; weekly snapshot, non-commercial use only. It is context for the AI agent and the e-mail and does not change the rule score. Below `vt_gate_min_malicious` detections the observable is then scored by rules only and stored as clean: no further API calls, no AI tokens, no email.
+3. **Lists and VirusTotal** — the domain is looked up in the [lists of bad domains](#lists-of-bad-domains), then VirusTotal checks the IP; the HTTP status goes into `api_call_log` right away. A failed lookup (quota, auth, server error) is never scored as clean: the run fails and the observable is retried later. The request is not retried inside the run, so one claim is exactly one VirusTotal call.
+4. **Shodan and the gate** — every IP is also looked up in Shodan InternetDB (switch `shodan_internetdb_enabled`): open ports, software, known CVEs, tags and the hostnames Shodan saw on the IP. Free, no API key, no quota; weekly snapshot, non-commercial use only. It is context for the AI agent and the e-mail and does not change the rule score. Below `vt_gate_min_malicious` detections, and when no list has the domain, the observable is then scored by rules only and stored as clean: no further API calls, no AI tokens, no email.
 5. **Enrich** — VirusTotal's report about the domain itself (switch `vt_domain_lookup_enabled`), ThreatFox (by IP), URLhaus (by domain) and two urlscan.io searches (switch `urlscan_search_enabled`, scans younger than `urlscan_search_days`): earlier scans of the domain's page (title, HTTP status, TLS issuer and certificate age, urlscan's verdict) and other sites urlscan saw on the same IP (malicious ones first). urlscan.io is only searched, nothing is submitted. From urlscan.io only the number of other sites on the IP matters for the score ([shared servers](#shared-servers)).
 6. **Rule score** — `compute_threat_score()` in PostgreSQL turns the results into a score 1–5 with a step-by-step trace.
 7. **AI agent** — reviews the evidence and the rule score (details below).
@@ -43,10 +43,10 @@ flowchart TD
 | Step | Rule |
 |---|---|
 | 1 | VirusTotal detections → CLEAN / LOW / MEDIUM / HIGH (`vt_low_max`, `vt_medium_max`); trusted infrastructure with ≤ `vt_big_player_noise_max` detections is CLEAN |
-| 2 | ThreatFox → CLEAN (not listed), MEDIUM (listed), HIGH (listed and seen in the last `tf_active_days`) |
+| 2 | ThreatFox → CLEAN (not listed), MEDIUM (listed), HIGH (listed and seen in the last `tf_active_days`). That is about the IP; a [list of bad domains](#lists-of-bad-domains) adds its own LOW / MEDIUM / HIGH for the domain |
 | 3 | Combine: active ThreatFox IOC with a malware family or ≥ `tf_active_vt_min` detections → 5; any HIGH or hits in both → 4; MEDIUM → 3; LOW → 2; else 1 |
 | 4 | URLhaus: +1 when the base is ≥ 3 and the domain has online malicious URLs |
-| 5 | Trusted infrastructure without a ThreatFox malware family is capped at 2 |
+| 5 | Trusted infrastructure without a ThreatFox malware family is capped at 2. When a list has the domain as MEDIUM or HIGH, only a trusted domain name counts, not the provider of the server |
 | 6 | A clean domain on a shared server is capped at 2 ([below](#shared-servers)) |
 
 In step 1 the detections are the higher of two numbers: engines that flag the IP and engines that flag the domain.
@@ -60,9 +60,28 @@ The score is capped at 2 when all of these hold:
 - VirusTotal knows the domain and no engine flags it;
 - the IP is shared: urlscan.io saw at least `shared_ip_min_sites` (10) other sites on it, or the domain belongs to a platform in `domain_allowlist_exclusions`;
 - the IP has at most `vt_medium_max` detections;
-- ThreatFox, URLhaus and urlscan.io have nothing against it.
+- ThreatFox, URLhaus, urlscan.io and the lists of bad domains have nothing against it.
 
 If the domain was not checked (no budget, an error, unknown to VirusTotal), the cap does not apply.
+
+### Lists of bad domains
+
+What is known about the name itself counts from the first step, even when the server looks clean. *Retro Hunt* loads two lists once a day into `cyber_sentinel_ai.domain_list_entries`, and `domain_list_lookup()` looks every domain up there before VirusTotal is asked. A listed domain always gets the full analysis.
+
+| Listed | Level | Score, if nothing else is found |
+|---|---|---|
+| the domain or a parent of it, confidence ≥ `domain_list_min_confidence` (75) | HIGH | 4, and the domain may be [blocked](#actions) |
+| the same with less confidence | MEDIUM | 3 |
+| only a page on exactly this host | LOW | 2 |
+
+An entry for a shared platform (`domain_allowlist_exclusions`), or for one page of it, is ignored: it says nothing about the other sites there. `domain_lists_enabled = 0` switches the lists off.
+
+| Source | What is loaded | Kept |
+|---|---|---|
+| ThreatFox | domains and links added in the last 7 days | 180 days, as at ThreatFox |
+| URLhaus | links added in the last 30 days that are online, always as single pages | until the next load |
+
+Both belong to abuse.ch and are free for non-commercial use under its [terms](https://abuse.ch/terms-of-use/); commercial use may need a subscription.
 
 ## AI Agent
 
@@ -92,8 +111,7 @@ Every verdict is recorded in `verdict_audit`: rule score, final score, the model
 **Pi-hole auto-block** — the domain is added to Pi-hole's exact denylist when all of these hold:
 
 - `pihole_block_enabled = 1`,
-- VirusTotal answered and detections ≥ `pihole_block_min_vt_malicious`,
-- the IP is not trusted infrastructure,
+- VirusTotal answered, detections ≥ `pihole_block_min_vt_malicious`, and the IP is not trusted infrastructure; or a [list of bad domains](#lists-of-bad-domains) has the domain as HIGH and nobody has unblocked it before,
 - the final score, after the AI, is ≥ `pihole_block_min_score` (default 3; 1 = the detections alone decide).
 
 A domain that only the last rule kept off the denylist is written to `pihole_block_log` as `skipped_score` with its final score. It does not reach the public malicious list either.
@@ -230,7 +248,7 @@ Twelve workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-
 | API Usage Monitor | hourly, at :05 | [counts API calls](#api-usage), looks for [parts that stopped](#health-alerts) and warns by e-mail |
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
-| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later |
+| Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later and loads the [lists of bad domains](#lists-of-bad-domains) |
 | Engram Review | every 10 minutes | [reports](#engram-report) what Sentinel Engram found, if it handed in anything |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 

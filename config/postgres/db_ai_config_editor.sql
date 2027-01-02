@@ -679,16 +679,18 @@ DECLARE
             SELECT va.analysis_result_id AS id, va.fqdn, COALESCE(va.vt_malicious, 0) AS mal,
                    cyber_sentinel_ai.compute_threat_score(cyber_sentinel_ai.score_features(va.fqdn,
                        -- below the gate the other sources are never asked
-                       CASE WHEN COALESCE(va.vt_malicious, 0) >= s.gate THEN va.evidence
-                            ELSE jsonb_build_object('virustotal', (va.evidence->'virustotal') - 'domain') END, va.analyzed_at)) AS rule,
+                       CASE WHEN g.deep THEN va.evidence
+                            ELSE jsonb_build_object('virustotal', (va.evidence->'virustotal') - 'domain') END, va.analyzed_at)) AS rule, g.deep,
                    va.evidence#>>'{threatfox,status}' AS tf
-              FROM cyber_sentinel_ai.verdict_audit va, s WHERE va.analysis_result_id = ANY ($1)
+              FROM cyber_sentinel_ai.verdict_audit va, s,
+                   LATERAL (SELECT COALESCE(va.vt_malicious, 0) >= s.gate OR COALESCE(va.evidence#>>'{lists,level}', 'none') <> 'none' AS deep) g
+             WHERE va.analysis_result_id = ANY ($1)
         )
         SELECT jsonb_object_agg(r.id, jsonb_build_object('fqdn', r.fqdn, 'mal', r.mal, 'score', (r.rule->>'rule_score')::int,
-                   'ai', s.ai AND r.mal >= s.gate, 'deep', r.mal >= s.gate, 'unknown', r.mal >= s.gate AND r.tf = 'not_checked',
-                   'mail', r.mal >= s.gate AND (r.rule->>'rule_score')::int >= s.mail,
-                   'block', s.ph AND r.mal >= s.ph_vt AND (r.rule->>'rule_score')::int >= s.ph_score
-                            AND NOT (r.rule->>'trusted_infrastructure')::boolean))
+                   'ai', s.ai AND r.deep, 'deep', r.deep, 'unknown', r.deep AND r.tf = 'not_checked',
+                   'mail', r.deep AND (r.rule->>'rule_score')::int >= s.mail,
+                   'block', s.ph AND (r.rule->>'rule_score')::int >= s.ph_score
+                            AND ((r.mal >= s.ph_vt AND NOT (r.rule->>'trusted_infrastructure')::boolean) OR (r.rule->>'list_block')::boolean)))
           FROM r, s $q$;
 BEGIN
     IF p_limit NOT BETWEEN 1 AND 5000 THEN
