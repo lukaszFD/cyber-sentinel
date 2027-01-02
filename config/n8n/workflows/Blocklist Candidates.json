@@ -216,7 +216,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Summarize run\n// One item for the whole run: totals and failed batches.\n// Mode: Run Once for All Items.\n\nconst stored = $input.all().map((i) => i.json.stored || {});\nconst batches = $('Validate classifications').all().map((i) => i.json);\nconst sum = (key) => stored.reduce((n, s) => n + Number(s[key] || 0), 0);\nconst pending = $('Load candidates').all().filter((i) => i.json.fqdn).length;\n\nreturn [{\n  json: {\n    batches: batches.length,\n    sent: sum('sent'),\n    stored: sum('stored'),\n    proposed: sum('proposed'),\n    failed_batches: batches.filter((b) => b.ai_error).map((b) => ({ batch_no: b.batch_no, error: b.ai_error })),\n    queue_loaded: pending,\n  },\n}];\n"
+        "jsCode": "// Summarize run\n// One item for the whole run: totals and failed batches.\n// Mode: Run Once for All Items.\n\nconst stored = $input.all().map((i) => i.json.stored || {});\nconst batches = $('Validate classifications').all().map((i) => i.json);\nconst sum = (key) => stored.reduce((n, s) => n + Number(s[key] || 0), 0);\nconst pending = $('Load candidates').all().filter((i) => i.json.fqdn).length;\n\nreturn [{\n  json: {\n    batches: batches.length,\n    sent: sum('sent'),\n    stored: sum('stored'),\n    proposed: sum('proposed'),\n    auto_approved: sum('auto_approved'),\n    failed_batches: batches.filter((b) => b.ai_error).map((b) => ({ batch_no: b.batch_no, error: b.ai_error })),\n    queue_loaded: pending,\n  },\n}];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -239,7 +239,7 @@
           "conditions": [
             {
               "id": "d709ae41-3abf-5af5-9340-8113f1253465",
-              "leftValue": "={{ Number($json.proposed) > 0 || $json.failed_batches.length > 0 }}",
+              "leftValue": "={{ Number($json.proposed) > 0 || Number($json.auto_approved) > 0 || $json.failed_batches.length > 0 }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -285,7 +285,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Build e-mail\n// New telemetry / tracking candidates wait for review in the AI config UI.\n// Mode: Run Once for Each Item.\n\nconst esc = (value) => String(value ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\nconst s = $('Summarize run').first().json;\nconst failed = s.failed_batches.length\n  ? `<p style=\"color:#ff5252;\">${s.failed_batches.length} AI batch(es) failed — their domains are retried on the next run.<br>` +\n    s.failed_batches.map((f) => `Batch ${esc(f.batch_no)}: ${esc(f.error)}`).join('<br>') + '</p>'\n  : '';\n\nreturn {\n  json: {\n    subject: `[Cyber Sentinel] Blocklists: ${s.proposed} new candidate(s) to review`,\n    html: `<div style=\"font-family:Arial,sans-serif;background:#1e1e1e;color:#e0e0e0;padding:20px;\">\n<h2 style=\"margin:0 0 12px;\">Own blocklists — review needed</h2>\n<p>The AI classified ${esc(s.stored)} domain(s); <strong>${esc(s.proposed)}</strong> were proposed for the telemetry or tracking list.</p>\n${failed}\n<p>Approve or reject them on the <strong>Blocklists</strong> page of the AI config UI. Approved domains go into the next daily pull request to sentinel-blocklists.</p>\n</div>`,\n  },\n};\n"
+        "jsCode": "// Build e-mail\n// New telemetry / tracking candidates wait for review in the AI config UI.\n// Mode: Run Once for Each Item.\n\nconst esc = (value) => String(value ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\nconst s = $('Summarize run').first().json;\nconst failed = s.failed_batches.length\n  ? `<p style=\"color:#ff5252;\">${s.failed_batches.length} AI batch(es) failed — their domains are retried on the next run.<br>` +\n    s.failed_batches.map((f) => `Batch ${esc(f.batch_no)}: ${esc(f.error)}`).join('<br>') + '</p>'\n  : '';\n\nreturn {\n  json: {\n    subject: `[Cyber Sentinel] Blocklists: ${s.proposed} new candidate(s) to review${s.auto_approved ? `, ${s.auto_approved} approved automatically` : ''}`,\n    html: `<div style=\"font-family:Arial,sans-serif;background:#1e1e1e;color:#e0e0e0;padding:20px;\">\n<h2 style=\"margin:0 0 12px;\">Own blocklists — review needed</h2>\n<p>The AI classified ${esc(s.stored)} domain(s); <strong>${esc(s.proposed)}</strong> were proposed for the telemetry or tracking list${s.auto_approved ? `, ${esc(s.auto_approved)} more were approved automatically` : ''}.</p>\n${failed}\n<p>Approve or reject them on the <strong>Blocklists</strong> page of the AI config UI. Approved domains go into the next daily pull request to sentinel-blocklists.</p>\n</div>`,\n  },\n};\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -322,7 +322,7 @@
     },
     {
       "parameters": {
-        "content": "# Cyber Sentinel — Blocklist Candidates\n\nOnce a day, domains from `dns_queries` whose name matches an active pattern (`blocklist_name_patterns`) and that the AI has not seen yet (`v_blocklist_ai_queue`) are classified by Gemini in batches: telemetry / tracking / ads / functional / unknown. **No VirusTotal calls.**\n\nTelemetry and tracking at or above `blocklist_ai_min_confidence` become **candidates** — nothing is published until a human approves them on the Blocklists page of the AI config UI. Publishing is the job of **Blocklist Publish**.\n\nSettings: `blocklist_*` in `ai_settings`; prompt: `blocklist_prompt_templates`.",
+        "content": "# Cyber Sentinel — Blocklist Candidates\n\nOnce a day, domains from `dns_queries` whose name matches an active pattern (`blocklist_name_patterns`) and that the AI has not seen yet (`v_blocklist_ai_queue`) are classified by Gemini in batches: telemetry / tracking / ads / functional / unknown. **No VirusTotal calls.**\n\nTelemetry and tracking at or above `blocklist_ai_min_confidence` become **candidates** — nothing is published until a human approves them on the Blocklists page of the AI config UI. With `blocklist_auto_approve_enabled = 1` those with high confidence and low breakage risk are approved at once. Publishing is the job of **Blocklist Publish**.\n\nSettings: `blocklist_*` in `ai_settings`; prompt: `blocklist_prompt_templates`.",
         "height": 300,
         "width": 640
       },

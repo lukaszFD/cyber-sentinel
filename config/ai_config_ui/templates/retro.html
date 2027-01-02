@@ -18,7 +18,7 @@
         <td class="nowrap small">{{ r.listed|dt if r.listed else '—' }}</td>
         <td class="small"><span class="mono">{{ r.queries }}</span>{% if r.queries and r.blocked >= r.queries %} <span class="tag ok">all blocked</span>{% elif r.blocked %} <span class="tag warn">{{ r.blocked }} blocked</span>{% else %} <span class="tag bad">not blocked</span>{% endif %}
           <div class="muted nowrap">{{ r.first|dt }}</div><div class="muted nowrap">{{ r.last|dt }}</div></td>
-        <td class="mono small">{% for ip, n in r.clients|dictsort %}<div>{{ ip }} ({{ n }})</div>{% endfor %}</td>
+        <td class="mono small">{% for ip, n in r.clients|dictsort %}<div>{{ ip }}{% if ip|device_name %} <strong>{{ ip|device_name }}</strong>{% endif %} ({{ n }})</div>{% endfor %}</td>
       </tr>
     {% else %}<tr><td colspan="6" class="muted">No match so far.</td></tr>{% endfor %}
     </tbody>

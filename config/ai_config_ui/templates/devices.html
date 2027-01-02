@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Device names{% endblock %}
+{% block content %}
+<h1>Device names</h1>
+<p class="muted">A name is shown next to the address on the pages Verdicts, Retro hunt and Allow-list and in the alert e-mail. It stays in the database: Gemini, VirusTotal and the other services never get it.</p>
+<p class="muted small"><strong>Reserve the address in the router</strong> (DHCP reservation) and switch off the random Wi-Fi address on the device. Otherwise the address can move to another device and the name is wrong. Queries the router forwards count as the router's.</p>
+
+<form method="post" class="card form-row">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="save">
+  <label class="grow">IP address<input name="ip" required maxlength="45" placeholder="e.g. 192.0.2.24" class="mono"></label>
+  <label class="grow">Name<input name="name" required maxlength="40" placeholder="e.g. Laptop"></label>
+  <button class="btn primary" type="submit">Save</button>
+</form>
+
+<section class="card">
+<table class="list">
+  <thead><tr><th>IP address</th><th>Name</th><th>Changed</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr data-device="{{ r.ip }}">
+    <td class="mono">{{ r.ip }}</td>
+    <td>
+      <form method="post" class="inline">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save"><input type="hidden" name="ip" value="{{ r.ip }}">
+        <input name="name" value="{{ r.name }}" required maxlength="40" class="inline-input" aria-label="Name of {{ r.ip }}">
+        <button class="btn small ghost" type="submit">Save</button>
+      </form>
+    </td>
+    <td class="muted small nowrap">{{ r.updated|dt }}</td>
+    <td class="row-actions">
+      <form method="post" data-confirm="Delete the name of {{ r.ip }}?"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="ip" value="{{ r.ip }}"><button class="btn small danger" type="submit">Delete</button></form>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No names yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</section>
+{% endblock %}

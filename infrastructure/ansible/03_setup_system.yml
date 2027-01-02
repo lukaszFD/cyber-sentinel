@@ -2,8 +2,8 @@
 # ============================================================
 # Cyber Sentinel infrastructure — Playbook 03 — System setup
 # ============================================================
-# Purpose:    Packages, timezone, unattended security upgrades;
-#             clock of the Vault VM from the host; IP forwarding (ts).
+# Purpose:    Packages, timezone, unattended security upgrades, kernel
+#             settings; clock of the Vault VM from the host; IP forwarding (ts).
 # ============================================================
 
 - import_playbook: 00_0_site.yml
@@ -40,6 +40,20 @@
           APT::Periodic::Update-Package-Lists "1";
           APT::Periodic::Unattended-Upgrade "1";
         mode: '0644'
+
+    - name: "[03.1.5] Kernel settings"
+      ansible.builtin.include_tasks: ../../ansible/tasks/kernel_settings.yml
+      vars:
+        kernel_modules_off: true
+        kernel_loose_path: "{{ inventory_hostname == 'ts_vm' }}"
+
+    # The application VM asks whether this machine waits for a restart (#227):
+    # the Vault VM on the internal network, ts on the LAN.
+    - name: "[03.1.6] Restart status for the application VM"
+      ansible.builtin.include_tasks: ../../ansible/tasks/restart_status.yml
+      vars:
+        restart_status_listen: "{{ vm_int_ip if inventory_hostname == 'vault_vm' else vm_ip }}"
+        restart_status_from: "{{ hostvars['app_vm'].vm_int_ip if inventory_hostname == 'vault_vm' else hostvars['app_vm'].vm_ip }}"
 
 # The Vault VM reaches no time server. KVM shows it the clock of the Incus
 # host as a device; chrony follows that.

@@ -34,6 +34,15 @@
       "matchStrings": ["vault_version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)-1\""],
       "depNameTemplate": "hashicorp/vault",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The Tailscale package of the Tailscale VM (#240)",
+      "managerFilePatterns": ["/^infrastructure/ansible/host_vars/ts_vm/main\\.yml$/"],
+      "matchStrings": ["tailscale_version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
+      "depNameTemplate": "tailscale/tailscale",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
     }
   ],
   "packageRules": [
@@ -41,6 +50,11 @@
       "description": "Major versions separately, with their release notes",
       "matchUpdateTypes": ["major"],
       "addLabels": ["prio:med"]
+    },
+    {
+      "description": "Tailscale is the remote access: dev first, with a second way in (docs/platforms.md)",
+      "matchPackageNames": ["tailscale/tailscale"],
+      "commitMessageTopic": "Tailscale"
     },
     {
       "description": "nginx: every release line is stable enough here, but stay on x.y.z tags",
