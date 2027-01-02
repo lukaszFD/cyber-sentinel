@@ -24,6 +24,7 @@
 --   cyber_sentinel_ai.trusted_infrastructure   SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist_exclusions SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.excluded_clients         SELECT, INSERT, UPDATE, DELETE
+--   cyber_sentinel_ai.device_names             SELECT, INSERT, UPDATE, DELETE
 --   cyber_sentinel_ai.domain_allowlist         SELECT only (Tranco rows are
 --                                              owned by the weekly sync)
 --   cyber_sentinel_ai.v_manual_allowlist       SELECT, INSERT, UPDATE, DELETE
@@ -40,7 +41,7 @@
 --   cyber_sentinel_ai.api_call_log             SELECT (written by n8n and the
 --                                              functions below)
 --   cyber_sentinel_ai.v_api_usage_today / v_api_usage_daily / api_provider_quota /
---   api_alert_log / workflow_failure_alerts    SELECT
+--   api_alert_log / workflow_failure_alerts / workflow_heartbeat / host_status   SELECT
 --   cyber_sentinel_ai.api_claim(), api_call_finish()  EXECUTE (simulator: the
 --                                              only way the UI writes the log)
 --   cyber_sentinel_ai.blocklist_entries        SELECT, INSERT, UPDATE(status,
@@ -73,6 +74,7 @@
 --   cyber_sentinel_ai.retro_hits               SELECT (#210)
 --   cyber_sentinel_ai.egress_rules             SELECT, INSERT (own entries), UPDATE(enabled), DELETE (own entries) (#220)
 --   cyber_sentinel_ai.unblock_reviews          SELECT; a proposal is decided with unblock_decide() (#197)
+--   cyber_sentinel_ai.engram_*                 SELECT; a proposal is decided with engram_decide() (#236)
 --   cyber_sentinel_dw.eval_*, v_eval_*         SELECT; a test is started with eval_request() (#81)
 --   cyber_sentinel_ai.settings_snapshots       SELECT, INSERT (#141)
 --   cyber_sentinel_ai.settings_presets         SELECT (#140)
@@ -249,6 +251,7 @@ BEGIN
             ('cyber_sentinel_ai', 'domain_allowlist',            'domain'),
             ('cyber_sentinel_ai', 'domain_allowlist_exclusions', 'domain'),
             ('cyber_sentinel_ai', 'excluded_clients',            'ip'),
+            ('cyber_sentinel_ai', 'device_names',                'ip'),
             ('cyber_sentinel_ai', 'egress_rules',                'host'),
             ('cyber_sentinel',    'dic_threat_levels',           'score')
         ) AS v(schema_name, table_name, pk)
@@ -678,16 +681,18 @@ DECLARE
             SELECT va.analysis_result_id AS id, va.fqdn, COALESCE(va.vt_malicious, 0) AS mal,
                    cyber_sentinel_ai.compute_threat_score(cyber_sentinel_ai.score_features(va.fqdn,
                        -- below the gate the other sources are never asked
-                       CASE WHEN COALESCE(va.vt_malicious, 0) >= s.gate THEN va.evidence
-                            ELSE jsonb_build_object('virustotal', (va.evidence->'virustotal') - 'domain') END, va.analyzed_at)) AS rule,
+                       CASE WHEN g.deep THEN va.evidence
+                            ELSE jsonb_build_object('virustotal', (va.evidence->'virustotal') - 'domain') END, va.analyzed_at)) AS rule, g.deep,
                    va.evidence#>>'{threatfox,status}' AS tf
-              FROM cyber_sentinel_ai.verdict_audit va, s WHERE va.analysis_result_id = ANY ($1)
+              FROM cyber_sentinel_ai.verdict_audit va, s,
+                   LATERAL (SELECT COALESCE(va.vt_malicious, 0) >= s.gate OR COALESCE(va.evidence#>>'{lists,level}', 'none') <> 'none' AS deep) g
+             WHERE va.analysis_result_id = ANY ($1)
         )
         SELECT jsonb_object_agg(r.id, jsonb_build_object('fqdn', r.fqdn, 'mal', r.mal, 'score', (r.rule->>'rule_score')::int,
-                   'ai', s.ai AND r.mal >= s.gate, 'deep', r.mal >= s.gate, 'unknown', r.mal >= s.gate AND r.tf = 'not_checked',
-                   'mail', r.mal >= s.gate AND (r.rule->>'rule_score')::int >= s.mail,
-                   'block', s.ph AND r.mal >= s.ph_vt AND (r.rule->>'rule_score')::int >= s.ph_score
-                            AND NOT (r.rule->>'trusted_infrastructure')::boolean))
+                   'ai', s.ai AND r.deep, 'deep', r.deep, 'unknown', r.deep AND r.tf = 'not_checked',
+                   'mail', r.deep AND (r.rule->>'rule_score')::int >= s.mail,
+                   'block', s.ph AND (r.rule->>'rule_score')::int >= s.ph_score
+                            AND ((r.mal >= s.ph_vt AND NOT (r.rule->>'trusted_infrastructure')::boolean) OR (r.rule->>'list_block')::boolean)))
           FROM r, s $q$;
 BEGIN
     IF p_limit NOT BETWEEN 1 AND 5000 THEN
@@ -753,6 +758,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.trusted_infrastructure
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.domain_allowlist_exclusions TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.v_manual_allowlist          TO "{{ ai_config_db_user }}";
 GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.excluded_clients            TO "{{ ai_config_db_user }}";
+GRANT SELECT, INSERT, UPDATE, DELETE ON cyber_sentinel_ai.device_names                TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.verdict_devices(INT)                      TO "{{ ai_config_db_user }}";
 
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist          TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.domain_allowlist_sync_log TO "{{ ai_config_db_user }}";
@@ -777,6 +784,8 @@ GRANT SELECT ON cyber_sentinel_ai.v_api_usage_daily       TO "{{ ai_config_db_us
 GRANT SELECT ON cyber_sentinel_ai.api_provider_quota      TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.api_alert_log           TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.workflow_failure_alerts TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.workflow_heartbeat      TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.host_status             TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_claim(TEXT, TEXT, TEXT) TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.api_call_finish(BIGINT, TEXT, TEXT, TEXT, INT, TEXT, TEXT, TEXT)
     TO "{{ ai_config_db_user }}";
@@ -831,6 +840,8 @@ GRANT SELECT ON cyber_sentinel_dw.dim_prompt, cyber_sentinel_dw.fact_verdict,
 GRANT SELECT ON cyber_sentinel_ai.retro_hits TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.unblock_reviews TO "{{ ai_config_db_user }}";
 GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.unblock_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
+GRANT SELECT ON cyber_sentinel_ai.engram_findings, cyber_sentinel_ai.engram_reports, cyber_sentinel_ai.engram_proposals TO "{{ ai_config_db_user }}";
+GRANT EXECUTE ON FUNCTION cyber_sentinel_ai.engram_decide(BIGINT, BOOLEAN, TEXT) TO "{{ ai_config_db_user }}";
 GRANT SELECT ON cyber_sentinel_ai.egress_log, cyber_sentinel_ai.v_egress_compare TO "{{ ai_config_db_user }}";
 -- What n8n may reach (#220): add own entries, switch any entry, delete own ones
 -- (trg_egress_rules_guard). built_in cannot be set, a rule cannot be changed.

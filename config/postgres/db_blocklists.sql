@@ -57,6 +57,7 @@ INSERT INTO cyber_sentinel_ai.ai_settings (key, value, category, description) VA
     ('blocklist_ai_batch_size',      50,  'pipeline', 'Own blocklists: domains per AI request'),
     ('blocklist_lookback_days',      7,   'pipeline', 'Own blocklists: candidates are domains queried within the last N days'),
     ('blocklist_min_queries',        3,   'pipeline', 'Own blocklists: a candidate must have been queried at least N times within the look-back period'),
+    ('blocklist_auto_approve_enabled', 0, 'pipeline', 'Own blocklists: 1 = telemetry and tracking candidates with high confidence and low breakage risk are approved automatically, 0 = every candidate waits for a person'),
     ('blocklist_ai_min_confidence',  2,   'pipeline', 'Own blocklists: AI results below this confidence are not proposed for review (1 = low, 2 = medium, 3 = high)')
 ON CONFLICT (key) DO NOTHING;
 
@@ -319,6 +320,7 @@ DECLARE
     v_min_conf INT := cyber_sentinel_ai.setting('blocklist_ai_min_confidence')::int;
     v_stored   INT;
     v_proposed INT;
+    v_auto     INT;
 BEGIN
     WITH q AS (
         SELECT lower(x->>'fqdn') AS fqdn, x->>'matched_pattern' AS matched_pattern,
@@ -340,23 +342,34 @@ BEGIN
                q.matched_pattern, q.query_count, q.client_count, p_ai_model, p_prompt_version
         FROM r JOIN q USING (fqdn)
         ON CONFLICT (fqdn) DO NOTHING
-        RETURNING fqdn, category, confidence
-    ), prop AS (
-        INSERT INTO cyber_sentinel_ai.blocklist_entries (fqdn, list_name, status, source)
-        SELECT ins.fqdn, ins.category, 'candidate', 'ai'
+        RETURNING fqdn, category, confidence, breakage_risk
+    ), judged AS (
+        -- Obvious ones need no click (#242). The rule is applied here, not by
+        -- the model; what a person rejected on any list stays a question.
+        SELECT ins.*, cyber_sentinel_ai.setting('blocklist_auto_approve_enabled') = 1
+                      AND ins.confidence = 'high' AND ins.breakage_risk = 'low'
+                      AND NOT EXISTS (SELECT 1 FROM cyber_sentinel_ai.blocklist_entries e
+                                      WHERE e.fqdn = ins.fqdn AND e.status = 'rejected') AS auto
         FROM ins
+    ), prop AS (
+        INSERT INTO cyber_sentinel_ai.blocklist_entries (fqdn, list_name, status, source, reviewed_by, reviewed_at)
+        SELECT ins.fqdn, ins.category, CASE WHEN ins.auto THEN 'approved' ELSE 'candidate' END, 'ai',
+               CASE WHEN ins.auto THEN 'auto-approve' END, CASE WHEN ins.auto THEN LOCALTIMESTAMP END
+        FROM judged ins
         WHERE ins.category IN ('telemetry', 'tracking')
           AND CASE ins.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END >= v_min_conf
           AND NOT cyber_sentinel_ai.blocklist_is_protected(ins.fqdn)
         ON CONFLICT (fqdn, list_name) DO NOTHING
-        RETURNING 1
+        RETURNING status
     )
-    SELECT (SELECT count(*) FROM ins), (SELECT count(*) FROM prop) INTO v_stored, v_proposed;
+    SELECT (SELECT count(*) FROM ins), (SELECT count(*) FROM prop WHERE status = 'candidate'),
+           (SELECT count(*) FROM prop WHERE status = 'approved') INTO v_stored, v_proposed, v_auto;
 
     RETURN jsonb_build_object(
         'sent', jsonb_array_length(COALESCE(p_queue, '[]'::jsonb)),
         'stored', v_stored,
-        'proposed', v_proposed);
+        'proposed', v_proposed,
+        'auto_approved', v_auto);
 END
 $$;
 

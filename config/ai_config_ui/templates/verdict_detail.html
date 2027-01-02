@@ -13,6 +13,7 @@
       {% if v.proposed_score is not none %} · the model proposed {{ v.proposed_score }}{% if v.proposed_score != v.final_score %} <span class="tag">limited by ai_max_deviation</span>{% endif %}{% endif %}
       {% if v.threat_label %} · {{ v.threat_label }}{% endif %}</td></tr>
     <tr><th>VirusTotal</th><td class="mono">{{ v.vt_malicious if v.vt_malicious is not none else '—' }} malicious</td></tr>
+    {% if devices %}<tr><th>Devices</th><td class="mono small">{% for d in devices %}<div>{{ d.ip }}{% if d.ip|device_name %} <strong>{{ d.ip|device_name }}</strong>{% endif %} ({{ d.queries }})</div>{% endfor %}<span class="muted">queries in the 30 days before the verdict</span></td></tr>{% endif %}
     <tr><th>AI</th><td><span class="tag {{ 'ok' if v.ai_status == 'ok' else ('bad' if v.ai_status == 'failed' else '') }}">{{ v.ai_status }}</span>
       {{ v.ai_model or '' }} · prompt {{ v.prompt_version or '—' }}{% if v.prompt_sha256 %} <span class="mono small muted" title="sha256 of the prompt template">{{ v.prompt_sha256[:12] }}…</span>{% endif %}</td></tr>
     {% if v.ai_error %}<tr><th>AI error</th><td class="bad">{{ v.ai_error }}</td></tr>{% endif %}

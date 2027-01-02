@@ -1,0 +1,57 @@
+---
+# ============================================================
+# Cyber Sentinel — health of this machine in /run/cs-health/status (#229)
+# ============================================================
+# Used by tasks/restart_status.yml (DNS, Tailscale and Vault VM, Incus host)
+# and by 04.8 on the application VM. The values: config/restart/cs_health.py.
+# ============================================================
+
+- name: "Health: script"
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/{{ '../..' if playbook_dir is search('infrastructure') else '..' }}/config/restart/cs_health.py"
+    dest: /usr/local/sbin/cs-health
+    mode: '0755'
+  register: health_script
+
+- name: "Health: timer"
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: '0644'
+    content: "{{ item.content }}"
+  loop:
+    - name: cs-health.service
+      content: |
+        # Managed by cyber-sentinel (tasks/health_report.yml)
+        [Unit]
+        Description=Health of this machine for the daily check
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/cs-health
+    - name: cs-health.timer
+      content: |
+        # Managed by cyber-sentinel (tasks/health_report.yml)
+        [Unit]
+        Description=Health of this machine every 15 minutes
+
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec=15min
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: health_units
+
+- name: "Health: timer on"
+  ansible.builtin.systemd_service:
+    name: cs-health.timer
+    state: started
+    enabled: true
+    daemon_reload: "{{ health_units is changed }}"
+
+- name: "Health: first report"
+  when: health_script is changed or health_units is changed
+  ansible.builtin.command: /usr/local/sbin/cs-health
+  changed_when: true

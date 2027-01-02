@@ -36,6 +36,7 @@ PROVIDERS = {
     "threatfox-api.abuse.ch": "abusech",
     "urlhaus-api.abuse.ch": "abusech",
     "mb-api.abuse.ch": "abusech",
+    "hole.cert.pl": "certpl",
     "internetdb.shodan.io": "shodan",
     "urlscan.io": "urlscan",
     "rdap.org": "rdap",
