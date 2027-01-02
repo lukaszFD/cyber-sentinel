@@ -105,6 +105,14 @@ CHECKS = {
            AND cyber_sentinel_ai.is_allowlisted('s3-w.us-east-1.amazonaws.com')
            AND NOT cyber_sentinel_ai.is_allowlisted('evil.s3.us-east-1.amazonaws.com');
         ROLLBACK;""",
+    # Rolled back: the panel sees from this time that the main workflow runs,
+    # also when there is nothing to check (#233).
+    "main workflow leaves the time of its last run": """
+        BEGIN;
+        SELECT FROM cyber_sentinel_ai.claim_next_observable();
+        SELECT last_run_at = now() AND has_table_privilege('{u}', 'cyber_sentinel_ai.workflow_heartbeat', 'SELECT')
+        FROM cyber_sentinel_ai.workflow_heartbeat WHERE workflow = 'main';
+        ROLLBACK;""",
     # Rolled back: a domain only an excluded device asks for is in neither
     # queue, one another device asks for too stays, a disabled entry is ignored.
     "excluded devices stay out of both work queues": """
