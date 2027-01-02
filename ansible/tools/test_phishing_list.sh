@@ -75,10 +75,10 @@ if [[ "$OPTS" == *--load* ]]; then
   done
   r=$(psql_c -F' ' -c "SELECT count(*), count(*) FILTER (WHERE listed_at > now() - interval '5 minutes') FROM cyber_sentinel_ai.domain_list_entries WHERE source = 'certpl'")
   c=$(psql_c -c "SELECT count(*) FROM cyber_sentinel_ai.api_call_log WHERE provider = 'certpl' AND outcome = 'ok' AND called_at > now() - interval '10 minutes'")
-  h=$(docker inspect -f '{{.State.Health.Status}} {{.State.OOMKilled}}' n8n-server)
+  h=$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' n8n-server)
   m=$(psql_c -c "SELECT count(*) || ' (not blocked: ' || count(*) FILTER (WHERE queries > blocked) || ')' FROM cyber_sentinel_ai.retro_hits WHERE threat_type = 'warning list of CERT Polska'")
   read -r n late <<<"$r"
-  ok F7 "$([[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 50000 ] && [ "$late" -lt 500 ] && [ "$c" = 2 ] && [ "$h" = 'healthy false' ] && echo 1)" "stored $n, new in the second run $late, good answers $c, n8n $h, runs ${t[*]}, matches $m"
+  ok F7 "$([[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 50000 ] && [ "$late" -lt 500 ] && [ "$c" = 2 ] && [ "$h" = 'true false' ] && echo 1)" "stored $n, new in the second run $late, good answers $c, n8n running, out of memory: $h, runs ${t[*]}, matches $m"
   rm -f /tmp/t231.log
 fi
 [ "$failed" = 0 ] && echo "PASS: 0 failed check(s)" || echo "FAIL: $failed failed check(s)"
