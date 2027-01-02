@@ -32,7 +32,7 @@ r=$(status mask.icloud.com); ok D3 "$([ "$r" = NXDOMAIN ] || echo "${r:-no answe
 bad=""; for n in cloudflare-dns.com dns.google dns.quad9.net dns.adguard-dns.com; do
   a=$(ask "$n" A +short | grep -E '^[0-9.]+$' | grep -v '^0\.0\.0\.0$' | head -1); [ -z "$a" ] || bad+="$n "
 done; ok D4 "$bad" "no addresses of encrypted DNS services"
-bad=""; for s in $SERVERS; do dig +short +time=1 +tries=1 @"$s" example.com A 2>/dev/null | grep -qE '^[0-9]+\.' && bad+="$s "; done
+bad=""; for s in $SERVERS; do a=$(dig +short +time=1 +tries=1 @"$s" example.com A 2>/dev/null); [[ "$a" =~ (^|$'\n')[0-9]+\. ]] && bad+="$s "; done
 ok D5 "$bad" "servers outside do not answer"
 bad=""; for s in $SERVERS; do t=$(curl -sk --connect-timeout 1 --max-time 2 -o /dev/null -w '%{time_connect}' "https://$s:853/"); [[ "$t" =~ ^0([.,]0+)?$ ]] || bad+="$s "; done
 ok D6 "$bad" "no DNS over TLS"
