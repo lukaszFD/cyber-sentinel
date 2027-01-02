@@ -59,6 +59,10 @@ Only DNS is published on the host network. Everything with a web UI is reached t
 
 All other services have no published ports.
 
+## Logs
+
+`docker logs <container>` keeps at most 30 MB per container (three files of 10 MB); then the oldest lines go. The busiest containers write about 0.3 MB a day in a small home network, so that is several weeks. Recreating a container starts an empty log. Every container has the limit: the compose file sets it with `logging: *logging`, playbook 05 for `nginx-proxy`.
+
 ## Hardening
 
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.

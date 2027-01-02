@@ -7,6 +7,14 @@
 # n8n_network 10.10.11.0/24 has no way out: n8n reaches the internet only
 # through the container egress (#83). Containers n8n needs are in both.
 
+# At most 30 MB of logs per container (#224). The same limit for nginx-proxy
+# is in playbook 05.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
 
   # [SVC.DNS.RECURSIVE] Unbound — recursive resolver, upstream of Pi-hole
@@ -21,6 +29,7 @@ services:
       - './config/unbound/unbound.conf:/etc/unbound/unbound.conf'
       - unbound_data:/var/unbound               # DNSSEC key of the root zone
     restart: unless-stopped
+    logging: *logging
 
 {% if 'dns' in cs_roles %}
   # [SVC.DNS.AD_BLOCK] Pi-hole — DNS for the LAN; upstream is Unbound (set by 04.6).
@@ -51,6 +60,7 @@ services:
       - "{{ cs_int_ip }}:80:80"
 {% endif %}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - unbound
 
@@ -77,6 +87,7 @@ services:
     volumes:
       - './config/pihole/log:/var/log/pihole:ro'
     restart: unless-stopped
+    logging: *logging
 
 {% endif %}
 {% if 'app' in cs_roles %}
@@ -134,6 +145,7 @@ services:
       - /run/n8n:uid=1000,gid=1000,mode=0700,size=64k
 {% endif %}
     restart: unless-stopped
+    logging: *logging
 
   # [SVC.EGRESS] egress — the only way from n8n to the internet: allow-list,
   # one row per request in egress_log. Also passes n8n's port to the host,
@@ -178,6 +190,7 @@ services:
       - ALL
     mem_limit: 256m
     restart: unless-stopped
+    logging: *logging
 
   # [SVC.DB.POSTGRES] PostgreSQL 16 + pgvector + pg_cron — the only database
   postgres_db:
@@ -189,6 +202,7 @@ services:
         PGVECTOR_IMAGE: "{{ cs_base_images.postgres_db }}"
     container_name: postgres_db
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: cyber_intelligence
       POSTGRES_USER: postgres
@@ -252,6 +266,7 @@ services:
     mem_limit: 128m
     cpus: 0.25
     restart: unless-stopped
+    logging: *logging
 
 {% endif %}
 {% if 'vault' in cs_roles %}
@@ -280,6 +295,7 @@ services:
 {% endif %}
     dns: 10.10.10.4
     restart: unless-stopped
+    logging: *logging
 
 {% endif %}
 {% if 'app' in cs_roles and 'dns' not in cs_roles %}
@@ -298,6 +314,7 @@ services:
     volumes:
       - ./config/gateway/pihole.conf:/etc/nginx/gateway.conf:ro
     restart: unless-stopped
+    logging: *logging
 
 {% endif %}
 {% if 'app' in cs_roles and 'vault' not in cs_roles %}
@@ -320,6 +337,7 @@ services:
       - ./config/gateway/vault.conf:/etc/nginx/gateway.conf:ro
       - ./config/gateway/vault-ca.crt:/etc/nginx/vault-ca.crt:ro
     restart: unless-stopped
+    logging: *logging
 
 {% endif %}
 networks:
