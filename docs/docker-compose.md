@@ -65,6 +65,27 @@ All other services have no published ports.
 
 ## Hardening
 
+Every container runs with `no-new-privileges`, without any capability except the ones below, and with a limit for memory and processes. Docker's own set of 14 capabilities is not used.
+
+| Container | Capabilities | File system | Memory | Processes |
+|---|---|---|---|---|
+| `unbound` | `SETGID`, `SETUID` | read-only | 256 MB | 32 |
+| `pihole` | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETFCAP`, `SETGID`, `SETUID` | writable | 320 MB | 200 |
+| `dns_log_processor` | none, own user | read-only | 128 MB | 32 |
+| `n8n-server` | none, own user | writable | 1400 MB | 256 |
+| `egress` | none, own user | read-only | 256 MB | 64 |
+| `postgres_db` | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID` | read-only | 768 MB | 200 |
+| `ai-config-ui` | none, own user | read-only | 128 MB | 64 |
+| `pihole-gateway`, `vault-gateway` | `CHOWN`, `SETGID`, `SETUID` | read-only | 64 MB | 32 |
+| `nginx-proxy` | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` | read-only | 128 MB | 32 |
+
+- The images that start as root need the capabilities to set owners and to change to their own user.
+- `pihole` stays writable because its start script changes files in the image; `n8n-server` because the playbooks copy workflows in with `docker cp`.
+- Unbound's caches are 32 MB and 64 MB, so that it stays below its limit when they are full.
+- A container that reaches its memory limit is stopped by the kernel and started again by Docker: `docker inspect -f '{{.State.OOMKilled}}' <container>`.
+
+Test on dev: `ansible/tools/test_container_rights.sh dev`. More about single services:
+
 - `ai-config-ui` — read-only filesystem, all capabilities dropped, `no-new-privileges`, 128 MB / 0.25 CPU limit; receives only its own `AI_UI_*` variables and its own least-privilege database role.
 - `n8n` — the key of its stored credentials comes from `vault.yml` through `.env`. n8n's settings file is a link to memory (`/run/n8n`), so the volume and its backups do not hold the key. To restore the volume on another host, that host needs the same `vault_n8n_encryption_key`. A host installed before this change keeps the key in the volume until it is moved: `cd ansible && tools/n8n_key_to_vault.sh <host>`, then playbooks 01, 04.1 and 04.2.
 - `n8n` — `N8N_PROXY_HOPS=1`: n8n trusts exactly one proxy hop (Nginx, which sends `X-Forwarded-For` and `X-Forwarded-Proto`), so client IPs come from `X-Forwarded-For` and the login rate limiter counts each client separately, not all of them as the Nginx container. Without it every request through Nginx logged `ValidationError ... ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`. Do not raise it unless another proxy sits in front of Nginx: trusting more hops lets clients spoof their IP.

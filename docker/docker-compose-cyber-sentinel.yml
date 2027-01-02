@@ -28,6 +28,14 @@ services:
     volumes:
       - './config/unbound/unbound.conf:/etc/unbound/unbound.conf'
       - unbound_data:/var/unbound               # DNSSEC key of the root zone
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [SETGID, SETUID]   # starts as root, continues as its own user
+    mem_limit: 256m
+    pids_limit: 32
     restart: unless-stopped
     logging: *logging
 
@@ -59,6 +67,14 @@ services:
       # UI + API for the app host only (network between the VMs)
       - "{{ cs_int_ip }}:80:80"
 {% endif %}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Its start script sets owners and file rights, then FTL runs as the user pihole.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETFCAP, SETGID, SETUID]
+    mem_limit: 320m
+    pids_limit: 200
     restart: unless-stopped
     logging: *logging
     depends_on:
@@ -86,6 +102,14 @@ services:
       POSTGRES_PASSWORD: ${DNS_LOG_DB_PASSWORD}
     volumes:
       - './config/pihole/log:/var/log/pihole:ro'
+    user: "1000:1000"                         # pihole in the Pi-hole image, owner of the log
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    pids_limit: 32
     restart: unless-stopped
     logging: *logging
 
@@ -139,11 +163,20 @@ services:
 {% endif %}
       - GENERIC_TIMEZONE=Europe/Warsaw
       - N8N_RUNNERS_ENABLED=true
+      # Node would take half of mem_limit, less than it had without a limit.
+      - NODE_OPTIONS=--max-old-space-size=1024
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
 {% if vault_n8n_encryption_key | default('') %}
     tmpfs:
       - /run/n8n:uid=1000,gid=1000,mode=0700,size=64k
 {% endif %}
+    # Not read-only: the playbooks copy workflows in with docker cp.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1400m
+    pids_limit: 256
     restart: unless-stopped
     logging: *logging
 
@@ -189,6 +222,7 @@ services:
     cap_drop:
       - ALL
     mem_limit: 256m
+    pids_limit: 64
     restart: unless-stopped
     logging: *logging
 
@@ -201,6 +235,18 @@ services:
         # Pinned base (images.yml); a floating tag moved glibc (#107).
         PGVECTOR_IMAGE: "{{ cs_base_images.postgres_db }}"
     container_name: postgres_db
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The entrypoint sets owners as root, then the server runs as postgres.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 768m
+    pids_limit: 200
     restart: unless-stopped
     logging: *logging
     environment:
@@ -264,6 +310,7 @@ services:
     cap_drop:
       - ALL
     mem_limit: 128m
+    pids_limit: 64
     cpus: 0.25
     restart: unless-stopped
     logging: *logging
@@ -313,6 +360,17 @@ services:
         aliases: [pihole]
     volumes:
       - ./config/gateway/pihole.conf:/etc/nginx/gateway.conf:ro
+    read_only: true
+    tmpfs:
+      - /run
+      - /var/cache/nginx
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [CHOWN, SETGID, SETUID]
+    mem_limit: 64m
+    pids_limit: 32
     restart: unless-stopped
     logging: *logging
 
@@ -336,6 +394,17 @@ services:
     volumes:
       - ./config/gateway/vault.conf:/etc/nginx/gateway.conf:ro
       - ./config/gateway/vault-ca.crt:/etc/nginx/vault-ca.crt:ro
+    read_only: true
+    tmpfs:
+      - /run
+      - /var/cache/nginx
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [CHOWN, SETGID, SETUID]
+    mem_limit: 64m
+    pids_limit: 32
     restart: unless-stopped
     logging: *logging
 
