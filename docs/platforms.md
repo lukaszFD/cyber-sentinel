@@ -145,7 +145,7 @@ Security updates are installed on their own, but a new kernel works only after a
 - **Restart a VM:** `sudo reboot` in the VM. The DNS VM takes the DNS of the home network down for about a minute. Vault opens itself.
 - **Restart the Incus host:** all VMs stop and start again with it.
 - **How a machine answers:** port 9199 says `restart` or `ok` and reads nothing. Firewall and systemd let only the application VM in.
-- **Setting:** `cs_restart_hosts` in `ansible/host_vars/<app>/local.yml` has the addresses of the Incus host and the Tailscale VM. Those of the DNS and Vault VM are known.
+- **Setting:** `cs_restart_hosts` in `ansible/host_vars/<app>/local.yml` has the addresses of the Incus host (on the internal network) and the Tailscale VM. Those of the DNS and Vault VM are known.
 
 ## Backup of the VMs
 
