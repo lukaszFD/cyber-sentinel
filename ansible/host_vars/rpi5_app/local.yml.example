@@ -8,3 +8,9 @@ ansible_host: 192.0.2.10
 # playbook 07 of the sentinel-engram repository.
 # cs_ssh_clients:
 #   - { user: engram-tunnel, from: 192.0.2.70 }
+
+# Machines that are asked whether they wait for a restart (04.8), besides the
+# DNS and the Vault VM: the Incus host and the Tailscale VM.
+# cs_restart_hosts:
+#   host: 192.0.2.40
+#   tailscale: 192.0.2.43

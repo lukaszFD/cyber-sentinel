@@ -286,6 +286,7 @@ Failure Guard sees runs that fail. What simply stops produces no error, so the *
 | Statistics | the nightly load of that day is missing |
 | Certificate | less than 20 days left (the renewal starts at 30) |
 | Certificate renewal, Database backup | no success for 3 days |
+| Restart of machine | a machine has waited longer than 7 days for a restart after a security update, or has not answered for 3 days |
 | Refused requests of n8n | `egress` refused a request in the last 24 hours |
 | Requests not logged by n8n | clearly more requests left n8n in 24 hours than its workflows logged |
 | Malicious domain in old DNS queries | [Retro hunt](#retro-hunt) found a new match |

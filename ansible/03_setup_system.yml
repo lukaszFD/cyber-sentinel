@@ -71,6 +71,14 @@
       vars:
         kernel_modules_off: "{{ ansible_facts.virtualization_role | default('') == 'guest' }}"
 
+    # The application VM asks the DNS VM whether it waits for a restart (#227).
+    - name: "[03.1.3] Restart status for the application VM"
+      when: "'app' not in cs_roles and cs_int_ip | length > 0"
+      ansible.builtin.include_tasks: tasks/restart_status.yml
+      vars:
+        restart_status_listen: "{{ cs_int_ip }}"
+        restart_status_from: "{{ postgres_host }}"
+
     # ============================================================
     # SECTION 1b — Free port 53 for Pi-hole (systemd-resolved hosts)
     # ------------------------------------------------------------
