@@ -124,7 +124,30 @@ A domain is often recognised as malicious only days after a device asked for it.
 - Left out: allow-listed domains, [excluded devices](database.md#schema-cyber_sentinel_ai), entries with a confidence below `retro_hunt_min_confidence` (75).
 - `retro_hunt_days` (90) limits how far back it looks. `retro_hunt_enabled = 0` switches it off.
 
-The page *Retro hunt* lists each match with the devices, the time of the queries and whether Pi-hole had blocked them. A new match is e-mailed once. Nothing is blocked and no verdict changes.
+The page *Retro hunt, Engram → Retro hunt* lists each match with the devices, the time of the queries and whether Pi-hole had blocked them. A new match is e-mailed once. Nothing is blocked and no verdict changes.
+
+## Engram report
+
+[Sentinel Engram](https://github.com/lukaszFD/sentinel-engram), a separate project, keeps the long history of domains, addresses and blocklists. Its VM is started by hand, about once a week. After its sync it hands in what fixed rules found there and can be switched off again. *Engram Review* makes one report of it:
+
+| Rule | Finds |
+|---|---|
+| `neighbour` | a domain asked for at home that shares an address with a malicious one; not counted at the big providers and for allow-listed domains |
+| `listed_later` | a domain that malware lists added after it was asked for |
+| `verdict_gap` | a domain with a harmless verdict that malware lists name |
+| `idle_list` | a list against ads or tracking that covers nothing at home that no other list covers |
+
+- One request to Gemini groups up to 30 findings and proposes up to 5 actions. Only names with an AI verdict or from a public list are sent, the others as `domain-7` ([data sent](ai-models.md#data-sent-to-gemini)).
+- The page *Retro hunt, Engram → Engram* and one e-mail show the report. **Accept and Dismiss only record the decision:** nothing is blocked, unblocked or changed.
+- A finding is reported once. Without a usable answer the question is asked again after an hour, three times at most; then the report only lists the findings.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `engram_report_enabled` | 1 | 0 = no reports |
+| `engram_ai_enabled` | 1 | 0 = a report without AI, nothing is sent to Gemini |
+| `engram_report_min_days` | 6 | at most one report in this many days |
+
+n8n has no connection to Engram. Engram may only call `engram_inbox.engram_submit()`; why: [ADR 0005](adr/0005-engram-hands-in-its-findings.md). To switch it on, add `vault_engram_db_password` to the `vault.yml` of the host (`ansible/tools/vault_add_secret.sh`), run 04.3 and give the same value to Sentinel Engram. Test: `ansible/tools/test_engram_review.sh dev`.
 
 ## Verdict review
 
@@ -195,7 +218,7 @@ flowchart TD
 
 ## Workflows
 
-Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
+Twelve workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-sentinel/tree/main/config/n8n/workflows), all imported by playbook 04.6:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -208,6 +231,7 @@ Eleven workflows in [`config/n8n/workflows/`](https://github.com/lukaszFD/cyber-
 | Prompt Eval | every minute | [asks the questions](#prompt-tests) of a prompt test, if one was started |
 | Unblock Review | every 2 minutes | [checks blocked domains again](#unblock-proposals) and carries out your decisions |
 | Retro Hunt | daily, 04:40 | [searches old DNS queries](#retro-hunt) for domains that ThreatFox listed later |
+| Engram Review | every 10 minutes | [reports](#engram-report) what Sentinel Engram found, if it handed in anything |
 | Failure Guard | after a failed run | [stops a workflow](#failure-guard) that keeps failing |
 
 An earlier version is published in the n8n library: [Score DNS Threats with VirusTotal, Abuse.ch, HashiCorp Vault, and Gemini](https://n8n.io/workflows/14127-score-dns-threats-with-virustotal-abusech-hashicorp-vault-and-gemini/).
@@ -242,6 +266,7 @@ Every outgoing request is a row in `cyber_sentinel_ai.api_call_log`: provider, c
     | `deep_recon` | RDAP, crt.sh, urlscan.io (search, scan, every poll of the result, DOM), Gemini |
     | `blocklist_candidates` | Gemini (one row per batch) |
     | `prompt_eval` | Gemini (one row per question) |
+    | `engram_review` | Gemini (one row per question) |
     | `simulator` | VirusTotal, abuse.ch |
     | `monitor` | VirusTotal quota (`virustotal_quota` — free, does not count against the quota) |
 

@@ -30,6 +30,8 @@
 #               8. db_unblock.sql               — unblock proposals
 #               9. db_retro_hunt.sql            — search of old DNS queries (runs
 #                                                 before db_dw.sql)
+#              10. db_engram.sql               — findings of Sentinel Engram, role
+#                                                 engram_writer
 #
 # Depends on: - Playbook 04.2 (postgres_db container running, built from
 #               Dockerfile.postgres with pg_cron preloaded)
@@ -65,6 +67,7 @@
       - { name: "prompt_eval",  src: "db_prompt_eval.sql" }
       - { name: "unblock",      src: "db_unblock.sql" }
       - { name: "retro_hunt",   src: "db_retro_hunt.sql" }
+      - { name: "engram",       src: "db_engram.sql" }
 
   tasks:
     # ============================================================
@@ -227,6 +230,19 @@
               docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_unblock_rendered.sql >> {{ postgres_init_log }} 2>&1
           register: pg_unblock_result
           until: (pg_unblock_result.rc | default(-1)) == 0
+          retries: 3
+          delay: 10
+
+        # Findings of Sentinel Engram (#236): needs workflow_heartbeat, verdict_audit
+        # and fact_verdict. The role engram_writer can log in only on a host whose
+        # vault.yml has vault_engram_db_password.
+        - name: "[04.3.1.12] Execute Sentinel Engram findings script (db_engram.sql)"
+          ansible.builtin.shell:
+            cmd: |
+              echo "--- Engram findings Execution Date: $(date) ---" >> {{ postgres_init_log }}
+              docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 < {{ remote_deploy_base }}/init_postgres_engram_rendered.sql >> {{ postgres_init_log }} 2>&1
+          register: pg_engram_result
+          until: (pg_engram_result.rc | default(-1)) == 0
           retries: 3
           delay: 10
 

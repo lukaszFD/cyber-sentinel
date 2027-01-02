@@ -113,13 +113,14 @@ erDiagram
 | `vt_lookup_log` | View on `api_call_log` (VirusTotal calls of the main workflow); a table until v2.2. |
 | `retro_hits` | Domains ThreatFox listed after a device had asked for them: devices, number of queries, first and last one. Written by `retro_hunt()`. |
 | `unblock_reviews` | One row per second check of a domain blocked in Pi-hole: evidence, reason, status, who decided. Written only through the functions in `db_unblock.sql`. |
+| `engram_findings`, `engram_reports`, `engram_proposals` | What Sentinel Engram found, the reports about it, and the proposals of the AI with your decision. Kept 12 months. Written only through the functions in `db_engram.sql`. |
 | `api_provider_quota` | Providers' own usage counters, written hourly by *API Usage Monitor* (kept 14 days). |
 | `v_vt_budget` | VirusTotal calls used today (the higher of the local count and VirusTotal's counter), in the last minute, calls left, reserve, next reset. |
 | `v_api_usage_today` / `v_api_usage_daily` | Usage per provider today with limit and share; calls per day, provider and caller. |
 | `api_alert_log` | Providers e-mailed for crossing `api_alert_threshold_pct`, one row per UTC day. |
 | `ops_settings` | Text settings Failure Guard needs while Vault may be down (e-mail sender and recipient). Written by playbook 04.3. |
 | `workflow_failure_alerts` | Workflows Failure Guard stopped: failures, first failure, failed node, error. |
-| `workflow_heartbeat` | When the main workflow last asked for work, once a minute. After 15 minutes without it the panel's *Overview* says *Not running*. |
+| `workflow_heartbeat` | When Sentinel Engram last handed in findings, and when the main workflow last asked for work, once a minute. After 15 minutes without it the panel's *Overview* says *Not running*. |
 | `verdict_audit` | Per verdict: rule score, final score, the model's `proposed_score` before the clamp, what the agent changed and why, model, prompt version and `prompt_sha256` (hash of the template text), evidence. Also the "already analysed" cache. |
 | `v_verdicts_ui` | One row per verdict for the AI Config UI's Verdicts page: audit, stored verdict text and the latest Deep Recon. The UI role reads verdicts only through this view (#76). |
 | `verdict_vectors` | Vector memory of past verdicts (3072-dim Gemini embeddings) searched by the agent's `historical_verdicts` tool. |

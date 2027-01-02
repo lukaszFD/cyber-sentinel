@@ -104,9 +104,10 @@ the other service names.
 | `pihole_block_log` | `SELECT` only (written by n8n) — shown under Settings → Automatic blocking |
 | `recon_prompt_templates` | full DML; same guards as `prompt_templates` (active version read-only, exactly one active) |
 | `deep_recon`, `v_pending_recon` | `SELECT` only (written by n8n) — Deep recon page |
+| `engram_reports`, `engram_findings`, `engram_proposals` | `SELECT`; a decision only through `engram_decide()` — Engram page |
 | `v_vt_budget` | `SELECT` — VirusTotal calls today (Settings, step 2; simulator) |
 | `api_call_log`, `v_api_usage_today`, `v_api_usage_daily`, `api_provider_quota`, `api_alert_log`, `workflow_failure_alerts` | `SELECT` — API usage page |
-| `workflow_heartbeat` | `SELECT` — Overview: does the main workflow run |
+| `workflow_heartbeat` | `SELECT` — Overview: does the main workflow run; Engram page: when findings last arrived |
 | `api_claim()`, `api_call_finish()` | `EXECUTE` — simulator VirusTotal budget and call log (SECURITY DEFINER; no INSERT on the log) |
 | `recon_requeue(id)` | `EXECUTE`; the only way to remove a `deep_recon` row (retry / run again) |
 | `egress_rules` | `SELECT`, `INSERT(host, methods, paths, purpose)`, `UPDATE(enabled)`, `DELETE` of own entries — Internet access page; built-in entries can only be switched off (trigger) |

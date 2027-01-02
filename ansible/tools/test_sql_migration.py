@@ -7,7 +7,8 @@
 #
 #   pass 1 (clean DB):  db_deployment.sql → db_partitioning_retention.sql
 #                       → db_ai_pipeline.sql → db_blocklists.sql
-#                       → db_sandbox.sql → db_retro_hunt.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql (04.3)
+#                       → db_sandbox.sql → db_retro_hunt.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql
+#                       → db_engram.sql (04.3)
 #                       → db_ai_config_editor.sql (04.5)
 #   pass 2 (same DB):   all of them again, same order (SCRIPTS below)
 #
@@ -63,6 +64,7 @@ SCRIPTS = [
     ("04.3", "db_dw.sql"),
     ("04.3", "db_prompt_eval.sql"),
     ("04.3", "db_unblock.sql"),
+    ("04.3", "db_engram.sql"),
     ("04.5", "db_ai_config_editor.sql"),
 ]
 
@@ -74,6 +76,7 @@ TEST_VARS = {
     "ai_config_db_user": "cs_ci_ai_config",
     "vault_ai_config_db_password": secrets.token_hex(16),
     "vault_egress_db_password": secrets.token_hex(16),
+    "vault_engram_db_password": secrets.token_hex(16),
     "sandbox_db_user": "cs_ci_sandbox",
     "vault_n8n_user": "ci-n8n@example.invalid",
     # vault_n8n_alert_to left undefined: exercises `default(vault_n8n_user, true)`
@@ -113,6 +116,13 @@ CHECKS = {
         SELECT last_run_at = now() AND has_table_privilege('{u}', 'cyber_sentinel_ai.workflow_heartbeat', 'SELECT')
         FROM cyber_sentinel_ai.workflow_heartbeat WHERE workflow = 'main';
         ROLLBACK;""",
+    "role of Engram: one function and nothing else (#236)": """
+        SELECT has_function_privilege('engram_writer', 'engram_inbox.engram_submit(jsonb)', 'EXECUTE')
+           AND NOT has_schema_privilege('engram_writer', 'cyber_sentinel_ai', 'USAGE')
+           AND NOT has_schema_privilege('engram_writer', 'cyber_sentinel', 'USAGE')
+           AND NOT has_schema_privilege('engram_writer', 'engram_inbox', 'CREATE')
+           AND NOT has_table_privilege('{u}', 'cyber_sentinel_ai.engram_proposals', 'UPDATE')
+           AND has_function_privilege('{u}', 'cyber_sentinel_ai.engram_decide(bigint, boolean, text)', 'EXECUTE');""",
     # Rolled back: a domain only an excluded device asks for is in neither
     # queue, one another device asks for too stays, a disabled entry is ignored.
     "excluded devices stay out of both work queues": """

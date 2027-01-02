@@ -660,6 +660,30 @@ SETTING_HELP = {
         "raise": "Fewer false alarms; uncertain entries are missed.",
         "lower": "More matches, also from uncertain entries.",
     },
+    "engram_report_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10, "switch": True,
+        "label": "Report of Sentinel Engram",
+        "what": "Sentinel Engram, the long-term memory, runs only when you start its machine. What its rules find "
+                "then becomes one report, by e-mail and on the page Engram. Nothing is blocked or changed.",
+        "raise": "On — about one report for each start of Engram.",
+        "lower": "Off — findings are stored, no report is made.",
+    },
+    "engram_ai_enabled": {
+        "min": 0, "max": 1, "integer": True, "stage": 10,
+        "label": "Let the AI explain the Engram findings",
+        "what": "The AI gets at most 30 findings in one question, explains them and proposes what to do. It sees the "
+                "name of a domain only when the domain has an AI verdict or is on a public malware list; other "
+                "domains are sent without a name.",
+        "raise": "1 — the report has explanations and proposals.",
+        "lower": "0 — the report only lists the findings; nothing is sent to the AI.",
+    },
+    "engram_report_min_days": {
+        "min": 1, "max": 60, "integer": True, "stage": 10,
+        "label": "Days between two Engram reports",
+        "what": "At most one report in this many days. What is found in between waits for the next report.",
+        "raise": "Fewer e-mails.",
+        "lower": "You hear sooner about a new finding.",
+    },
     "adhoc_scan_enabled": {
         "min": 0, "max": 1, "integer": True, "stage": 10,
         "label": "Check links pasted on the Sandbox page",
@@ -878,7 +902,8 @@ NAV_GROUPS = [
                  ("Verdicts", [("All verdicts", "verdicts_page", ("verdict_detail",)),
                                ("Review", "review_page", ())]),
                  ("Deep recon", [("Deep recon", "recon_page", ())]),
-                 ("Retro hunt", [("Retro hunt", "retro_page", ())]),
+                 ("Retro hunt, Engram", [("Retro hunt", "retro_page", ()),
+                                         ("Engram", "engram_page", ())]),
                  ("API and internet", [("API usage", "api_usage_page", ()),
                                        ("Internet access", "egress_page", ())]),
                  ("Change log", [("Change log", "audit_page", ())])]),
@@ -1229,6 +1254,12 @@ def _overview(conn, active_prompt):
             ov["attention"].append({"id": "unblock", "title": "Domains that could be unblocked",
                                     "text": f"{n} proposal{'s' if n != 1 else ''} waiting.",
                                     "href": url_for("unblock_page"), "link": "Open Unblock proposals"})
+    if _readable(conn, "cyber_sentinel_ai.engram_proposals"):
+        n = conn.execute("SELECT count(*) AS n FROM engram_proposals WHERE status = 'open'").fetchone()["n"]
+        if n:
+            ov["attention"].append({"id": "engram", "title": "Proposals from the Engram report",
+                                    "text": f"{n} proposal{'s' if n != 1 else ''} waiting.",
+                                    "href": url_for("engram_page"), "link": "Open Engram"})
     if _readable(conn, "cyber_sentinel_ai.retro_hits"):
         n = conn.execute("SELECT count(*) AS n FROM retro_hits WHERE queries > blocked "
                          "AND found_at > now() - interval '7 days'").fetchone()["n"]
@@ -1298,6 +1329,7 @@ DEPENDS_ON = {
     "ai_max_deviation": "ai_enabled", "ai_model": "ai_enabled",
     "pihole_block_min_vt_malicious": "pihole_block_enabled", "pihole_block_min_score": "pihole_block_enabled",
     "retro_hunt_days": "retro_hunt_enabled", "retro_hunt_min_confidence": "retro_hunt_enabled",
+    "engram_ai_enabled": "engram_report_enabled", "engram_report_min_days": "engram_report_enabled",
     "unblock_daily_limit": "unblock_review_enabled", "unblock_min_age_days": "unblock_review_enabled",
     "unblock_keep_days": "unblock_review_enabled",
     "urlscan_search_days": "urlscan_search_enabled",
@@ -2487,6 +2519,63 @@ def retro_page():
         last = conn.execute("SELECT max(called_at) AT TIME ZONE 'Europe/Warsaw' AS at FROM api_call_log "
                             "WHERE caller = 'retro_hunt' AND outcome = 'ok'").fetchone()["at"]
     return render_template("retro.html", ready=True, settings=settings, rows=rows, last=last)
+
+
+ENGRAM_RULES = {
+    "neighbour": ("shares an address with a malicious domain", "warn"),
+    "listed_later": ("put on a malware list after it was asked for", "bad"),
+    "verdict_gap": ("verdict harmless, but on malware lists", "warn"),
+    "idle_list": ("blocklist that adds nothing", ""),
+}
+ENGRAM_ACTIONS = {"check_domain": "Check the domain", "review_verdict": "Review the verdict",
+                  "consider_list_removal": "Consider removing the list", "ignore": "Nothing to do"}
+
+
+@app.route("/engram", methods=["GET", "POST"])
+@login_required
+def engram_page():
+    """Reports about the findings of Sentinel Engram (#236). The AI proposes, a person decides."""
+    if request.method == "POST":
+        decision = request.form.get("decision")
+        if decision not in ("accept", "dismiss") or not (request.form.get("id") or "").isdigit():
+            abort(400)
+        try:
+            with db() as conn:
+                subject = conn.execute("SELECT engram_decide(%s, %s, %s) AS s",
+                                       (int(request.form["id"]), decision == "accept", session.get("user"))).fetchone()["s"]
+            flash(f"{subject}: {'accepted. Nothing was changed, the next step is yours' if decision == 'accept' else 'dismissed'}.", "ok")
+        except psycopg.Error as exc:
+            flash(f"Not saved: {db_error(exc)}", "error")
+        return redirect(url_for("engram_page", report=request.form.get("report") or None))
+
+    with db(readonly=True) as conn:
+        if not conn.execute("SELECT to_regclass('cyber_sentinel_ai.engram_reports') IS NOT NULL AS ok").fetchone()["ok"]:
+            flash("Engram reports arrive with db_engram.sql — run playbooks 04.3 and 04.5.", "error")
+            return render_template("engram.html", ready=False)
+        settings = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key, value FROM ai_settings WHERE starts_with(key, 'engram_')").fetchall()}
+        last = conn.execute("SELECT max(last_run_at) AT TIME ZONE 'Europe/Warsaw' AS at, "
+                            "max(last_run_at) < now() - interval '30 days' AS old "
+                            "FROM workflow_heartbeat WHERE workflow = 'engram'").fetchone()
+        reports = conn.execute("SELECT id, status, created_at AT TIME ZONE 'Europe/Warsaw' AS created, summary, message, groups, "
+                               "ai_model, (SELECT count(*) FROM engram_findings f WHERE f.report_id = r.id) AS n "
+                               "FROM engram_reports r ORDER BY id DESC LIMIT 60").fetchall()
+        wanted = request.args.get("report", type=int)
+        shown = next((r for r in reports if r["id"] == wanted), None) or next(
+            (r for r in reports if r["status"] == "done"), reports[0] if reports else None)
+        findings = conn.execute("SELECT id, rule, subject, facts, label, name_sent FROM engram_findings WHERE report_id = %s "
+                                "ORDER BY substr(label, 2)::int, id", (shown["id"],)).fetchall() if shown else []
+        proposals = conn.execute(
+            "SELECT p.id, p.action, p.reason, p.status, p.decided_by, p.decided_at AT TIME ZONE 'Europe/Warsaw' AS decided, "
+            "f.subject, f.rule FROM engram_proposals p JOIN engram_findings f ON f.id = p.finding_id "
+            "WHERE p.report_id = %s ORDER BY p.id", (shown["id"],)).fetchall() if shown else []
+        waiting = conn.execute("SELECT count(*)::int AS n FROM engram_findings WHERE report_id IS NULL").fetchone()["n"]
+    by_id = {f["id"]: f for f in findings}
+    groups = [{**g, "rows": [by_id[i] for i in g.get("findings") or [] if i in by_id]} for g in (shown or {}).get("groups") or []]
+    grouped = {f["id"] for g in groups for f in g["rows"]}
+    return render_template("engram.html", ready=True, settings=settings, last=last, reports=reports, shown=shown, groups=groups,
+                           rest=[f for f in findings if f["id"] not in grouped], proposals=proposals, waiting=waiting,
+                           rules=ENGRAM_RULES, actions=ENGRAM_ACTIONS)
 
 
 @app.route("/recon", methods=["GET", "POST"])

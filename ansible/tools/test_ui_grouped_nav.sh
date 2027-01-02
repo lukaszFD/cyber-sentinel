@@ -69,7 +69,8 @@ with m.app.test_request_context(), m.db(readonly=True) as conn:
 # URL -> (menu item, tab) that must be active; tab None = the item has one page only
 pages = {
     "/": ("Overview", None), "/verdicts": ("Verdicts", "All verdicts"), "/review": ("Verdicts", "Review"),
-    "/recon": ("Deep recon", None), "/retro-hunt": ("Retro hunt", None),
+    "/recon": ("Deep recon", None), "/retro-hunt": ("Retro hunt, Engram", "Retro hunt"),
+    "/engram": ("Retro hunt, Engram", "Engram"),
     "/api-usage": ("API and internet", "API usage"), "/internet-access": ("API and internet", "Internet access"),
     "/audit": ("Change log", None),
     "/settings": ("Pipeline settings", "Settings"), "/settings/sets": ("Pipeline settings", "Saved settings"),

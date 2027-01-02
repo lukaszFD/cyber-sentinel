@@ -106,6 +106,7 @@ class SampleDb:
             ("FROM blocklist_entries", [{"n": 3}]),
             ("FROM unblock_reviews", [{"n": 2}]),
             ("FROM retro_hits", [{"n": 0}]),
+            ("FROM engram_proposals", [{"n": 0}]),
             ("FROM deep_recon", [{"n": 1}]),
             ("FROM prompt_templates WHERE is_active", [{"version": "1.0", "notes": "Sample prompt",
                                                         "created_at": NOW - timedelta(days=30), "chars": 5200}]),
