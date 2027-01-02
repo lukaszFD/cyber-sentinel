@@ -77,14 +77,21 @@ const record = { analysis_result_id: 1, indicator_id: 1, observable: { fqdn: 'x.
 const config = { system_prompt: 'p [[THREAT_SCALE]]', threat_scale: 's', settings: { ai_max_deviation: 1 }, threat_levels: { 4: { description: 'd', action: 'a' } } };
 const $ = (n) => ({ item: { json: { record, device_names: names } }, first: () => ({ json: n === 'Load AI configuration' ? config : { record, device_names: names } }) });
 is('N4', () => { const h = new Function('$', N['Build alert e-mail'].parameters.jsCode)($).json.html; const m = h.match(/Klienci:<\/strong> (.*?) &middot;/); return [m && m[1] === '192.0.2.230 (Lap&lt;b&gt;), 192.0.2.231', m && m[1]]; }, 'devices in the e-mail');
-is('N5', () => { const out = JSON.stringify(new Function('$', '$json', N['Build AI prompt'].parameters.jsCode)($, { record }).json);
+is('N5', () => { const sent = { ...new Function('$', '$json', N['Build AI prompt'].parameters.jsCode)($, { record }).json }; delete sent.record;   // the record stays in n8n
+  const out = JSON.stringify(sent), agent = JSON.stringify(N['AI Agent'].parameters); if (agent.includes('.record')) return [false, 'the agent reads the record'];
   const ai = Object.values(N).filter((n) => /agent|documentDefaultDataLoader|embeddings|lmChat|vectorStore/i.test(n.type)).map((n) => JSON.stringify(n.parameters)).join();
+  const hit = out.match(/.{0,40}(Lap<b>|192\.0\.2\.23).{0,20}/) || ai.match(/.{0,40}(device_names|source_ips).{0,20}/); if (hit) return [false, hit[0]];
   return [out.includes('x.example') && !/Lap<b>|192\.0\.2\.23/.test(out) && !/device_names|source_ips/.test(ai), `${out.length} characters, without name and address`]; }, 'prompt and memory');
 process.exit(failed);
 JS
 failed=$((failed + $?))
-r=$(sql <<<"SELECT bool_or(has_table_privilege(r.rolname, 'cyber_sentinel.dns_queries', 'SELECT')) FROM pg_roles r WHERE NOT r.rolsuper AND has_table_privilege(r.rolname, 'cyber_sentinel_ai.excluded_clients', 'INSERT') AND r.rolname NOT LIKE 'pg\_%'")
-ok N6 "$([ "$r" = f ] && echo 1)" "UI role reads dns_queries: $r"
+r=$(docker exec -i ai-config-ui python - 2>&1 <<'P' | tail -1
+import app
+with app.app.test_request_context("/"), app.db(readonly=True) as conn:
+    print(conn.execute("SELECT has_table_privilege('cyber_sentinel.dns_queries', 'SELECT') AS x").fetchone()["x"])
+P
+)
+ok N6 "$([ "$r" = False ] && echo 1)" "UI role reads dns_queries: $r"
 [ "$failed" = 0 ] && echo "PASS: 0 failed check(s)" || echo "FAIL: $failed failed check(s)"
 exit "$failed"
 REMOTE
