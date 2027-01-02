@@ -3,7 +3,7 @@
 # ============================================================
 # Follows Pi-hole's query log (/var/log/pihole/pihole.log, bind-mounted
 # read-only) and writes rows into cyber_sentinel.dns_queries.
-# Postgres credentials come from .env (env_file in compose).
+# Logs in to Postgres as dns_log_writer, which can only add rows (#237).
 # Base image digest for reference: cs_base_images.dns_log_processor
 # in ansible/group_vars/all/images.yml.
 # ============================================================
