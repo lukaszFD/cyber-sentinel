@@ -27,7 +27,7 @@ vault_n8n_token_accessor: ''
 # ------------------------------------------------------------
 vault_github_blocklists_token: ''      # fine-grained, sentinel-blocklists only: Contents + Pull requests read/write
 ansible_become_password: ''            # omit with passwordless sudo
-vault_postgres_password: ''            # the app role (n8n, dns_log_processor)
+vault_postgres_password: ''            # the app role (n8n)
 vault_postgres_root_password: ''       # superuser, deployment only
 vault_pihole_admin_password: ''
 vault_n8n_password: ''
@@ -40,6 +40,7 @@ vault_virus_total_token: ''
 vault_gemini_api_key: ''
 vault_ai_config_db_password: ''        # openssl rand -hex 24 (hex only)
 vault_egress_db_password: ''           # ansible/tools/vault_add_secret.sh, or openssl rand -hex 24 (hex only)
+vault_dns_log_db_password: ''          # dns_log_processor; split layout: the same value for the application and the DNS host (ansible/tools/vault_add_secret.sh)
 vault_n8n_encryption_key: ''           # existing host: ansible/tools/n8n_key_to_vault.sh; new host: openssl rand -hex 24
 vault_ai_ui_secret_key: ''             # openssl rand -hex 32
 vault_ai_ui_users:                     # password (>= 12 chars) or werkzeug hash

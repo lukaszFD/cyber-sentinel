@@ -5,7 +5,7 @@
 # Proves that the schema scripts run on a CLEAN database and re-run on an
 # EXISTING one (idempotency), the way playbooks 04.3 and 04.5 run them:
 #
-#   pass 1 (clean DB):  db_deployment.sql → db_partitioning_retention.sql
+#   pass 1 (clean DB):  db_deployment.sql → db_dns_log_role.sql → db_partitioning_retention.sql
 #                       → db_ai_pipeline.sql → db_blocklists.sql
 #                       → db_sandbox.sql → db_retro_hunt.sql → db_dw.sql → db_prompt_eval.sql → db_unblock.sql (04.3)
 #                       → db_ai_config_editor.sql (04.5)
@@ -55,6 +55,7 @@ SQL_DIR = os.path.join(REPO, "config", "postgres")
 # Same order as the playbooks: 04.3 postgres_scripts, then 04.5.
 SCRIPTS = [
     ("04.3", "db_deployment.sql"),
+    ("04.3", "db_dns_log_role.sql"),
     ("04.3", "db_partitioning_retention.sql"),
     ("04.3", "db_ai_pipeline.sql"),
     ("04.3", "db_blocklists.sql"),
@@ -74,6 +75,7 @@ TEST_VARS = {
     "ai_config_db_user": "cs_ci_ai_config",
     "vault_ai_config_db_password": secrets.token_hex(16),
     "vault_egress_db_password": secrets.token_hex(16),
+    "vault_dns_log_db_password": secrets.token_hex(16),
     "sandbox_db_user": "cs_ci_sandbox",
     "vault_n8n_user": "ci-n8n@example.invalid",
     # vault_n8n_alert_to left undefined: exercises `default(vault_n8n_user, true)`
@@ -92,6 +94,16 @@ CHECKS = {
            AND has_table_privilege('{u}', 'cyber_sentinel_ai.excluded_clients', 'INSERT')
            AND NOT has_schema_privilege('{u}', 'cyber_sentinel_ai', 'CREATE')
            AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = '{u}');""",
+    "log processor role adds DNS queries and nothing else": """
+        SELECT has_column_privilege('dns_log_writer', 'cyber_sentinel.dns_queries', 'domain', 'INSERT')
+           AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                           WHERE n.nspname LIKE 'cyber_sentinel%' AND c.relkind IN ('r', 'p', 'v', 'm')
+                             AND (has_any_column_privilege('dns_log_writer', c.oid, 'SELECT, UPDATE')
+                                  OR has_table_privilege('dns_log_writer', c.oid, 'DELETE, TRUNCATE')
+                                  OR c.relname <> 'dns_queries'
+                                     AND has_any_column_privilege('dns_log_writer', c.oid, 'INSERT')))
+           AND NOT has_schema_privilege('dns_log_writer', 'cyber_sentinel', 'CREATE')
+           AND NOT has_schema_privilege('dns_log_writer', 'cyber_sentinel_ai', 'USAGE');""",
     # Rolled back: a popular site (Tranco) that hosts user content is analysed,
     # Amazon's shared S3 endpoint is not, a bucket is.
     "default exclusions and allow-list entries": """
