@@ -89,6 +89,29 @@
       when: "'app' in cs_roles"
       tags: n8n_key
 
+    # dns_log_processor logs in with its own role since #237. On an existing
+    # installation the role has to be there before the container is replaced;
+    # 04.3 creates it on a new one. Hosts run this play step by step together,
+    # so it is done before the DNS host goes on.
+    - name: "[04.2.1.0h] Look for the role of dns_log_processor in a running database"
+      ansible.builtin.shell:
+        cmd: >-
+          [ "$(docker inspect -f '{{ '{{' }}.State.Running{{ '}}' }}' postgres_db 2>/dev/null)" = true ] || { echo no-database; exit 0; };
+          docker exec postgres_db psql -U postgres -d cyber_intelligence -XAtc
+          "SELECT CASE WHEN to_regclass('cyber_sentinel.dns_queries') IS NULL THEN 'no-database'
+          WHEN EXISTS (SELECT FROM pg_roles WHERE rolname = 'dns_log_writer') THEN 'present' ELSE 'missing' END"
+      register: dns_log_role
+      changed_when: false
+      when: "'app' in cs_roles"
+
+    - name: "[04.2.1.0i] Create the role of dns_log_processor before its container changes"
+      ansible.builtin.command:
+        cmd: docker exec -i postgres_db psql -U postgres -d cyber_intelligence -v ON_ERROR_STOP=1 -q
+        stdin: "{{ lookup('ansible.builtin.template', main_repo_source_dir ~ '/config/postgres/db_dns_log_role.sql') }}"
+      no_log: true
+      changed_when: true
+      when: "'app' in cs_roles and dns_log_role.stdout | trim == 'missing'"
+
     # Creates or recreates only containers whose config or image changed;
     # running, unchanged ones print "Running" (and "Waiting"/"Healthy" for
     # depends_on health checks) and are left alone.

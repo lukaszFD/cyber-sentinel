@@ -4,7 +4,8 @@
 # ============================================================
 # Every page of the AI Config UI shows a side menu in four named groups
 # (Monitor, Configure, Lists, Tools) with the right item marked active, all
-# existing URLs still work, Pipeline settings carries a badge when the
+# existing URLs still work, pages that belong together share one item and
+# show tabs (#233), Pipeline settings carries a badge when the
 # settings have a dependency conflict (#77), and the layout stacks at phone
 # width.
 #
@@ -16,17 +17,20 @@
 #
 # Checks (exit code = number of failed checks)
 #   N1  every page URL answers HTTP 200 and shows the side menu with the
-#       groups Monitor, Configure, Lists, Tools in this order (16 items)
+#       groups Monitor, Configure, Lists, Tools in this order (14 items)
 #   N2  exactly one menu item is active on every page, and it is the right
 #       one (sub-pages included: prompt edit/diff/new, recon prompt,
-#       blocklist patterns/prompt, verdict detail)
+#       blocklist patterns/prompt, verdict detail); a page of an item with
+#       tabs shows them, with its own tab active
 #   N3  the Pipeline settings badge shows the number of conflicts when the
 #       Pi-hole threshold is below the AI gate, and is absent without one
 #   N4  one page layout: menu + content column with a max width; a phone
 #       media query stacks the menu above the content
 #   N5  the old top bar is gone; login page has no menu
+#   N6  every page with its own address is in the menu or in a tab
 #
-# Baseline (before #160): N1-N5 FAIL. After: all PASS.
+# Baseline (before #160): N1-N5 FAIL; before #233: N1, N2, N6 FAIL.
+# After: all PASS.
 # ============================================================
 set -uo pipefail
 
@@ -62,20 +66,26 @@ with m.app.test_request_context(), m.db(readonly=True) as conn:
     pv = conn.execute("SELECT version FROM prompt_templates ORDER BY is_active DESC, version DESC LIMIT 1").fetchone()
     vid = conn.execute("SELECT analysis_result_id AS id FROM cyber_sentinel_ai.v_verdicts_ui ORDER BY analyzed_at DESC LIMIT 1").fetchone()
 
-# URL -> label of the menu item that must be active
+# URL -> (menu item, tab) that must be active; tab None = the item has one page only
 pages = {
-    "/": "Overview", "/verdicts": "Verdicts", "/recon": "Deep recon", "/recon/prompt": "Deep recon",
-    "/api-usage": "API usage", "/audit": "Change log", "/settings": "Pipeline settings",
-    "/prompts": "Prompts", "/prompts/new": "Prompts", "/threat-levels": "Threat scale",
-    "/allowlist": "Allow-list", "/trusted": "Trusted infra", "/blocklists": "Blocklists",
-    "/blocklists/patterns": "Blocklists", "/blocklists/prompt": "Blocklists",
-    "/simulator": "Simulator", "/sandbox": "Sandbox", "/internet-access": "Internet access",
+    "/": ("Overview", None), "/verdicts": ("Verdicts", "All verdicts"), "/review": ("Verdicts", "Review"),
+    "/recon": ("Deep recon", None), "/retro-hunt": ("Retro hunt", None),
+    "/api-usage": ("API and internet", "API usage"), "/internet-access": ("API and internet", "Internet access"),
+    "/audit": ("Change log", None),
+    "/settings": ("Pipeline settings", "Settings"), "/settings/sets": ("Pipeline settings", "Saved settings"),
+    "/prompts": ("Prompts", "AI analyst"), "/prompts/new": ("Prompts", "AI analyst"),
+    "/recon/prompt": ("Prompts", "Deep recon"), "/blocklists/prompt": ("Prompts", "Blocklists"),
+    "/prompt-tests": ("Prompts", "Tests"), "/threat-levels": ("Threat scale", None),
+    "/allowlist": ("Allow-list", "Domains and devices"), "/trusted": ("Allow-list", "Trusted infrastructure"),
+    "/blocklists": ("Blocklists", "Domains"), "/blocklists/patterns": ("Blocklists", "Name patterns"),
+    "/unblock": ("Unblock proposals", None), "/simulator": ("Simulator", None), "/sandbox": ("Sandbox", None),
 }
+fixed = set(pages)
 if pv:
-    pages[f"/prompts/{pv['version']}"] = "Prompts"
-    pages[f"/prompts/{pv['version']}/diff"] = "Prompts"
+    pages[f"/prompts/{pv['version']}"] = ("Prompts", "AI analyst")
+    pages[f"/prompts/{pv['version']}/diff"] = ("Prompts", "AI analyst")
 if vid:
-    pages[f"/verdicts/{vid['id']}"] = "Verdicts"
+    pages[f"/verdicts/{vid['id']}"] = ("Verdicts", "All verdicts")
 
 def nav_of(html):
     mm = re.search(r'<nav class="sidenav".*?</nav>', html, re.S)
@@ -84,23 +94,29 @@ def nav_of(html):
 def strip(s):
     return re.sub(r"<[^>]+>", " ", s)
 
+def tabs_of(html):
+    mm = re.search(r'<nav class="tabs".*?</nav>', html, re.S)
+    return mm.group(0) if mm else ""
+
 # N1 + N2
-bad1, bad2 = [], []
-for url, want in pages.items():
+bad1, bad2, linked = [], [], set()
+for url, (want, want_tab) in pages.items():
     r = c.get(url)
     html = r.get_data(as_text=True)
     nav = nav_of(html)
     heads = re.findall(r'<div class="nav-group-title">([^<]+)</div>', nav)
     items = re.findall(r'<a class="nav-item[^"]*"', nav)
-    if r.status_code != 200 or heads != GROUPS or len(items) != 19:
+    if r.status_code != 200 or heads != GROUPS or len(items) != 14:
         bad1.append(f"{url}:{r.status_code}/{heads}/{len(items)}")
     act = re.findall(r'<a class="nav-item[^"]*"[^>]*aria-current="page"[^>]*>(.*?)</a>', nav, re.S)
     labels = [" ".join(strip(a).split()) for a in act]
     labels = [re.sub(r"\s*\d+$", "", l) for l in labels]  # drop a badge number
-    if labels != [want]:
-        bad2.append(f"{url}:{labels}")
-ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 19 items" + (f"; bad {bad1}" if bad1 else ""))
-ok("N2", not bad2, f"one right active item on {len(pages)} pages" + (f"; bad {bad2}" if bad2 else ""))
+    tabs = re.findall(r'<a class="tab[^"]*"[^>]*aria-current="page"[^>]*>(.*?)</a>', tabs_of(html), re.S)
+    if labels != [want] or tabs != ([want_tab] if want_tab else []):
+        bad2.append(f"{url}:{labels}/{tabs}")
+    linked |= set(re.findall(r'href="([^"]+)"', nav + tabs_of(html)))
+ok("N1", not bad1, f"{len(pages)} pages, 200 + 4 groups + 14 items" + (f"; bad {bad1}" if bad1 else ""))
+ok("N2", not bad2, f"one right active item and tab on {len(pages)} pages" + (f"; bad {bad2}" if bad2 else ""))
 
 # N3: conflict badge
 def snap():
@@ -145,6 +161,12 @@ login = anon.get("/login").get_data(as_text=True)
 topbar, login_menu = 'class="topbar"' in html, 'class="sidenav"' in login
 ok("N5", not topbar and not login_menu and anon.get("/login").status_code == 200,
    f"top bar on settings {topbar}, menu on login {login_menu}")
+
+# N6: pages without an argument, from the routes themselves
+routes = {r.rule for r in m.app.url_map.iter_rules() if "GET" in r.methods and not r.arguments}
+routes -= {"/login", "/healthz", "/verdicts.csv", "/prompts/new"}   # no page, or a step of another one
+ok("N6", routes <= linked and fixed - {"/prompts/new"} == routes,
+   f"{len(routes)} pages, not in the menu: {sorted(routes - linked)}; not tested here: {sorted(routes - fixed)}")
 
 print(f"{'PASS' if failed == 0 else 'FAIL'}: {failed} failed check(s)")
 raise SystemExit(failed)
